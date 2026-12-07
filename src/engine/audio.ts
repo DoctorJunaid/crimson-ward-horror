@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import type { SurfaceKind } from '../game/ballisticsFx.ts';
 
 export class WarehouseAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private sfxGain: GainNode | null = null;
+  private suppressionFilter: BiquadFilterNode | null = null;
   private ambienceGain: GainNode | null = null;
   private reverbNode: ConvolverNode | null = null;
   private reverbSend: GainNode | null = null;
@@ -11,6 +13,9 @@ export class WarehouseAudioEngine {
   private masterVol = 0.88;
   private sfxVol = 1.0;
   private ambienceVol = 1.0;
+  private currentCutoff = 18000;
+  private lastCasingSoundMs = 0;
+  private lastImpactSoundMs = 0;
 
   private readonly fwdTmp = new THREE.Vector3();
   private readonly upTmp = new THREE.Vector3();
@@ -105,9 +110,15 @@ export class WarehouseAudioEngine {
       this.masterGain.gain.value = this.masterVol;
       this.masterGain.connect(this.ctx.destination);
 
+      this.suppressionFilter = this.ctx.createBiquadFilter();
+      this.suppressionFilter.type = 'lowpass';
+      this.suppressionFilter.frequency.value = 18000;
+      this.suppressionFilter.Q.value = 0.7;
+
       this.sfxGain = this.ctx.createGain();
       this.sfxGain.gain.value = this.sfxVol;
-      this.sfxGain.connect(this.masterGain);
+      this.sfxGain.connect(this.suppressionFilter);
+      this.suppressionFilter.connect(this.masterGain);
 
       this.ambienceGain = this.ctx.createGain();
       this.ambienceGain.gain.value = this.ambienceVol;
@@ -140,6 +151,19 @@ export class WarehouseAudioEngine {
     }
 
     this.startAmbience();
+  }
+
+  updateSuppressionFilter(suppression: number, shockwave: number, dt: number): void {
+    if (!this.ctx || !this.suppressionFilter) return;
+    const stress = THREE.MathUtils.clamp(suppression * 0.85 + shockwave * 0.9, 0, 1);
+    const targetCutoff = THREE.MathUtils.lerp(18000, 950, stress * stress);
+    const rate = targetCutoff < this.currentCutoff ? 14.0 : 3.2;
+    this.currentCutoff += (targetCutoff - this.currentCutoff) * (1 - Math.exp(-rate * dt));
+    this.suppressionFilter.frequency.setTargetAtTime(
+      this.currentCutoff,
+      this.ctx.currentTime,
+      0.03
+    );
   }
 
   private startAmbience(): void {
@@ -404,7 +428,13 @@ export class WarehouseAudioEngine {
     }
   }
 
-  playMicroExplosion(distance: number, x?: number, y?: number, z?: number): void {
+  playMicroExplosion(
+    distance: number,
+    x?: number,
+    y?: number,
+    z?: number,
+    occluded = false
+  ): void {
     if (!this.ctx || !this.sfxGain || !this.explosionBuffer) return;
     const now = this.ctx.currentTime;
     const atten = typeof x === 'number' ? 0.55 : Math.min(0.42, 2.2 / Math.max(3.0, distance));
@@ -424,12 +454,18 @@ export class WarehouseAudioEngine {
 
     src.connect(bp);
     bp.connect(g);
-    this.connectSpatialOrMaster(g, x, y, z, false);
+    this.connectSpatialOrMaster(g, x, y, z, occluded);
     src.start(now);
     src.stop(now + 0.36);
   }
 
-  playExplosion(distance: number, x?: number, y?: number, z?: number): void {
+  playExplosion(
+    distance: number,
+    x?: number,
+    y?: number,
+    z?: number,
+    occluded = false
+  ): void {
     if (!this.ctx || !this.sfxGain || !this.explosionBuffer) return;
     const now = this.ctx.currentTime;
     const atten = typeof x === 'number' ? 1.15 : Math.min(1.0, 5.5 / Math.max(3.5, distance));
@@ -448,7 +484,7 @@ export class WarehouseAudioEngine {
 
     src.connect(lp);
     lp.connect(g);
-    this.connectSpatialOrMaster(g, x, y, z, false);
+    this.connectSpatialOrMaster(g, x, y, z, occluded);
     src.start(now);
 
     if (distance < 6.8) {
@@ -916,7 +952,13 @@ export class WarehouseAudioEngine {
     }
   }
 
-  playWallBreach(distance: number, x?: number, y?: number, z?: number): void {
+  playWallBreach(
+    distance: number,
+    x?: number,
+    y?: number,
+    z?: number,
+    occluded = false
+  ): void {
     if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
     const atten = typeof x === 'number' ? 0.85 : Math.min(1.0, 5.5 / Math.max(3.0, distance));
@@ -930,7 +972,7 @@ export class WarehouseAudioEngine {
     thumpGain.gain.setValueAtTime(0.65 * atten, now);
     thumpGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
     thump.connect(thumpGain);
-    this.connectSpatialOrMaster(thumpGain, x, y, z, false);
+    this.connectSpatialOrMaster(thumpGain, x, y, z, occluded);
     thump.start(now);
     thump.stop(now + 0.44);
 
@@ -947,7 +989,7 @@ export class WarehouseAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
     src.connect(bp);
     bp.connect(g);
-    this.connectSpatialOrMaster(g, x, y, z, false);
+    this.connectSpatialOrMaster(g, x, y, z, occluded);
     src.start(now);
     src.stop(now + 0.75);
 
@@ -965,13 +1007,19 @@ export class WarehouseAudioEngine {
       cg.gain.exponentialRampToValueAtTime(0.001, now + delay + 0.09);
       crack.connect(cbp);
       cbp.connect(cg);
-      this.connectSpatialOrMaster(cg, x, y, z, false);
+      this.connectSpatialOrMaster(cg, x, y, z, occluded);
       crack.start(now + delay);
       crack.stop(now + delay + 0.1);
     }
   }
 
-  playPropShatter(distance: number, x?: number, y?: number, z?: number): void {
+  playPropShatter(
+    distance: number,
+    x?: number,
+    y?: number,
+    z?: number,
+    occluded = false
+  ): void {
     if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
     const atten = typeof x === 'number' ? 0.72 : Math.min(1.0, 5.0 / Math.max(2.5, distance));
@@ -988,29 +1036,239 @@ export class WarehouseAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
     src.connect(bp);
     bp.connect(g);
-    this.connectSpatialOrMaster(g, x, y, z, false);
+    this.connectSpatialOrMaster(g, x, y, z, occluded);
     src.start(now);
     src.stop(now + 0.28);
   }
 
-  playFootstep(): void {
-    if (!this.ctx || !this.masterGain || !this.reverbSend || !this.noiseBuffer) return;
+  playSurfaceImpact(
+    surface: SurfaceKind,
+    x: number,
+    y: number,
+    z: number,
+    occluded = false
+  ): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
+    if (surface === 'armor' || surface === 'flesh') return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastImpactSoundMs < 28) return;
+    this.lastImpactSoundMs = nowMs;
+
+    const now = this.ctx.currentTime;
+    const outGain = this.ctx.createGain();
+    outGain.gain.setValueAtTime(0.32, now);
+    outGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+    this.connectSpatialOrMaster(outGain, x, y, z, occluded);
+
+    if (surface === 'metal') {
+      const ping = this.ctx.createOscillator();
+      ping.type = 'sine';
+      ping.frequency.setValueAtTime(2400 + Math.random() * 260, now);
+      ping.frequency.exponentialRampToValueAtTime(1450, now + 0.13);
+      const pg = this.ctx.createGain();
+      pg.gain.setValueAtTime(0.75, now);
+      pg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      ping.connect(pg);
+      pg.connect(outGain);
+      ping.start(now);
+      ping.stop(now + 0.14);
+
+      const nSrc = this.ctx.createBufferSource();
+      nSrc.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 2600;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.5, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+      nSrc.connect(hp);
+      hp.connect(ng);
+      ng.connect(outGain);
+      nSrc.start(now);
+      nSrc.stop(now + 0.05);
+    } else if (surface === 'wood') {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 460 + Math.random() * 80;
+      bp.Q.value = 2.2;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.85, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+      src.connect(bp);
+      bp.connect(ng);
+      ng.connect(outGain);
+      src.start(now);
+      src.stop(now + 0.095);
+    } else {
+      const crack = this.ctx.createBufferSource();
+      crack.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 900 + Math.random() * 220;
+      bp.Q.value = 1.2;
+      const cg = this.ctx.createGain();
+      cg.gain.setValueAtTime(0.7, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      crack.connect(bp);
+      bp.connect(cg);
+      cg.connect(outGain);
+      crack.start(now);
+      crack.stop(now + 0.075);
+
+      const grit = this.ctx.createOscillator();
+      grit.type = 'triangle';
+      grit.frequency.setValueAtTime(140, now);
+      grit.frequency.exponentialRampToValueAtTime(65, now + 0.065);
+      const gg = this.ctx.createGain();
+      gg.gain.setValueAtTime(0.45, now);
+      gg.gain.exponentialRampToValueAtTime(0.001, now + 0.07);
+      grit.connect(gg);
+      gg.connect(outGain);
+      grit.start(now);
+      grit.stop(now + 0.075);
+    }
+  }
+
+  playCasingBounce(x: number, y: number, z: number, intensity = 1.0): void {
+    if (!this.ctx || !this.sfxGain || !this.casingBuffer) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastCasingSoundMs < 40) return;
+    this.lastCasingSoundMs = nowMs;
+
+    const now = this.ctx.currentTime;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.casingBuffer;
+    src.playbackRate.value = 0.88 + Math.random() * 0.28;
+
+    const g = this.ctx.createGain();
+    const vol = 0.14 * THREE.MathUtils.clamp(intensity, 0.2, 1.0);
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+    src.connect(g);
+    this.connectSpatialOrMaster(g, x, y, z, false);
+    src.start(now);
+    src.stop(now + 0.15);
+  }
+
+  playMagDrop(x: number, y: number, z: number): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 1200;
+    bp.Q.value = 1.6;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.22, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.09);
+    src.connect(bp);
+    bp.connect(ng);
+    this.connectSpatialOrMaster(ng, x, y, z, false);
+    src.start(now);
+    src.stop(now + 0.1);
+
+    for (const [offset, freq] of [
+      [0.0, 310],
+      [0.04, 440],
+    ]) {
+      const tap = this.ctx.createOscillator();
+      tap.type = 'triangle';
+      tap.frequency.setValueAtTime(freq, now + offset);
+      tap.frequency.exponentialRampToValueAtTime(freq * 0.65, now + offset + 0.05);
+      const tg = this.ctx.createGain();
+      tg.gain.setValueAtTime(0.16, now + offset);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.055);
+      tap.connect(tg);
+      this.connectSpatialOrMaster(tg, x, y, z, false);
+      tap.start(now + offset);
+      tap.stop(now + offset + 0.06);
+    }
+  }
+
+  playFootstep(speed = 3.5, crouched = false): void {
+    if (!this.ctx || !this.sfxGain || !this.reverbSend || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    const stepGain = crouched
+      ? 0.08
+      : THREE.MathUtils.clamp(0.11 + speed * 0.02, 0.11, 0.24);
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 310 + Math.random() * 90;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(stepGain, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    src.connect(lp);
+    lp.connect(g);
+    g.connect(this.sfxGain);
+    g.connect(this.reverbSend);
+    src.start(now);
+    src.stop(now + 0.09);
+
+    // Subtle concrete gravel grit
+    const grit = this.ctx.createBufferSource();
+    grit.buffer = this.noiseBuffer;
+    const gbp = this.ctx.createBiquadFilter();
+    gbp.type = 'bandpass';
+    gbp.frequency.value = 1600 + Math.random() * 250;
+    gbp.Q.value = 1.4;
+    const gg = this.ctx.createGain();
+    gg.gain.setValueAtTime(stepGain * 0.32, now);
+    gg.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+    grit.connect(gbp);
+    gbp.connect(gg);
+    gg.connect(this.sfxGain);
+    grit.start(now);
+    grit.stop(now + 0.05);
+
+    if (speed > 4.2 && !crouched) {
+      const rustle = this.ctx.createBufferSource();
+      rustle.buffer = this.noiseBuffer;
+      const rbp = this.ctx.createBiquadFilter();
+      rbp.type = 'bandpass';
+      rbp.frequency.value = 920;
+      rbp.Q.value = 1.1;
+      const rg = this.ctx.createGain();
+      rg.gain.setValueAtTime(0.055, now + 0.01);
+      rg.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      rustle.connect(rbp);
+      rbp.connect(rg);
+      rg.connect(this.sfxGain);
+      rustle.start(now + 0.01);
+      rustle.stop(now + 0.11);
+    }
+  }
+
+  playRemoteFootstep(
+    x: number,
+    y: number,
+    z: number,
+    crouched: boolean,
+    occluded: boolean
+  ): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 310 + Math.random() * 90;
+    lp.frequency.value = crouched ? 280 : 380 + Math.random() * 80;
 
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.18, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+    g.gain.setValueAtTime(crouched ? 0.1 : 0.28, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
 
     src.connect(lp);
     lp.connect(g);
-    g.connect(this.masterGain);
-    g.connect(this.reverbSend);
+    this.connectSpatialOrMaster(g, x, y, z, occluded);
     src.start(now);
     src.stop(now + 0.09);
   }

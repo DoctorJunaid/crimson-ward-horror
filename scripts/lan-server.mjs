@@ -22,11 +22,26 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer(async (req, res) => {
-  const urlPath = (req.url || '/').split('?')[0];
+  const rawUrlPath = (req.url || '/').split('?')[0];
+  let urlPath;
+  try {
+    urlPath = decodeURIComponent(rawUrlPath);
+  } catch {
+    res.writeHead(400);
+    res.end('Bad Request');
+    return;
+  }
+
+  if (urlPath === '/health') {
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' });
+    res.end(JSON.stringify({ ok: true, uptimeSec: Math.round(process.uptime()) }));
+    return;
+  }
+
   const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
   const fullPath = path.resolve(DIST_DIR, rel);
 
-  if (!fullPath.startsWith(DIST_DIR)) {
+  if (fullPath !== DIST_DIR && !fullPath.startsWith(DIST_DIR + path.sep)) {
     res.writeHead(403);
     res.end('Forbidden');
     return;
@@ -35,8 +50,13 @@ const server = http.createServer(async (req, res) => {
   try {
     const data = await fs.readFile(fullPath);
     const ext = path.extname(fullPath).toLowerCase();
+    const cacheControl =
+      ext === '.html'
+        ? 'no-cache'
+        : 'public, max-age=86400';
     res.writeHead(200, {
       'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Cache-Control': cacheControl,
       'Cross-Origin-Opener-Policy': 'same-origin',
       'Cross-Origin-Embedder-Policy': 'require-corp',
     });
@@ -48,6 +68,18 @@ const server = http.createServer(async (req, res) => {
 });
 
 attachLanGameServer(server, PORT);
+
+const shutdown = (signal) => {
+  console.log(`\n[AXON-04] Received ${signal}, shutting down...`);
+  const forceExit = setTimeout(() => process.exit(0), 3000);
+  forceExit.unref();
+  server.close(() => {
+    clearTimeout(forceExit);
+    process.exit(0);
+  });
+};
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => shutdown('SIGTERM'));
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log('\n====================================================');

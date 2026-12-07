@@ -251,7 +251,15 @@ impl Bot {
 
         let to_player = player_pos.sub(self.position);
         if to_player.length_sq() > 1e-4 && (los || self.alerted) {
-            self.yaw = to_player.x.atan2(to_player.z);
+            let target_yaw = to_player.x.atan2(to_player.z);
+            let mut diff = (target_yaw - self.yaw) % std::f32::consts::TAU;
+            if diff > std::f32::consts::PI {
+                diff -= std::f32::consts::TAU;
+            } else if diff < -std::f32::consts::PI {
+                diff += std::f32::consts::TAU;
+            }
+            let max_turn = 7.5 * dt;
+            self.yaw += diff.clamp(-max_turn, max_turn);
         }
 
         let mut dealt = 0.0;

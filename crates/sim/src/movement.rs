@@ -52,6 +52,8 @@ pub struct PlayerMovement {
     pub lean_amount: f32,
     pub lean_world_offset: Vec3,
     pub landing_impulse: f32,
+    pub landing_vel: f32,
+    pub step_offset_y: f32,
     pub footstep_triggered: bool,
     pub slide_timer: f32,
     pub slide_cooldown: f32,
@@ -82,6 +84,8 @@ impl Default for PlayerMovement {
             lean_amount: 0.0,
             lean_world_offset: Vec3::default(),
             landing_impulse: 0.0,
+            landing_vel: 0.0,
+            step_offset_y: 0.0,
             footstep_triggered: false,
             slide_timer: 0.0,
             slide_cooldown: 0.0,
@@ -113,6 +117,8 @@ impl PlayerMovement {
         self.lean_amount = 0.0;
         self.lean_world_offset = Vec3::default();
         self.landing_impulse = 0.0;
+        self.landing_vel = 0.0;
+        self.step_offset_y = 0.0;
         self.footstep_triggered = false;
         self.slide_timer = 0.0;
         self.slide_cooldown = 0.0;
@@ -132,6 +138,8 @@ impl PlayerMovement {
         self.vel_y = 0.0;
         self.grounded = true;
         self.landing_impulse = 0.0;
+        self.landing_vel = 0.0;
+        self.step_offset_y = 0.0;
         self.slide_timer = 0.0;
         self.slide_cooldown = 0.0;
         self.vault_timer = 0.0;
@@ -395,14 +403,14 @@ impl PlayerMovement {
 
         if next_pos.y <= 0.0 {
             if !self.grounded && self.vel_y < -2.2 {
-                self.landing_impulse = (-self.vel_y * 0.016).min(0.11);
+                self.landing_vel += (-self.vel_y * 0.24).min(1.65);
                 self.footstep_triggered = true;
             }
             next_pos.y = 0.0;
             self.vel_y = 0.0;
             self.grounded = true;
         } else {
-            // Stand on top of vaulted cover until walking off its edges
+            // Stand on top of vaulted or stepped cover until walking off its edges
             let mut stood_on_cover = false;
             for col in colliders {
                 if next_pos.x >= col.min.x - 0.12
@@ -414,7 +422,7 @@ impl PlayerMovement {
                     && next_pos.y <= col.max.y + 0.04
                     && self.vel_y <= 0.0
                 {
-                    next_pos.y = col.max.y + 0.02;
+                    next_pos.y = col.max.y + 0.005;
                     self.vel_y = 0.0;
                     self.grounded = true;
                     stood_on_cover = true;
@@ -423,6 +431,42 @@ impl PlayerMovement {
             }
             if !stood_on_cover && next_pos.y > 0.02 {
                 self.grounded = false;
+            }
+        }
+
+        // Step-up curb/rubble solver (<= 0.32m height delta with clear headroom)
+        if self.grounded || self.vel_y <= 0.5 {
+            for col in colliders {
+                let dh = col.max.y - next_pos.y;
+                if dh > 0.01 && dh <= 0.32 && next_pos.y >= col.min.y - 0.1 {
+                    let cx = next_pos.x.clamp(col.min.x, col.max.x);
+                    let cz = next_pos.z.clamp(col.min.z, col.max.z);
+                    let dx = next_pos.x - cx;
+                    let dz = next_pos.z - cz;
+                    if dx * dx + dz * dz < PLAYER_RADIUS * PLAYER_RADIUS {
+                        let top_y = col.max.y + 0.005;
+                        let mut headroom_blocked = false;
+                        for c2 in colliders {
+                            if next_pos.x >= c2.min.x - 0.25
+                                && next_pos.x <= c2.max.x + 0.25
+                                && next_pos.z >= c2.min.z - 0.25
+                                && next_pos.z <= c2.max.z + 0.25
+                                && c2.min.y < top_y + 1.65
+                                && c2.max.y > top_y + 0.06
+                            {
+                                headroom_blocked = true;
+                                break;
+                            }
+                        }
+                        if !headroom_blocked {
+                            self.step_offset_y =
+                                (self.step_offset_y - (top_y - next_pos.y)).clamp(-0.34, 0.0);
+                            next_pos.y = top_y;
+                            self.vel_y = 0.0;
+                            self.grounded = true;
+                        }
+                    }
+                }
             }
         }
 
@@ -441,7 +485,14 @@ impl PlayerMovement {
             self.velocity = Vec3::new(vel.x, 0.0, vel.z);
         }
 
-        self.landing_impulse *= (-13.0 * dt).exp();
+        // 2nd-order critically damped landing compression spring (omega=18, zeta=0.82)
+        let omega = 18.0_f32;
+        let zeta = 0.82_f32;
+        let spring_acc =
+            -omega * omega * self.landing_impulse - 2.0 * zeta * omega * self.landing_vel;
+        self.landing_vel += spring_acc * dt;
+        self.landing_impulse = (self.landing_impulse + self.landing_vel * dt).clamp(-0.04, 0.14);
+        self.step_offset_y *= (-18.0 * dt).exp();
 
         let horiz_speed = self.velocity.length();
         if self.grounded && !is_sliding && horiz_speed > 0.45 {
@@ -455,14 +506,27 @@ impl PlayerMovement {
         self.breath_phase += 1.65 * dt;
     }
 
+    pub fn stride_pitch_nod(&self) -> f32 {
+        let speed_ratio = (self.velocity.length() / WALK_SPEED).min(1.4);
+        -0.0075
+            * (self.walk_phase * 2.0).cos()
+            * speed_ratio
+            * (1.0 - self.ads_blend * 0.72)
+            * (1.0 - self.slide_blend())
+    }
+
     pub fn eye_position(&self) -> Vec3 {
         let speed_ratio = (self.velocity.length() / WALK_SPEED).min(1.4);
         let bob_amp = 0.022 * (1.0 - self.ads_blend * 0.65) * (1.0 - self.slide_blend());
-        let bob_y = (self.walk_phase * 2.0).sin() * bob_amp * speed_ratio;
+        let bob_y = -(0.65 * (self.walk_phase * 2.0).sin()
+            + 0.35 * (self.walk_phase * 4.0 - 0.8).sin())
+            * bob_amp
+            * speed_ratio;
         let breath_y = self.breath_phase.sin() * 0.0038 * (1.0 - self.ads_blend * 0.5);
         Vec3::new(
             self.position.x + self.lean_world_offset.x,
-            self.position.y + self.eye_height + bob_y + breath_y - self.landing_impulse,
+            self.position.y + self.eye_height + self.step_offset_y + bob_y + breath_y
+                - self.landing_impulse,
             self.position.z + self.lean_world_offset.z,
         )
     }

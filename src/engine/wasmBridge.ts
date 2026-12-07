@@ -71,6 +71,10 @@ export interface SimEngineHandle {
   suppression(): number;
   add_suppression(amount: number): void;
   hurt_roll(): number;
+  wall_obstruction(): number;
+  stride_pitch_nod(): number;
+  has_los(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean;
+  fill_frame_snapshot(out: Float32Array): void;
   add_ammo_and_bombs(extraReserve: number, extraBombs: number): void;
   force_breach_destructible(id: number, ix: number, iy: number, iz: number): boolean;
   restore_all_destructibles(): void;

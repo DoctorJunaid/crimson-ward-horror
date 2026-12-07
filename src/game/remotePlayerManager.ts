@@ -31,6 +31,7 @@ interface SnapshotSample {
   crouch: boolean;
   speed: number;
   lean: number;
+  weaponKind: number;
 }
 
 const INTERP_DELAY_MS = 85;
@@ -62,10 +63,13 @@ export class RemotePlayerManager {
   private curCrouch = false;
   private curSpeed = 0;
   private curLean = 0;
+  private curWeaponKind = 0;
 
   private readonly ray = new THREE.Ray();
   private readonly tmpBox = new THREE.Box3();
   private readonly tmpHit = new THREE.Vector3();
+  private readonly tmpTargetPos = new THREE.Vector3();
+  private strideAccum = 0;
 
   private constructor(
     scene: THREE.Scene,
@@ -131,6 +135,7 @@ export class RemotePlayerManager {
     this.iffMat.color.setHex(team === 'alpha' ? 0x45d8e6 : 0xe84a3c);
     this.alive = true;
     this.deathProgress = 0;
+    this.strideAccum = 0;
     this.snapshots.length = 0;
     this.rig.resetPose();
   }
@@ -142,6 +147,7 @@ export class RemotePlayerManager {
     this.curCrouch = false;
     this.curSpeed = 0;
     this.curLean = 0;
+    this.curWeaponKind = 0;
     this.snapshots.length = 0;
     this.snapshots.push({
       timeMs: performance.now(),
@@ -153,9 +159,11 @@ export class RemotePlayerManager {
       crouch: false,
       speed: 0,
       lean: 0,
+      weaponKind: 0,
     });
     this.alive = true;
     this.deathProgress = 0;
+    this.strideAccum = 0;
     this.rig.resetPose();
     this.root.position.copy(this.curPos);
     this.root.rotation.y = this.curYaw + Math.PI;
@@ -169,7 +177,8 @@ export class RemotePlayerManager {
     pitch: number,
     crouch: boolean,
     speed: number,
-    lean = 0
+    lean = 0,
+    weaponKind = 0
   ): void {
     const footY = Math.max(0, y - 1.66);
     const now = performance.now();
@@ -183,6 +192,7 @@ export class RemotePlayerManager {
       crouch,
       speed,
       lean,
+      weaponKind,
     });
     while (this.snapshots.length > 24) {
       this.snapshots.shift();
@@ -194,6 +204,7 @@ export class RemotePlayerManager {
     this.muzzleSprite.visible = true;
     this.muzzleLight.position.set(this.curPos.x, this.curPos.y + 1.45, this.curPos.z);
     this.muzzleLight.intensity = 18.0;
+    this.rig.triggerFireRecoil();
   }
 
   triggerFlinch(headshot = false): void {
@@ -202,6 +213,7 @@ export class RemotePlayerManager {
 
   markDead(): void {
     this.alive = false;
+    this.rig.triggerDeath(true, Math.random() > 0.5 ? 1 : -1);
   }
 
   getWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
@@ -252,7 +264,10 @@ export class RemotePlayerManager {
     return null;
   }
 
-  update(dt: number): void {
+  update(
+    dt: number,
+    onFootstep?: (x: number, y: number, z: number, crouched: boolean) => void
+  ): void {
     if (!this.visible) return;
 
     // 85ms Snapshot Interpolation Buffer (jitter-free Wi-Fi / LAN playback)
@@ -268,12 +283,30 @@ export class RemotePlayerManager {
         }
       }
       if (renderTime >= b.timeMs) {
-        this.curPos.lerp(new THREE.Vector3(b.x, b.y, b.z), Math.min(1, dt * 18));
+        const prev = this.snapshots[this.snapshots.length - 2];
+        const spanMs = b.timeMs - prev.timeMs;
+        let vx = 0;
+        let vz = 0;
+        if (spanMs >= 8 && spanMs <= 250) {
+          const dtSec = spanMs / 1000;
+          vx = (b.x - prev.x) / dtSec;
+          vz = (b.z - prev.z) / dtSec;
+          const spd = Math.hypot(vx, vz);
+          if (spd > 9.0) {
+            const scale = 9.0 / spd;
+            vx *= scale;
+            vz *= scale;
+          }
+        }
+        const extrapSec = Math.min(0.12, (renderTime - b.timeMs) / 1000);
+        this.tmpTargetPos.set(b.x + vx * extrapSec, b.y, b.z + vz * extrapSec);
+        this.curPos.lerp(this.tmpTargetPos, Math.min(1, dt * 18));
         this.curYaw = lerpAngle(this.curYaw, b.yaw, Math.min(1, dt * 18));
         this.curPitch += (b.pitch - this.curPitch) * Math.min(1, dt * 18);
         this.curLean += (b.lean - this.curLean) * Math.min(1, dt * 18);
         this.curCrouch = b.crouch;
         this.curSpeed = b.speed;
+        this.curWeaponKind = b.weaponKind;
       } else {
         const span = Math.max(1, b.timeMs - a.timeMs);
         const t = THREE.MathUtils.clamp((renderTime - a.timeMs) / span, 0, 1);
@@ -287,6 +320,17 @@ export class RemotePlayerManager {
         this.curLean = THREE.MathUtils.lerp(a.lean, b.lean, t);
         this.curCrouch = t > 0.5 ? b.crouch : a.crouch;
         this.curSpeed = THREE.MathUtils.lerp(a.speed, b.speed, t);
+        this.curWeaponKind = t > 0.5 ? b.weaponKind : a.weaponKind;
+      }
+    }
+    this.rig.setWeaponKind(this.curWeaponKind);
+
+    if (this.alive && this.curSpeed > 0.65) {
+      this.strideAccum += this.curSpeed * dt;
+      const stepLen = this.curCrouch ? 1.55 : 2.15;
+      if (this.strideAccum >= stepLen) {
+        this.strideAccum = 0;
+        onFootstep?.(this.curPos.x, this.curPos.y, this.curPos.z, this.curCrouch);
       }
     }
 

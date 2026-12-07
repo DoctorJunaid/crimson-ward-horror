@@ -626,6 +626,7 @@ export class RifleViewmodel {
     isPlating: boolean;
     meleeProgress: number;
     drawProgress: number;
+    wallObstruction: number;
     muzzleFlash: number;
     aimRayDistance: number;
     camYaw: number;
@@ -698,6 +699,15 @@ export class RifleViewmodel {
     let rx = this.swayPitch + params.kickback * 1.1 + sprintAmt * 0.38;
     let ry = this.swayYaw + sprintAmt * 0.52;
     let rz = -this.swayYaw * 0.45 + params.recoilRoll + sprintAmt * 0.22;
+
+    // CQB Wall-Obstruction High-Ready Compression (prevents muzzle clipping into cover)
+    if (params.wallObstruction > 0.01) {
+      const obs = params.wallObstruction * (1.0 - params.adsBlend * 0.45);
+      pz += obs * 0.16;
+      py -= obs * 0.08;
+      rx += obs * 0.58;
+      ry += obs * 0.42;
+    }
 
     // Tactical slide viewmodel cant
     if (params.slideBlend > 0.01) {

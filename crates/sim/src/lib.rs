@@ -74,6 +74,7 @@ pub struct SimEngine {
     fov_impulse: f32,
     suppression: f32,
     hurt_roll: f32,
+    wall_obstruction: f32,
     melee_timer: f32,
     melee_cooldown: f32,
     time_since_damaged: f32,
@@ -137,6 +138,7 @@ impl SimEngine {
             fov_impulse: 0.0,
             suppression: 0.0,
             hurt_roll: 0.0,
+            wall_obstruction: 0.0,
             melee_timer: 0.0,
             melee_cooldown: 0.0,
             time_since_damaged: REGEN_DELAY,
@@ -766,6 +768,22 @@ impl SimEngine {
                 self.damage_flash = if is_micro { 0.35 } else { 1.0 };
             }
         }
+        self.alert_bots_near(center, 32.0);
+    }
+
+    fn alert_bots_near(&mut self, origin: Vec3, radius: f32) {
+        let rad_sq = radius * radius;
+        for bot in &mut self.bots {
+            if bot.state == BotState::Dead {
+                continue;
+            }
+            let dx = bot.position.x - origin.x;
+            let dy = (bot.position.y + 1.0) - origin.y;
+            let dz = bot.position.z - origin.z;
+            if dx * dx + dy * dy + dz * dz <= rad_sq {
+                bot.alerted = true;
+            }
+        }
     }
 
     pub fn step(&mut self, frame_dt: f32) -> u32 {
@@ -806,7 +824,12 @@ impl SimEngine {
                     }
                 }
             }
-            self.weapon.step(FIXED_DT, self.hell_mode, self.pvp_mode);
+            self.weapon
+                .step(FIXED_DT, self.hell_mode, self.pvp_mode, self.player.tac_sprint_blend > 0.45);
+            let (origin, dir) = self.current_aim_ray();
+            let (front_dist, _, _) = self.nearest_world_hit(origin, dir);
+            let obs_target = ((0.78 - front_dist) / 0.35).clamp(0.0, 1.0);
+            self.wall_obstruction += (obs_target - self.wall_obstruction) * (16.0 * FIXED_DT).min(1.0);
             self.damage_flash *= (-9.0 * FIXED_DT).exp();
             self.camera_shake *= (-7.5 * FIXED_DT).exp();
             self.explosion_flash *= (-10.0 * FIXED_DT).exp();
@@ -1095,6 +1118,12 @@ impl SimEngine {
         if !self.weapon.try_fire(self.player.ads_blend, self.hell_mode, self.pvp_mode) {
             return 0;
         }
+        let alert_radius = match self.weapon.kind {
+            WeaponKind::Mp7 => 9.0,
+            WeaponKind::M870 => 26.0,
+            WeaponKind::Mk18 => 22.0,
+        };
+        self.alert_bots_near(origin, alert_radius);
         self.plate_timer = 0.0;
         self.fov_impulse = (self.fov_impulse - 1.35).clamp(-5.0, 10.0);
 
@@ -1672,6 +1701,82 @@ impl SimEngine {
 
     pub fn last_hit_is_world(&self) -> bool {
         self.last_hit_is_world
+    }
+
+    pub fn wall_obstruction(&self) -> f32 {
+        self.wall_obstruction
+    }
+
+    pub fn stride_pitch_nod(&self) -> f32 {
+        self.player.stride_pitch_nod()
+    }
+
+    /// True if segment `A -> B` is unobstructed by static arena colliders & intact destructibles.
+    pub fn has_los(&self, ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32) -> bool {
+        let a = Vec3::new(ax, ay, az);
+        let b = Vec3::new(bx, by, bz);
+        let delta = b.sub(a);
+        let dist = delta.length();
+        if dist < 1e-4 {
+            return true;
+        }
+        let dir = delta.scale(1.0 / dist);
+        for col in &self.effective_colliders {
+            if let Some(t) = col.ray_intersect(a, dir) {
+                if t > 0.02 && t < dist - 0.05 {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Writes 40 hot-loop state scalars into a single pre-allocated Float32Array to minimize WASM/JS crossings.
+    pub fn fill_frame_snapshot(&self, out: &mut [f32]) {
+        if out.len() < 40 {
+            return;
+        }
+        let eye = self.player.eye_position();
+        out[0] = eye.x;
+        out[1] = eye.y;
+        out[2] = eye.z;
+        out[3] = self.yaw;
+        out[4] = self.pitch + self.weapon.recoil_pitch * 0.45;
+        out[5] = self.aim_punch_pitch;
+        out[6] = self.aim_punch_yaw;
+        out[7] = self.player.walk_phase;
+        out[8] = self.player.breath_phase;
+        out[9] = self.player.velocity.length();
+        out[10] = self.player.ads_blend;
+        out[11] = self.player.tac_sprint_blend;
+        out[12] = self.player.slide_blend();
+        out[13] = self.player.vault_blend();
+        out[14] = self.player.lean_amount;
+        out[15] = self.player.landing_impulse;
+        out[16] = self.player.stride_pitch_nod();
+        out[17] = self.hurt_roll;
+        out[18] = self.camera_shake;
+        out[19] = self.fov_impulse;
+        out[20] = self.weapon.deadzone_yaw;
+        out[21] = self.weapon.deadzone_pitch;
+        out[22] = self.weapon.recoil_kickback;
+        out[23] = self.weapon.recoil_roll;
+        out[24] = self.weapon.reload_progress(self.hell_mode, self.pvp_mode);
+        out[25] = if self.weapon.is_reloading() { 1.0 } else { 0.0 };
+        out[26] = self.plate_progress();
+        out[27] = if self.is_plating() { 1.0 } else { 0.0 };
+        out[28] = self.melee_progress();
+        out[29] = self.weapon.draw_progress();
+        out[30] = (self.weapon.muzzle_flash_timer / 0.042).clamp(0.0, 1.0);
+        out[31] = (self.weapon.exposure_spike + self.explosion_flash).min(1.6);
+        out[32] = self.damage_flash;
+        out[33] = self.suppression;
+        out[34] = self.wall_obstruction;
+        out[35] = self.player_hp;
+        out[36] = self.player_armor;
+        out[37] = self.armor_plates as f32;
+        out[38] = self.weapon.ammo as f32;
+        out[39] = self.weapon.reserve_ammo as f32;
     }
 
     // Dynamic physics props
@@ -2325,5 +2430,97 @@ mod tests {
             sim.step(0.02);
         }
         assert!(sim.cam_y() > 2.2);
+    }
+
+    #[test]
+    fn frame_snapshot_matches_scalar_getters() {
+        let mut sim = SimEngine::new();
+        sim.start_mission();
+        sim.set_input(1.0, 0.25, false, false, false, false, 0.5, 0.02, -0.01);
+        sim.step(0.05);
+
+        let mut buf = [0.0_f32; 40];
+        sim.fill_frame_snapshot(&mut buf);
+        assert!((buf[0] - sim.cam_x()).abs() < 1e-6);
+        assert!((buf[1] - sim.cam_y()).abs() < 1e-6);
+        assert!((buf[2] - sim.cam_z()).abs() < 1e-6);
+        assert!((buf[9] - sim.player_speed()).abs() < 1e-6);
+        assert!((buf[35] - sim.player_hp()).abs() < 1e-6);
+        assert!((buf[38] - sim.ammo() as f32).abs() < 1e-6);
+    }
+
+    #[test]
+    fn step_up_low_curb_smoothly() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        sim.add_collider(-1.5, 0.0, PLAYER_SPAWN_Z - 1.4, 1.5, 0.26, PLAYER_SPAWN_Z - 0.6);
+        sim.start_mission();
+
+        sim.set_input(1.0, 0.0, false, false, false, false, 0.0, 0.0, 0.0);
+        for _ in 0..45 {
+            sim.step(0.02);
+        }
+        assert!(sim.cam_y() > 1.82);
+    }
+
+    #[test]
+    fn wall_obstruction_engages_near_wall() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        sim.add_collider(-1.0, 0.0, PLAYER_SPAWN_Z - 0.85, 1.0, 3.0, PLAYER_SPAWN_Z - 0.55);
+        sim.start_mission();
+
+        for _ in 0..25 {
+            sim.step(0.02);
+        }
+        assert!(sim.wall_obstruction() > 0.35);
+    }
+
+    #[test]
+    fn has_los_detects_occluding_wall() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        sim.add_collider(-2.0, 0.0, 0.0, 2.0, 3.0, 0.5);
+        sim.sync_effective_colliders();
+        assert!(!sim.has_los(0.0, 1.4, 5.0, 0.0, 1.4, -5.0));
+        assert!(sim.has_los(5.0, 1.4, 5.0, 5.0, 1.4, -5.0));
+    }
+
+    #[test]
+    fn suppressed_mp7_alerts_smaller_radius_than_m870() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        sim.toggle_he_rounds();
+        sim.add_collider(-4.0, 0.0, PLAYER_SPAWN_Z - 6.0, 4.0, 3.5, PLAYER_SPAWN_Z - 5.0);
+        sim.add_bot(0.0, 0.0, PLAYER_SPAWN_Z - 14.0, 0.0, 0.0, 0.0);
+        sim.start_mission();
+
+        sim.weapon.set_kind(WeaponKind::Mp7);
+        for _ in 0..25 {
+            sim.step(0.02);
+        }
+        sim.fire();
+        assert!(!sim.bots[0].alerted);
+
+        sim.weapon.set_kind(WeaponKind::M870);
+        for _ in 0..25 {
+            sim.step(0.02);
+        }
+        sim.fire();
+        assert!(sim.bots[0].alerted);
+    }
+
+    #[test]
+    fn bot_turns_smoothly_toward_threat() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        sim.add_bot(5.0, 0.0, PLAYER_SPAWN_Z, 0.0, 0.0, 0.0);
+        sim.start_mission();
+        sim.bots[0].alerted = true;
+
+        let target_yaw = (-5.0_f32).atan2(0.0);
+        sim.step(0.05);
+        let y_after = sim.bot_yaw(0);
+        assert!(y_after < -0.1 && y_after > target_yaw + 0.5);
     }
 }

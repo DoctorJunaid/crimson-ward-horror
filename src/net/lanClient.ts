@@ -203,8 +203,12 @@ export class LanClient {
 
   private connect(): void {
     if (this.destroyed) return;
+    const overrideWs = new URLSearchParams(window.location.search).get('ws')?.trim();
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const url = `${proto}//${window.location.host}/ws`;
+    const url =
+      overrideWs && (overrideWs.startsWith('ws://') || overrideWs.startsWith('wss://'))
+        ? overrideWs
+        : `${proto}//${window.location.host}/ws`;
     const ws = new WebSocket(url);
     this.ws = ws;
 

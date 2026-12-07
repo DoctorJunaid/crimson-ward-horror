@@ -1,0 +1,136 @@
+import * as THREE from 'three';
+import { PostProcessing, type WebGPURenderer } from 'three/webgpu';
+import {
+  clamp,
+  dot,
+  float,
+  mix,
+  pass,
+  pow,
+  sin,
+  smoothstep,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+  vec4,
+} from 'three/tsl';
+
+/**
+ * WebGPU TSL Bodycam Post-Processing Pipeline matching BodycamPostPipeline features:
+ * Barrel distortion, radial CA, exposure spike, ACES/Filmic grading, suppression vignette,
+ * low-HP desaturation, crimson damage/droplet tinting.
+ */
+export class WebGpuBodycamPostPipeline {
+  private readonly post: PostProcessing;
+  private readonly uTime = uniform(0);
+  private readonly uExposureSpike = uniform(0);
+  private readonly uDamageFlash = uniform(0);
+  private readonly uShockwave = uniform(0);
+  private readonly uSuppression = uniform(0);
+  private readonly uLowHp = uniform(0);
+  private readonly uBloodDrops = uniform(0);
+  private readonly uDistortion = uniform(1);
+  private readonly uGrain = uniform(1);
+  private readonly uAspect = uniform(window.innerWidth / Math.max(1, window.innerHeight));
+  private failed = false;
+
+  constructor(
+    private readonly renderer: WebGPURenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera
+  ) {
+    this.post = new PostProcessing(renderer);
+    const scenePass = pass(scene, camera);
+
+    const screenUv = uv();
+    const centered = screenUv.mul(2.0).sub(1.0);
+    const aspectCentered = vec2(centered.x.mul(this.uAspect), centered.y);
+    const r2 = dot(aspectCentered, aspectCentered);
+    const r = r2.sqrt();
+
+    const wave = sin(r.mul(18.0).sub(this.uTime.mul(36.0)))
+      .mul(r.negate().mul(2.2).exp())
+      .mul(this.uShockwave)
+      .mul(0.014);
+    const barrel = float(1.0).add(float(0.048).mul(this.uDistortion).mul(r2)).add(wave);
+    const warpedUv = clamp(centered.mul(barrel).mul(0.5).add(0.5), 0.001, 0.999);
+
+    const caOffset = centered.mul(
+      float(0.0018)
+        .mul(this.uDistortion)
+        .mul(r2)
+        .add(this.uShockwave.mul(0.0035))
+        .add(this.uSuppression.mul(0.0024).mul(r2))
+    );
+
+    const tex = scenePass.getTextureNode('output');
+    const colR = tex.sample(clamp(warpedUv.add(caOffset), 0.001, 0.999)).r;
+    const colG = tex.sample(warpedUv).g;
+    const colB = tex.sample(clamp(warpedUv.sub(caOffset), 0.001, 0.999)).b;
+    const hdr = vec3(colR, colG, colB).mul(float(1.0).add(this.uExposureSpike.mul(0.68)));
+
+    // Simple crisp filmic gamma + cool/warm grading parity
+    const mapped0 = pow(clamp(hdr.div(hdr.add(0.85)), 0.0, 1.0), vec3(1.0 / 2.2));
+    const luma = dot(mapped0, vec3(0.299, 0.587, 0.114));
+    const desatAmt = clamp(this.uLowHp.mul(0.58).add(this.uSuppression.mul(0.35)), 0.0, 0.72);
+    const mapped1 = mix(mapped0, vec3(luma), desatAmt);
+
+    // Vignette + suppression tighten
+    const vig = smoothstep(float(1.75).sub(this.uSuppression.mul(0.35)), float(0.35), r2);
+    const mapped2 = mapped1.mul(mix(float(0.66).sub(this.uLowHp.mul(0.16)), float(1.0), vig));
+
+    // Edge damage/blood pulse
+    const pulse = this.uLowHp.mul(float(0.24).add(sin(this.uTime.mul(8.5)).mul(0.14)));
+    const edgeStrength = this.uDamageFlash.max(pulse).max(this.uBloodDrops.mul(0.45));
+    const edgeMask = smoothstep(float(0.38), float(1.35), r2).mul(edgeStrength);
+    const finalCol = mix(mapped2, vec3(0.76, 0.05, 0.04), clamp(edgeMask.mul(0.68), 0.0, 0.78));
+
+    this.post.outputNode = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
+  }
+
+  resize(width: number, height: number, _dpr: number): void {
+    this.uAspect.value = width / Math.max(1, height);
+  }
+
+  render(
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    timeSec: number,
+    exposureSpike: number,
+    damageFlash: number,
+    shockwave: number,
+    suppression = 0,
+    lowHp = 0,
+    bloodDrops = 0,
+    distortion = 1.0,
+    grain = 1.0
+  ): void {
+    if (this.failed) {
+      this.renderer.toneMappingExposure = 1.0 + exposureSpike * 0.65;
+      this.renderer.render(scene, camera);
+      return;
+    }
+
+    this.uTime.value = timeSec;
+    this.uExposureSpike.value = exposureSpike;
+    this.uDamageFlash.value = damageFlash;
+    this.uShockwave.value = shockwave;
+    this.uSuppression.value = suppression;
+    this.uLowHp.value = lowHp;
+    this.uBloodDrops.value = bloodDrops;
+    this.uDistortion.value = distortion;
+    this.uGrain.value = grain;
+
+    try {
+      this.post.render();
+    } catch {
+      this.failed = true;
+      this.renderer.render(scene, camera);
+    }
+  }
+
+  dispose(): void {
+    this.post.dispose();
+  }
+}

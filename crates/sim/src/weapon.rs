@@ -48,6 +48,8 @@ pub struct WeaponState {
     slot_reserve: [u16; 3],
     pub reload_timer: f32,
     pub draw_timer: f32,
+    pub sprint_to_fire_timer: f32,
+    pub fire_intent_timer: f32,
     pub fire_cooldown: f32,
     pub recoil_pitch: f32,
     pub recoil_yaw: f32,
@@ -71,6 +73,8 @@ impl Default for WeaponState {
             slot_reserve: [RESERVE_CAPACITY, 650, 160],
             reload_timer: 0.0,
             draw_timer: 0.0,
+            sprint_to_fire_timer: 0.0,
+            fire_intent_timer: 0.0,
             fire_cooldown: 0.0,
             recoil_pitch: 0.0,
             recoil_yaw: 0.0,
@@ -225,7 +229,20 @@ impl WeaponState {
         true
     }
 
+    pub fn sprint_to_fire_dur(&self) -> f32 {
+        match self.kind {
+            WeaponKind::Mk18 => 0.14,
+            WeaponKind::Mp7 => 0.095,
+            WeaponKind::M870 => 0.17,
+        }
+    }
+
     pub fn try_fire(&mut self, ads_blend: f32, hell_mode: bool, pvp_mode: bool) -> bool {
+        self.fire_intent_timer = 0.25;
+        if self.sprint_to_fire_timer > 0.015 {
+            self.sprint_to_fire_timer = (self.sprint_to_fire_timer - 0.05).max(0.0);
+            return false;
+        }
         if self.is_reloading() || self.draw_timer > 0.0 || self.fire_cooldown > 0.0 || self.ammo == 0 {
             return false;
         }
@@ -258,7 +275,15 @@ impl WeaponState {
         true
     }
 
-    pub fn step(&mut self, dt: f32, hell_mode: bool, pvp_mode: bool) {
+    pub fn step(&mut self, dt: f32, hell_mode: bool, pvp_mode: bool, is_sprinting: bool) {
+        if self.fire_intent_timer > 0.0 {
+            self.fire_intent_timer = (self.fire_intent_timer - dt).max(0.0);
+        }
+        if is_sprinting && self.fire_intent_timer <= 0.0 {
+            self.sprint_to_fire_timer = self.sprint_to_fire_dur();
+        } else if self.sprint_to_fire_timer > 0.0 {
+            self.sprint_to_fire_timer = (self.sprint_to_fire_timer - dt).max(0.0);
+        }
         if self.draw_timer > 0.0 {
             self.draw_timer = (self.draw_timer - dt).max(0.0);
         }

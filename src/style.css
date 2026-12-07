@@ -967,6 +967,8 @@ body {
 
 .hud-bottom-right {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: baseline;
   gap: 4px;
   background: rgba(6, 8, 10, 0.55);
@@ -1063,6 +1065,33 @@ body {
   color: #ffffff;
 }
 
+.career-strip {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.career-cell {
+  background: rgba(14, 19, 25, 0.78);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 6px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.career-cell span {
+  font-size: 8.5px;
+  letter-spacing: 0.1em;
+  color: #8f98a2;
+}
+
+.career-cell strong {
+  font-size: 13px;
+  color: #e9eff4;
+}
+
 .weapon-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1151,6 +1180,13 @@ body {
   color: #ffffff;
 }
 
+.set-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+
 .weapon-slots {
   display: flex;
   gap: 6px;
@@ -1236,4 +1272,59 @@ body {
 
 .killcam-tag.hidden {
   display: none;
+}
+
+.tactical-state-bar {
+  flex-basis: 100%;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 3px;
+}
+
+.tac-chip {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  padding: 2px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: rgba(228, 231, 234, 0.72);
+  background: rgba(12, 16, 22, 0.65);
+}
+
+.tac-chip.cqb {
+  border-color: rgba(92, 225, 230, 0.55);
+  color: #5ce1e6;
+  background: rgba(92, 225, 230, 0.14);
+}
+
+.tac-chip.warn {
+  border-color: rgba(245, 166, 35, 0.65);
+  color: #f5a623;
+  background: rgba(245, 166, 35, 0.16);
+}
+
+.tac-chip.danger {
+  border-color: rgba(225, 75, 60, 0.8);
+  color: #ff6b5c;
+  background: rgba(225, 75, 60, 0.2);
+  animation: tacPulse 0.85s ease-in-out infinite alternate;
+}
+
+.tac-chip.hidden {
+  display: none;
+}
+
+.ammo-big.low {
+  color: #ff6b5c;
+}
+
+@keyframes tacPulse {
+  from {
+    opacity: 0.65;
+  }
+  to {
+    opacity: 1;
+  }
 }

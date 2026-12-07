@@ -11,6 +11,8 @@ interface BotVisual {
   muzzleSprite: THREE.Sprite;
   flashTimer: number;
   lastFlinch: number;
+  strideAccum: number;
+  wasAlive: boolean;
 }
 
 interface SparkSlot {
@@ -122,6 +124,8 @@ export class BotManager {
         muzzleSprite,
         flashTimer: 0,
         lastFlinch: 0,
+        strideAccum: 0,
+        wasAlive: true,
       });
     }
 
@@ -164,7 +168,8 @@ export class BotManager {
   update(
     sim: SimEngineHandle,
     dt: number,
-    onBotFired: (distance: number, botX: number, botZ: number) => void
+    onBotFired: (distance: number, botX: number, botZ: number) => void,
+    onBotFootstep?: (bx: number, by: number, bz: number, crouched: boolean) => void
   ): void {
     const px = sim.cam_x();
     const pz = sim.cam_z();
@@ -190,6 +195,14 @@ export class BotManager {
       v.lastFlinch = flinch;
 
       const alive = state !== 4;
+      if (v.wasAlive && !alive) {
+        v.rig.triggerDeath(true, i % 2 === 0 ? 1 : -1);
+      } else if (!v.wasAlive && alive) {
+        v.rig.resetPose();
+        v.strideAccum = 0;
+      }
+      v.wasAlive = alive;
+
       const aimPitch = alive ? Math.atan2(sim.cam_y() - (by + 1.5), Math.max(1.5, Math.hypot(bx - px, bz - pz))) : 0;
 
       v.rig.update({
@@ -203,16 +216,25 @@ export class BotManager {
         externalFlinch: flinch,
       });
 
+      const dist = Math.hypot(bx - px, bz - pz);
+      if (alive && speed > 0.65 && dist < 20) {
+        v.strideAccum += speed * dt;
+        if (v.strideAccum >= 2.05) {
+          v.strideAccum = 0;
+          onBotFootstep?.(bx, by, bz, state === 2);
+        }
+      }
+
       if (sim.take_bot_fired(i)) {
         v.flashTimer = 0.055;
         v.muzzleSprite.visible = true;
+        v.rig.triggerFireRecoil();
         this.hostileMuzzleLight.position.set(
           bx + Math.sin(yaw) * 0.45,
           by + 1.4,
           bz + Math.cos(yaw) * 0.45
         );
         this.hostileLightTimer = 0.055;
-        const dist = Math.hypot(bx - px, bz - pz);
         onBotFired(dist, bx, bz);
       }
 

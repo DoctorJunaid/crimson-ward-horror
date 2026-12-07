@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { WebGPURenderer } from 'three/webgpu';
+import type { WebGPURenderer } from 'three/webgpu';
 import { PRESET_CONFIGS, type GraphicsPreset, type PresetConfig } from './presets.ts';
 
 export type RenderBackendName = 'WebGPU' | 'WebGL2';
@@ -8,6 +8,7 @@ export interface UnifiedRenderer {
   backendName: RenderBackendName;
   maxAnisotropy: number;
   webglRenderer: THREE.WebGLRenderer | null;
+  webgpuRenderer: WebGPURenderer | null;
   getPixelRatio(): number;
   resize(width: number, height: number): void;
   applyPreset(preset: GraphicsPreset): PresetConfig;
@@ -35,7 +36,8 @@ export async function createUnifiedRenderer(
         powerPreference: 'high-performance',
       });
       if (adapter) {
-        const webgpu = new WebGPURenderer({
+        const { WebGPURenderer: WebGpuCtor } = await import('three/webgpu');
+        const webgpu = new WebGpuCtor({
           canvas,
           antialias: cfg.antialias,
           powerPreference: 'high-performance',
@@ -66,6 +68,7 @@ export async function createUnifiedRenderer(
           backendName,
           maxAnisotropy: 8,
           webglRenderer: null,
+          webgpuRenderer: webgpu,
           getPixelRatio: () => currentDpr,
           resize(w: number, h: number) {
             webgpu.setSize(w, h, false);
@@ -116,6 +119,7 @@ export async function createUnifiedRenderer(
     backendName: 'WebGL2',
     maxAnisotropy: Math.min(8, webgl.capabilities.getMaxAnisotropy()),
     webglRenderer: webgl,
+    webgpuRenderer: null,
     getPixelRatio: () => currentDpr,
     resize(w: number, h: number) {
       webgl.setSize(w, h, false);

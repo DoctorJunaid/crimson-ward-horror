@@ -24,6 +24,23 @@ export default defineConfig({
     target: 'esnext',
     outDir: 'dist',
     sourcemap: false,
+    chunkSizeWarningLimit: 700,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: 'three-webgpu',
+              test: /node_modules\/three\/build\/three\.webgpu|node_modules\/three\/build\/three\.tsl|webgpuBodycamPost/,
+            },
+            {
+              name: 'three-core',
+              test: /node_modules\/three/,
+            },
+          ],
+        },
+      },
+    },
   },
   server: {
     host: '0.0.0.0',

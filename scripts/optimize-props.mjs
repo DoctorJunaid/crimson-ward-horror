@@ -22,7 +22,7 @@ const PROPS_DIR = path.join(ROOT, 'public', 'assets', 'props');
 // Target game-ready decimation ratios per prop (keeps silhouettes + 1K WebP PBR maps intact)
 const PROP_RATIOS = {
   'concrete_road_barrier.glb': { ratio: 0.06, error: 0.0025, joinMeshes: true },
-  'flood_lights.glb': { ratio: 0.52, error: 0.0008, joinMeshes: false, opaqueGlass: true },
+  'flood_lights.glb': { ratio: 0.12, error: 0.014, joinMeshes: false, opaqueGlass: true },
   'cardboard_box.glb': { ratio: 0.08, error: 0.0025, joinMeshes: true },
   'jerrycan.glb': { ratio: 0.10, error: 0.0025, joinMeshes: true },
   'caged_hanging_light.glb': { ratio: 0.12, error: 0.0025, joinMeshes: true },
@@ -75,6 +75,7 @@ async function main() {
       continue;
     }
 
+    const detachedGlass = [];
     if (cfg.opaqueGlass) {
       for (const mat of doc.getRoot().listMaterials()) {
         const mName = mat.getName();
@@ -86,17 +87,31 @@ async function main() {
           mat.setRoughnessFactor(0.14);
         }
       }
+      // Preserve low-poly lamp glass lenses cleanly while simplifying tripod/cable geometry
+      for (const mesh of doc.getRoot().listMeshes()) {
+        for (const prim of mesh.listPrimitives()) {
+          if ((prim.getMaterial()?.getName() || '').includes('glass')) {
+            mesh.removePrimitive(prim);
+            detachedGlass.push({ mesh, prim });
+          }
+        }
+      }
     }
 
-    const transforms = [
+    await doc.transform(
       dedup(),
       weld({ tolerance: 0.0005 }),
       simplify({
         simplifier: MeshoptSimplifier,
         ratio: cfg.ratio,
         error: cfg.error,
-      }),
-    ];
+      })
+    );
+    for (const { mesh, prim } of detachedGlass) {
+      mesh.addPrimitive(prim);
+    }
+
+    const transforms = [];
     if (cfg.joinMeshes) {
       transforms.push(flatten(), join());
     }

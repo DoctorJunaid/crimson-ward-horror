@@ -3,12 +3,23 @@ import * as THREE from 'three';
 import { AssetStore } from './engine/assets.ts';
 import { WarehouseAudioEngine } from './engine/audio.ts';
 import { BodycamPostPipeline } from './engine/bodycamPost.ts';
+import { CameraRig } from './core/cameraRig.ts';
+import {
+  formatBestTime,
+  loadCareerStats,
+  recordPvpMatch,
+  recordSoloRun,
+  saveCareerStats,
+} from './core/careerStats.ts';
+import { HudTelemetry } from './core/hudTelemetry.ts';
+import { SimSnapshot } from './core/simSnapshot.ts';
 import {
   PRESET_CONFIGS,
   type GraphicsPreset,
 } from './engine/presets.ts';
 import { createUnifiedRenderer } from './engine/renderer.ts';
 import { initWasmSimulation } from './engine/wasmBridge.ts';
+import type { WebGpuBodycamPostPipeline } from './engine/webgpuBodycamPost.ts';
 import { BallisticsFxManager, type SurfaceKind } from './game/ballisticsFx.ts';
 import { BotManager } from './game/botManager.ts';
 import { DestructibleManager } from './game/destructibleManager.ts';
@@ -19,7 +30,13 @@ import { LivingWorldManager } from './game/livingWorld.ts';
 import { PhysicsPropManager } from './game/physicsPropManager.ts';
 import { RemotePlayerManager } from './game/remotePlayerManager.ts';
 import { RifleViewmodel } from './game/rifleViewmodel.ts';
-import { loadSettings, saveSettings, type PlayerSettings } from './game/settings.ts';
+import {
+  getDefaultSettings,
+  loadSettings,
+  sanitizeCallsign,
+  saveSettings,
+  type PlayerSettings,
+} from './game/settings.ts';
 import { buildWarehouseLevel } from './game/warehouseLayout.ts';
 import {
   LanClient,
@@ -192,6 +209,15 @@ async function bootstrap(): Promise<void> {
   const setSfx = document.getElementById('set-sfx') as HTMLInputElement;
   const setAmbience = document.getElementById('set-ambience') as HTMLInputElement;
   const setGrain = document.getElementById('set-grain') as HTMLInputElement;
+  const setAdsToggle = document.getElementById('set-ads-toggle') as HTMLInputElement;
+  const setCrouchToggle = document.getElementById('set-crouch-toggle') as HTMLInputElement;
+  const setInvertY = document.getElementById('set-invert-y') as HTMLInputElement;
+  const resetSettingsBtn = document.getElementById('reset-settings-btn')!;
+
+  const careerKills = document.getElementById('career-kills')!;
+  const careerClears = document.getElementById('career-clears')!;
+  const careerBest = document.getElementById('career-best')!;
+  const careerPvp = document.getElementById('career-pvp')!;
 
   const valSens = document.getElementById('val-sens')!;
   const valAds = document.getElementById('val-ads')!;
@@ -241,9 +267,6 @@ async function bootstrap(): Promise<void> {
   const assets = new AssetStore(renderer.maxAnisotropy);
   const audio = new WarehouseAudioEngine();
   audio.setVolumes(settings.masterVol, settings.sfxVol, settings.ambienceVol);
-  const postPipeline = renderer.webglRenderer
-    ? new BodycamPostPipeline(renderer.webglRenderer)
-    : null;
 
   setBoot('BOOTING 128HZ RUST/WASM CORE...', 26, 1);
   const wasm = await initWasmSimulation();
@@ -251,6 +274,8 @@ async function bootstrap(): Promise<void> {
     throw new Error('WASM simulation engine failed to load. Run npm run build:wasm.');
   }
   const sim = wasm.engine;
+  const snap = new SimSnapshot();
+  snap.update(sim);
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x9cb4c9);
@@ -263,6 +288,16 @@ async function bootstrap(): Promise<void> {
     140
   );
   camera.rotation.order = 'YXZ';
+
+  let postPipeline: BodycamPostPipeline | WebGpuBodycamPostPipeline | null = null;
+  if (renderer.webglRenderer) {
+    postPipeline = new BodycamPostPipeline(renderer.webglRenderer);
+  } else if (renderer.webgpuRenderer) {
+    const { WebGpuBodycamPostPipeline: WebGpuPostCtor } = await import(
+      './engine/webgpuBodycamPost.ts'
+    );
+    postPipeline = new WebGpuPostCtor(renderer.webgpuRenderer, scene, camera);
+  }
 
   setBoot('BUILDING 48x36M DAYLIGHT COMPOUND...', 46, 2);
   const [envTex, level, rifle, ammoBoxProto] = await Promise.all([
@@ -428,7 +463,8 @@ async function bootstrap(): Promise<void> {
   // Shared gameplay + LAN PvP state
   let gameMode: GameMode = 'solo_warmup';
   let myTeam: TeamId = 'alpha';
-  let localCallsign = 'OP-01';
+  let localCallsign = settings.callsign;
+  callsignInput.value = settings.callsign;
   let playerCount = 1;
   let targetScoreGoal = settings.matchGoal;
   let localAlive = true;
@@ -438,12 +474,23 @@ async function bootstrap(): Promise<void> {
   let matchEnded = false;
   let finalKillSlowMoTimer = 0;
   let lastReportText = '';
+  let maxRunStreak = 0;
+  let pvpKillStreak = 0;
+  let career = loadCareerStats();
+
+  const renderCareerStrip = () => {
+    careerKills.textContent = String(career.totalKills);
+    careerClears.textContent = String(career.soloClears);
+    careerBest.textContent = formatBestTime(career.bestSoloClearSec);
+    careerPvp.textContent = `${career.pvpWins} / ${career.pvpMatches}`;
+  };
+  renderCareerStrip();
   let shockwaveRipple = 0;
   let bloodDropsTimer = 0;
   let hitmarkerTimer = 0;
   let hitstopTimer = 0;
-  let fovCur = settings.baseFov;
-  let fovVel = 0;
+  const cameraRig = new CameraRig(settings.baseFov);
+  const hudTelemetry = new HudTelemetry();
   let damageArcTimer = 0;
   let bannerTimer = 0;
   let killStreak = 0;
@@ -453,22 +500,6 @@ async function bootstrap(): Promise<void> {
   let lastAttackerZ = 0;
   let prevHpSample = sim.player_hp();
   let prevKillCount = 0;
-
-  // 3.5s Killcam ring buffer
-  interface KillcamFrame {
-    t: number;
-    rx: number;
-    ry: number;
-    rz: number;
-    px: number;
-    py: number;
-    pz: number;
-  }
-  const killcamRing: KillcamFrame[] = [];
-  let lastKillcamSample = 0;
-  let killcamReplayFrames: KillcamFrame[] = [];
-  let killcamPlaying = false;
-  let killcamTimer = 0;
   const rivalPosTmp = new THREE.Vector3();
 
   const prevBarrelState: number[] = [];
@@ -677,6 +708,7 @@ async function bootstrap(): Promise<void> {
             sim.last_hit_nz(),
             surf
           );
+          audio.playSurfaceImpact(surf, hitTmp.x, hitTmp.y, hitTmp.z, false);
         } else if (res === 1 || res === 2) {
           ballistics.spawnSurfaceImpact(hitTmp.x, hitTmp.y, hitTmp.z, 0, 0.2, 0, 'flesh');
         }
@@ -720,12 +752,18 @@ async function bootstrap(): Promise<void> {
     onWelcome: (w) => {
       gameMode = w.mode;
       myTeam = w.team;
-      localCallsign = w.callsign;
+      if (settings.callsign && settings.callsign !== 'OP-01') {
+        localCallsign = settings.callsign;
+        callsignInput.value = localCallsign;
+        lanClient.sendSetName(localCallsign);
+      } else {
+        localCallsign = w.callsign;
+        callsignInput.value = w.callsign;
+      }
       playerCount = w.playerCount;
       targetScoreGoal = w.targetScore === 100 ? 100 : 40;
       goal40Btn.classList.toggle('active', targetScoreGoal === 40);
       goal100Btn.classList.toggle('active', targetScoreGoal === 100);
-      callsignInput.value = w.callsign;
       lobbyLanUrl.textContent = w.lanUrls[0] || window.location.origin;
 
       for (const bid of w.breachedIds) {
@@ -752,7 +790,9 @@ async function bootstrap(): Promise<void> {
         level.setBlackout(false);
         matchEnded = false;
         localAlive = true;
-        killcamPlaying = false;
+        maxRunStreak = 0;
+        pvpKillStreak = 0;
+        cameraRig.stopKillcam();
         killcamBadge.classList.add('hidden');
         rifle.rootPivot.visible = true;
         respawnCountdownSec = 0;
@@ -800,7 +840,9 @@ async function bootstrap(): Promise<void> {
         level.setBlackout(false);
         matchEnded = false;
         localAlive = true;
-        killcamPlaying = false;
+        maxRunStreak = 0;
+        pvpKillStreak = 0;
+        cameraRig.stopKillcam();
         killcamBadge.classList.add('hidden');
         rifle.rootPivot.visible = true;
         respawnCountdownSec = 0;
@@ -842,7 +884,17 @@ async function bootstrap(): Promise<void> {
       }
     },
     onRivalPose: (p) => {
-      remotePlayer.pushSnapshot(p.x, p.y, p.z, p.yaw, p.pitch, p.crouch, p.speed, p.lean ?? 0);
+      remotePlayer.pushSnapshot(
+        p.x,
+        p.y,
+        p.z,
+        p.yaw,
+        p.pitch,
+        p.crouch,
+        p.speed,
+        p.lean ?? 0,
+        p.weaponKind ?? 0
+      );
     },
     onRivalFire: (f) => {
       remotePlayer.triggerFire();
@@ -850,8 +902,9 @@ async function bootstrap(): Promise<void> {
       hitTmp.set(f.hx, f.hy, f.hz);
       ballistics.spawnTracer(muzzleTmp, hitTmp);
 
-      const dist = Math.hypot(f.px - sim.cam_x(), f.pz - sim.cam_z());
-      audio.playBotGunshot(dist, f.px, f.oy, f.pz, false);
+      const dist = Math.hypot(f.px - snap.camX, f.pz - snap.camZ);
+      const occluded = !sim.has_los(snap.camX, snap.camY, snap.camZ, f.px, f.oy, f.pz);
+      audio.playBotGunshot(dist, f.px, f.oy, f.pz, occluded);
       if (dist < 14 && Math.random() < 0.5) {
         sim.add_suppression(0.28);
         audio.playBulletWhiz();
@@ -863,13 +916,15 @@ async function bootstrap(): Promise<void> {
       audio.playGrenadePin();
     },
     onExplosion: (x, y, z, radius, isMicro) => {
-      const dist = Math.hypot(x - sim.cam_x(), z - sim.cam_z());
+      const dist = Math.hypot(x - snap.camX, z - snap.camZ);
+      const occluded = !sim.has_los(snap.camX, snap.camY, snap.camZ, x, y, z);
       if (isMicro) {
         explosionManager.spawnMicroExplosion(x, y, z, radius);
-        audio.playMicroExplosion(dist, x, y, z);
+        audio.playMicroExplosion(dist, x, y, z, occluded);
       } else {
         explosionManager.spawnExplosion(x, y, z, radius);
-        audio.playExplosion(dist, x, y, z);
+        audio.playExplosion(dist, x, y, z, occluded);
+        ballistics.spawnScorchMark(x, 0.016, z, radius);
         liveMap.addRadarPing(x, z, '#ff9838', 7.2, 1.4);
       }
     },
@@ -949,6 +1004,8 @@ async function bootstrap(): Promise<void> {
       );
 
       if (k.killerId === lanClient.playerId) {
+        pvpKillStreak += 1;
+        maxRunStreak = Math.max(maxRunStreak, pvpKillStreak);
         audio.playKillConfirm();
         if (k.headshot) hitstopTimer = 0.038;
         if (k.callout) {
@@ -958,14 +1015,12 @@ async function bootstrap(): Promise<void> {
           showBanner(`ELIMINATED (${tdmScores[myTeam]}/${targetScoreGoal})`, 1.0);
         }
       } else if (k.victimId === lanClient.playerId) {
+        pvpKillStreak = 0;
         localAlive = false;
         sim.set_player_hp(0);
         sim.set_player_armor(0);
         respawnCountdownSec = k.respawnMs / 1000;
-        if (killcamRing.length >= 6) {
-          killcamReplayFrames = killcamRing.slice();
-          killcamPlaying = true;
-          killcamTimer = 0;
+        if (cameraRig.startKillcam()) {
           killcamBadge.classList.remove('hidden');
           rifle.rootPivot.visible = false;
         }
@@ -980,7 +1035,7 @@ async function bootstrap(): Promise<void> {
     onRespawn: (r) => {
       if (r.playerId === lanClient.playerId) {
         localAlive = true;
-        killcamPlaying = false;
+        cameraRig.stopKillcam();
         killcamBadge.classList.add('hidden');
         rifle.rootPivot.visible = true;
         respawnCountdownSec = 0;
@@ -1022,6 +1077,16 @@ async function bootstrap(): Promise<void> {
 
       const won = m.winnerTeam === myTeam;
       const myRow = m.roster.find((r) => r.id === lanClient.playerId);
+      career = recordPvpMatch(career, {
+        won,
+        kills: myRow ? myRow.kills : 0,
+        headshots: myRow ? myRow.headshots : 0,
+        breaches: sim.breaches_count(),
+        maxStreak: maxRunStreak,
+      });
+      saveCareerStats(career);
+      renderCareerStrip();
+
       scoreTag.textContent = 'AXON BODY 4 // 1v1 TDM FINAL DEBRIEF';
       scoreTitle.textContent = won ? 'VICTORY — 100 KILLS REACHED' : `${m.winnerName} WINS MATCH`;
       scoreRank.textContent = won ? 'WIN' : 'LOSS';
@@ -1065,11 +1130,12 @@ async function bootstrap(): Promise<void> {
   });
 
   callsignInput.addEventListener('change', () => {
-    const name = callsignInput.value.trim();
-    if (name.length >= 2) {
-      localCallsign = name.toUpperCase();
-      lanClient.sendSetName(localCallsign);
-    }
+    const clean = sanitizeCallsign(callsignInput.value);
+    callsignInput.value = clean;
+    localCallsign = clean;
+    settings.callsign = clean;
+    saveSettings(settings);
+    lanClient.sendSetName(localCallsign);
   });
 
   const restartMatch = () => {
@@ -1088,6 +1154,7 @@ async function bootstrap(): Promise<void> {
     damageArcTimer = 0;
     bannerTimer = 0;
     killStreak = 0;
+    maxRunStreak = 0;
     killStreakTimer = 0;
     hitmarkerEl.classList.remove('active', 'crit');
     damageArcWrap.classList.remove('active');
@@ -1175,6 +1242,12 @@ async function bootstrap(): Promise<void> {
         switchWeapon(kind);
       }
     },
+    onCycleWeapon(delta) {
+      if (!matchEnded && localAlive) {
+        const next = ((sim.weapon_kind() + delta + 3) % 3) as 0 | 1 | 2;
+        switchWeapon(next);
+      }
+    },
     onScoreboardToggle(visible) {
       if (visible) {
         renderScoreboardTable();
@@ -1198,23 +1271,42 @@ async function bootstrap(): Promise<void> {
     },
   });
 
-  // Apply saved mouse sensitivity + bind AAA Lobby Tabs, Weapon Cards, Match Goal & Settings Sliders
-  input.setSensitivity(settings.sensitivity, settings.adsMult);
-  setSens.value = String(settings.sensitivity);
-  valSens.textContent = `${settings.sensitivity.toFixed(2)}x`;
-  setAds.value = String(settings.adsMult);
-  valAds.textContent = `${settings.adsMult.toFixed(2)}x`;
-  setFov.value = String(settings.baseFov);
-  valFov.textContent = `${settings.baseFov}°`;
-  setDistort.value = String(settings.distortion);
-  valDistort.textContent = `${Math.round(settings.distortion * 100)}%`;
-  setMaster.value = String(settings.masterVol);
-  valMaster.textContent = `${Math.round(settings.masterVol * 100)}%`;
-  setSfx.value = String(settings.sfxVol);
-  valSfx.textContent = `${Math.round(settings.sfxVol * 100)}%`;
-  setAmbience.value = String(settings.ambienceVol);
-  valAmbience.textContent = `${Math.round(settings.ambienceVol * 100)}%`;
-  setGrain.checked = settings.grain;
+  const setCheckboxLabel = (el: HTMLInputElement, checked: boolean) => {
+    el.checked = checked;
+    const tag = el.nextElementSibling;
+    if (tag) tag.textContent = checked ? 'ON' : 'OFF';
+  };
+
+  const populateSettingsUi = () => {
+    setSens.value = String(settings.sensitivity);
+    setAds.value = String(settings.adsMult);
+    setFov.value = String(settings.baseFov);
+    setDistort.value = String(settings.distortion);
+    setMaster.value = String(settings.masterVol);
+    setSfx.value = String(settings.sfxVol);
+    setAmbience.value = String(settings.ambienceVol);
+    setCheckboxLabel(setGrain, settings.grain);
+    setCheckboxLabel(setAdsToggle, settings.adsToggle);
+    setCheckboxLabel(setCrouchToggle, settings.crouchToggle);
+    setCheckboxLabel(setInvertY, settings.invertY);
+
+    valSens.textContent = `${settings.sensitivity.toFixed(2)}x`;
+    valAds.textContent = `${settings.adsMult.toFixed(2)}x`;
+    valFov.textContent = `${settings.baseFov}°`;
+    valDistort.textContent = `${Math.round(settings.distortion * 100)}%`;
+    valMaster.textContent = `${Math.round(settings.masterVol * 100)}%`;
+    valSfx.textContent = `${Math.round(settings.sfxVol * 100)}%`;
+    valAmbience.textContent = `${Math.round(settings.ambienceVol * 100)}%`;
+
+    input.setSensitivity(settings.sensitivity, settings.adsMult);
+    input.setInputPrefs({
+      adsToggle: settings.adsToggle,
+      crouchToggle: settings.crouchToggle,
+      invertY: settings.invertY,
+    });
+    audio.setVolumes(settings.masterVol, settings.sfxVol, settings.ambienceVol);
+  };
+  populateSettingsUi();
 
   for (const tabBtn of lobbyTabs) {
     tabBtn.addEventListener('click', () => {
@@ -1259,22 +1351,36 @@ async function bootstrap(): Promise<void> {
     settings.sfxVol = parseFloat(setSfx.value);
     settings.ambienceVol = parseFloat(setAmbience.value);
     settings.grain = setGrain.checked;
+    settings.adsToggle = setAdsToggle.checked;
+    settings.crouchToggle = setCrouchToggle.checked;
+    settings.invertY = setInvertY.checked;
     saveSettings(settings);
-
-    valSens.textContent = `${settings.sensitivity.toFixed(2)}x`;
-    valAds.textContent = `${settings.adsMult.toFixed(2)}x`;
-    valFov.textContent = `${settings.baseFov}°`;
-    valDistort.textContent = `${Math.round(settings.distortion * 100)}%`;
-    valMaster.textContent = `${Math.round(settings.masterVol * 100)}%`;
-    valSfx.textContent = `${Math.round(settings.sfxVol * 100)}%`;
-    valAmbience.textContent = `${Math.round(settings.ambienceVol * 100)}%`;
-    input.setSensitivity(settings.sensitivity, settings.adsMult);
-    audio.setVolumes(settings.masterVol, settings.sfxVol, settings.ambienceVol);
+    populateSettingsUi();
   };
-  for (const el of [setSens, setAds, setFov, setDistort, setMaster, setSfx, setAmbience, setGrain]) {
+  for (const el of [
+    setSens,
+    setAds,
+    setFov,
+    setDistort,
+    setMaster,
+    setSfx,
+    setAmbience,
+    setGrain,
+    setAdsToggle,
+    setCrouchToggle,
+    setInvertY,
+  ]) {
     el.addEventListener('input', syncSettingsInputs);
     el.addEventListener('change', syncSettingsInputs);
   }
+  resetSettingsBtn.addEventListener('click', () => {
+    const def = getDefaultSettings();
+    const keepCallsign = settings.callsign;
+    Object.assign(settings, def, { callsign: keepCallsign });
+    saveSettings(settings);
+    applyPreset(settings.preset);
+    populateSettingsUi();
+  });
 
   deployBtn.addEventListener('click', async () => {
     await audio.unlockAndPrewarm();
@@ -1341,6 +1447,17 @@ async function bootstrap(): Promise<void> {
     const shots = sim.shots_fired();
     const hits = sim.shots_hit();
     const hs = sim.headshots();
+    career = recordSoloRun(career, {
+      cleared,
+      kills,
+      headshots: hs,
+      breaches,
+      elapsedSec: t,
+      maxStreak: maxRunStreak,
+    });
+    saveCareerStats(career);
+    renderCareerStrip();
+
     const accPct = shots > 0 ? Math.round((hits / shots) * 100) : 0;
     const hsPct = hits > 0 ? Math.round((hs / hits) * 100) : 0;
 
@@ -1410,13 +1527,14 @@ async function bootstrap(): Promise<void> {
           : dt;
     if (hitstopTimer > 0) hitstopTimer = Math.max(0, hitstopTimer - dt);
     sim.step(simDt);
+    snap.update(sim);
 
     if (respawnCountdownSec > 0) {
       respawnCountdownSec = Math.max(0, respawnCountdownSec - dt);
       respawnNum.textContent = `${respawnCountdownSec.toFixed(1)}s`;
     }
 
-    if (sim.take_footstep()) audio.playFootstep();
+    if (sim.take_footstep()) audio.playFootstep(snap.playerSpeed, frameCrouch);
     if (sim.take_slide_triggered()) audio.playSlide();
     if (sim.take_vault_triggered()) audio.playVault();
     if (sim.take_auto_reload()) audio.playReload();
@@ -1464,14 +1582,16 @@ async function bootstrap(): Promise<void> {
       const ez = sim.last_exp_z();
       const er = sim.last_exp_radius();
       const isMicro = sim.last_exp_is_micro();
-      const dist = Math.hypot(ex - sim.cam_x(), ez - sim.cam_z());
+      const dist = Math.hypot(ex - snap.camX, ez - snap.camZ);
+      const occluded = !sim.has_los(snap.camX, snap.camY, snap.camZ, ex, ey, ez);
       if (isMicro) {
         explosionManager.spawnMicroExplosion(ex, ey, ez, er);
-        audio.playMicroExplosion(dist, ex, ey, ez);
+        audio.playMicroExplosion(dist, ex, ey, ez, occluded);
         shockwaveRipple = Math.min(1.2, shockwaveRipple + Math.max(0.06, 0.25 - dist * 0.015));
       } else {
         explosionManager.spawnExplosion(ex, ey, ez, er);
-        audio.playExplosion(dist, ex, ey, ez);
+        audio.playExplosion(dist, ex, ey, ez, occluded);
+        ballistics.spawnScorchMark(ex, 0.016, ez, er);
         shockwaveRipple = Math.min(1.3, shockwaveRipple + Math.max(0.25, 1.0 - dist / 14.0));
         liveMap.addRadarPing(ex, ez, '#ff9838', 7.2, 1.4);
       }
@@ -1480,6 +1600,7 @@ async function bootstrap(): Promise<void> {
       }
     }
     shockwaveRipple *= Math.exp(-3.6 * dt);
+    audio.updateSuppressionFilter(snap.suppression, shockwaveRipple, dt);
 
     // Drain structural breach events -> 3D rubble + audio + PvP broadcast + Live Map pulse
     while (sim.pop_breach()) {
@@ -1507,14 +1628,15 @@ async function bootstrap(): Promise<void> {
       if (isPvpActive()) {
         lanClient.sendBreach(bid, ix, iy, iz);
       }
-      const bDist = Math.hypot(bx - sim.cam_x(), bz - sim.cam_z());
+      const bDist = Math.hypot(bx - snap.camX, bz - snap.camZ);
+      const bOccluded = !sim.has_los(snap.camX, snap.camY, snap.camZ, bx, by, bz);
       if (bkind === 0 || bkind === 1 || bkind === 3) {
-        audio.playWallBreach(bDist, bx, by, bz);
+        audio.playWallBreach(bDist, bx, by, bz, bOccluded);
         shockwaveRipple = Math.min(1.2, shockwaveRipple + Math.max(0.12, 0.45 - bDist * 0.02));
         liveMap.addRadarPing(bx, bz, '#5ce1e6', 5.8, 1.3);
         showBanner('WALL BREACHED', 0.95);
       } else {
-        audio.playPropShatter(bDist, bx, by, bz);
+        audio.playPropShatter(bDist, bx, by, bz, bOccluded);
       }
     }
 
@@ -1524,6 +1646,7 @@ async function bootstrap(): Promise<void> {
       if (curKills > prevKillCount) {
         const gained = curKills - prevKillCount;
         killStreak += gained;
+        maxRunStreak = Math.max(maxRunStreak, killStreak);
         killStreakTimer = 2.6;
         triggerHitmarker(true);
         if (killStreak >= 5) showBanner(`HELL UNLEASHED x${killStreak}`, 1.15);
@@ -1585,134 +1708,102 @@ async function bootstrap(): Promise<void> {
     }
 
     // Camera pose: Killcam replay / Live 3D Lobby Orbit / Active 1st-Person Bodycam Rig
-    const walkPhase = sim.walk_phase();
-    const speed = sim.player_speed();
-    const adsBlend = sim.ads_blend();
-    const tacSprintBlend = sim.tac_sprint_blend();
-    const slideBlend = sim.slide_blend();
-    const vaultBlend = sim.vault_blend();
-    const hurtRoll = sim.hurt_roll();
-    const leanAmt = sim.lean_amount();
-    const shake = sim.camera_shake();
-
-    const rollSway =
-      Math.sin(walkPhase) * 0.015 * Math.min(1, speed / 3.2) * (1 - adsBlend * 0.65) -
-      leanAmt * 0.14 +
-      slideBlend * 0.105 +
-      hurtRoll;
-    const shakePitch = shake > 0.01 ? (Math.random() - 0.5) * 0.055 * shake : 0;
-    const shakeYaw = shake > 0.01 ? (Math.random() - 0.5) * 0.055 * shake : 0;
-    const shakeRoll = shake > 0.01 ? (Math.random() - 0.5) * 0.075 * shake : 0;
-
-    // Record 3.5s Killcam ring buffer while alive in 1v1 PvP
-    if (isPvpActive() && localAlive && elapsedSec - lastKillcamSample >= 0.025) {
-      lastKillcamSample = elapsedSec;
+    if (isPvpActive() && localAlive) {
       remotePlayer.getWorldPosition(rivalPosTmp);
-      killcamRing.push({
-        t: elapsedSec,
-        rx: rivalPosTmp.x,
-        ry: rivalPosTmp.y + 1.62,
-        rz: rivalPosTmp.z,
-        px: sim.cam_x(),
-        py: sim.cam_y(),
-        pz: sim.cam_z(),
-      });
-      while (killcamRing.length > 140) killcamRing.shift();
-    }
-
-    if (killcamPlaying && killcamReplayFrames.length > 0) {
-      killcamTimer += dt;
-      const u = Math.min(1, killcamTimer / 3.2);
-      const kf = killcamReplayFrames[Math.min(killcamReplayFrames.length - 1, Math.floor(u * killcamReplayFrames.length))];
-      camera.position.set(kf.rx, kf.ry + 0.12, kf.rz);
-      camera.lookAt(kf.px, kf.py - 0.15, kf.pz);
-      rifle.rootPivot.visible = false;
-    } else if (!input.isLocked() && !matchEnded && gameMode !== '1v1_countdown') {
-      // Live 3D orbiting tactical camera behind deploy/pause lobby glass
-      const orbitA = elapsedSec * 0.18;
-      camera.position.set(Math.cos(orbitA) * 11.5, 2.75, Math.sin(orbitA) * 8.5);
-      camera.lookAt(0, 1.35, 0);
-      rifle.rootPivot.visible = false;
-    } else {
-      rifle.rootPivot.visible = true;
-      camera.position.set(sim.cam_x(), sim.cam_y(), sim.cam_z());
-      camera.rotation.set(
-        sim.cam_pitch() + sim.aim_punch_pitch() + shakePitch - vaultBlend * 0.09,
-        sim.cam_yaw() + sim.aim_punch_yaw() + shakeYaw,
-        rollSway + shakeRoll + vaultBlend * 0.065
+      cameraRig.recordKillcamSample(
+        elapsedSec,
+        rivalPosTmp.x,
+        rivalPosTmp.y + 1.62,
+        rivalPosTmp.z,
+        snap
       );
     }
+
+    const { showViewmodel } = cameraRig.update({
+      camera,
+      snap,
+      dt,
+      elapsedSec,
+      baseFov: settings.baseFov,
+      isLocked: input.isLocked(),
+      matchEnded,
+      isCountdown: gameMode === '1v1_countdown',
+    });
+    rifle.rootPivot.visible = showViewmodel;
     audio.updateListener(camera);
 
-    const targetFov =
-      THREE.MathUtils.lerp(settings.baseFov, settings.baseFov - 24, adsBlend) +
-      Math.min(8.5, speed * 1.35) * (1 - adsBlend * 0.85) +
-      slideBlend * 4.8 +
-      sim.fov_impulse();
-    const fovAccel = (targetFov - fovCur) * 145.0 - fovVel * 20.0;
-    fovVel += fovAccel * dt;
-    fovCur = THREE.MathUtils.clamp(fovCur + fovVel * dt, 42, 114);
-    if (Math.abs(camera.fov - fovCur) > 0.03) {
-      camera.fov = fovCur;
-      camera.updateProjectionMatrix();
-    }
-
     // Dynamic hipfire crosshair bloom
-    const chGap = 7 + Math.min(20, speed * 2.1 + sim.weapon_recoil_kickback() * 165);
+    const chGap = 7 + Math.min(20, snap.playerSpeed * 2.1 + snap.recoilKickback * 165);
     crosshairEl.style.setProperty('--ch-gap', `${chGap.toFixed(1)}px`);
     crosshairEl.style.opacity =
-      input.isLocked() && localAlive ? String(Math.max(0, 1 - adsBlend * 1.35)) : '0';
+      input.isLocked() && localAlive ? String(Math.max(0, 1 - snap.adsBlend * 1.35)) : '0';
 
     const cfg = PRESET_CONFIGS[activePreset];
     rifle.update({
       camera,
       dt,
-      deadzoneYaw: sim.weapon_deadzone_yaw(),
-      deadzonePitch: sim.weapon_deadzone_pitch(),
-      kickback: sim.weapon_recoil_kickback(),
-      recoilRoll: sim.weapon_recoil_roll(),
-      walkPhase,
-      breathPhase: sim.breath_phase(),
-      playerSpeed: speed,
-      adsBlend,
-      tacSprintBlend,
-      slideBlend,
-      vaultBlend,
-      hurtRoll,
-      landingImpulse: sim.landing_impulse(),
-      reloadProgress: sim.reload_progress(),
-      isReloading: sim.is_reloading(),
-      plateProgress: sim.plate_progress(),
-      isPlating: sim.is_plating(),
-      meleeProgress: sim.melee_progress(),
-      drawProgress: sim.weapon_draw_progress(),
-      muzzleFlash: sim.muzzle_flash(),
+      deadzoneYaw: snap.deadzoneYaw,
+      deadzonePitch: snap.deadzonePitch,
+      kickback: snap.recoilKickback,
+      recoilRoll: snap.recoilRoll,
+      walkPhase: snap.walkPhase,
+      breathPhase: snap.breathPhase,
+      playerSpeed: snap.playerSpeed,
+      adsBlend: snap.adsBlend,
+      tacSprintBlend: snap.tacSprintBlend,
+      slideBlend: snap.slideBlend,
+      vaultBlend: snap.vaultBlend,
+      hurtRoll: snap.hurtRoll,
+      landingImpulse: snap.landingImpulse,
+      wallObstruction: snap.wallObstruction,
+      reloadProgress: snap.reloadProgress,
+      isReloading: snap.isReloading,
+      plateProgress: snap.plateProgress,
+      isPlating: snap.isPlating,
+      meleeProgress: snap.meleeProgress,
+      drawProgress: snap.drawProgress,
+      muzzleFlash: snap.muzzleFlash,
       aimRayDistance: sim.raycast_aim_distance(),
-      camYaw: sim.cam_yaw(),
-      camPitch: sim.cam_pitch(),
+      camYaw: snap.camYaw,
+      camPitch: snap.camPitch,
       postFxActive: cfg.postFx,
       onDropMagazine: (pos) => ballistics.spawnDroppedMag(pos),
     });
 
     if (!isPvpActive()) {
-      botManager.update(sim, simDt, (distance, bx, bz) => {
-        lastAttackerX = bx;
-        lastAttackerZ = bz;
-        audio.playBotGunshot(distance, bx, 1.4, bz, false);
-        liveMap.addRadarPing(bx, bz, '#ff453a', 4.0, 0.9);
-        if (distance < 13 && Math.random() < 0.45) {
-          sim.add_suppression(0.22);
-          audio.playBulletWhiz();
+      botManager.update(
+        sim,
+        simDt,
+        (distance, bx, bz) => {
+          lastAttackerX = bx;
+          lastAttackerZ = bz;
+          const occluded = !sim.has_los(snap.camX, snap.camY, snap.camZ, bx, 1.4, bz);
+          audio.playBotGunshot(distance, bx, 1.4, bz, occluded);
+          liveMap.addRadarPing(bx, bz, '#ff453a', 4.0, 0.9);
+          if (distance < 13 && Math.random() < 0.45) {
+            sim.add_suppression(0.22);
+            audio.playBulletWhiz();
+          }
+        },
+        (bx, by, bz, crouched) => {
+          const occ = !sim.has_los(snap.camX, snap.camY, snap.camZ, bx, by + 1.2, bz);
+          audio.playRemoteFootstep(bx, by, bz, crouched, occ);
         }
-      });
+      );
     } else {
-      remotePlayer.update(dt);
+      remotePlayer.update(dt, (rx, ry, rz, crouched) => {
+        const occ = !sim.has_los(snap.camX, snap.camY, snap.camZ, rx, ry + 1.2, rz);
+        audio.playRemoteFootstep(rx, ry, rz, crouched, occ);
+      });
     }
 
     explosionManager.update(sim, simDt);
     destructibleManager.update(sim, simDt);
     physicsProps.update(sim);
-    ballistics.update(simDt);
+    ballistics.update(simDt, {
+      onCasingBounce: (x, y, z, intensity) => audio.playCasingBounce(x, y, z, intensity),
+      onMagBounce: (x, y, z) => audio.playMagDrop(x, y, z),
+    });
     livingWorld.update(simDt, elapsedSec);
     if (!isPvpActive() && localAlive) {
       livingWorld.checkSoloPickups(sim.cam_x(), sim.cam_z(), dt, (kind) => {
@@ -1832,6 +1923,19 @@ async function bootstrap(): Promise<void> {
       prevReserveText = reserveText;
       hudReserve.textContent = reserveText;
     }
+
+    const wKind = sim.weapon_kind();
+    const magCap = wKind === 0 ? 60 : wKind === 1 ? 40 : 8;
+    hudTelemetry.update({
+      crouched: frameCrouch,
+      slideBlend: snap.slideBlend,
+      vaultBlend: snap.vaultBlend,
+      wallObstruction: snap.wallObstruction,
+      suppression: snap.suppression,
+      ammo: snap.ammo,
+      magCap,
+      isReloading: snap.isReloading,
+    });
 
     fpsAccum += dt;
     fpsFrames += 1;

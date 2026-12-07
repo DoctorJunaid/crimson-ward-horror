@@ -89,17 +89,52 @@ function distanceFalloff(dist, weaponKind = 0) {
   return 0.72;
 }
 
-function getRewoundPose(player, targetTimeMs) {
-  const hist = player.poseHistory;
+export function interpolateRewoundPose(hist, targetTimeMs, fallback) {
   if (!hist || hist.length === 0) {
-    return { x: player.x, y: player.y, z: player.z, crouch: player.crouch };
+    return fallback;
   }
-  for (let i = hist.length - 1; i >= 0; i--) {
-    if (hist[i].t <= targetTimeMs) {
-      return hist[i];
+  if (targetTimeMs <= hist[0].t) {
+    return hist[0];
+  }
+  const last = hist[hist.length - 1];
+  if (targetTimeMs >= last.t) {
+    return last;
+  }
+  for (let i = 0; i < hist.length - 1; i++) {
+    const a = hist[i];
+    const b = hist[i + 1];
+    if (a.t <= targetTimeMs && targetTimeMs <= b.t) {
+      const u = (targetTimeMs - a.t) / Math.max(1, b.t - a.t);
+      return {
+        t: targetTimeMs,
+        x: a.x + (b.x - a.x) * u,
+        y: a.y + (b.y - a.y) * u,
+        z: a.z + (b.z - a.z) * u,
+        crouch: u >= 0.5 ? b.crouch : a.crouch,
+      };
     }
   }
-  return hist[0];
+  return last;
+}
+
+export function validateHitEnvelope(rw, hx, hy, hz) {
+  const horizDist = Math.hypot(hx - rw.x, hz - rw.z);
+  const minY = rw.y - 0.35;
+  const maxY = rw.y + (rw.crouch ? 1.75 : 2.15);
+  return horizDist <= 2.2 && hy >= minY && hy <= maxY;
+}
+
+function getRewoundPose(player, targetTimeMs) {
+  const fallbackY =
+    player.y > 0.8
+      ? Math.max(0, player.y - (player.crouch ? 1.05 : 1.66))
+      : player.y;
+  return interpolateRewoundPose(player.poseHistory, targetTimeMs, {
+    x: player.x,
+    y: fallbackY,
+    z: player.z,
+    crouch: player.crouch,
+  });
 }
 
 export function attachLanGameServer(httpServer, port = 5173) {
@@ -212,6 +247,7 @@ export function attachLanGameServer(httpServer, port = 5173) {
       p.shots = 0;
       p.hits = 0;
       p.streak = 0;
+      p.lastHitClaimMs = 0;
       p.spawnShieldUntil = Date.now() + 4500;
       p.lastDamagedAt = Date.now();
     }
@@ -410,6 +446,7 @@ export function attachLanGameServer(httpServer, port = 5173) {
       shots: 0,
       hits: 0,
       streak: 0,
+      lastHitClaimMs: 0,
     };
     players.set(client, player);
 
@@ -478,7 +515,7 @@ export function attachLanGameServer(httpServer, port = 5173) {
           player.poseHistory.push({
             t: nowPose,
             x: player.x,
-            y: player.y,
+            y: Math.max(0, player.y - (player.crouch ? 1.05 : 1.66)),
             z: player.z,
             crouch: player.crouch,
           });
@@ -600,19 +637,26 @@ export function attachLanGameServer(httpServer, port = 5173) {
             return;
           }
 
+          const wKind = typeof msg.weaponKind === 'number' ? msg.weaponKind | 0 : player.weaponKind;
+          const minIntervalMs = wKind === 1 ? 52 : wKind === 2 ? 420 : 72;
+          const nowHit = Date.now();
+          if (nowHit - player.lastHitClaimMs < minIntervalMs) {
+            return;
+          }
+
           // Server-side lag-compensated pose rewind (up to 250ms back)
           const rewindMs = Math.min(250, Math.round((player.rttMs || 40) * 0.5) + 85);
-          const rw = getRewoundPose(rival, Date.now() - rewindMs);
+          const rw = getRewoundPose(rival, nowHit - rewindMs);
 
           const hx = typeof msg.hitX === 'number' ? msg.hitX : rw.x;
           const hy = typeof msg.hitY === 'number' ? msg.hitY : rw.y + (msg.zone === 'head' ? 1.6 : 1.1);
           const hz = typeof msg.hitZ === 'number' ? msg.hitZ : rw.z;
-          if (rival.poseHistory.length > 0 && Math.hypot(hx - rw.x, hz - rw.z) > 2.2) {
+          if (rival.poseHistory.length > 0 && !validateHitEnvelope(rw, hx, hy, hz)) {
             return; // Reject stale/out-of-bounds hit claim beyond rewind envelope
           }
 
+          player.lastHitClaimMs = nowHit;
           const headshot = msg.zone === 'head';
-          const wKind = typeof msg.weaponKind === 'number' ? msg.weaponKind | 0 : player.weaponKind;
           const dist = Math.hypot(player.x - rw.x, player.z - rw.z);
           const rawBase =
             wKind === 1
@@ -829,6 +873,7 @@ export function attachLanGameServer(httpServer, port = 5173) {
           victim.armor = PVP_MAX_ARMOR;
           victim.plates = STARTING_PLATES;
           victim.alive = true;
+          victim.lastHitClaimMs = 0;
           victim.spawnShieldUntil = Date.now() + SPAWN_SHIELD_MS;
           victim.lastDamagedAt = Date.now();
 

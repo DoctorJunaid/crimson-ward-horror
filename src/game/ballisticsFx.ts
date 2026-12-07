@@ -8,6 +8,7 @@ interface CasingSlot {
   rot: THREE.Euler;
   angVel: THREE.Vector3;
   life: number;
+  bounces: number;
   active: boolean;
 }
 
@@ -17,6 +18,7 @@ interface MagSlot {
   rot: THREE.Euler;
   angVel: THREE.Vector3;
   life: number;
+  bounces: number;
   active: boolean;
 }
 
@@ -45,6 +47,7 @@ const MAX_MAGS = 10;
 const MAX_TRACERS = 16;
 const MAX_DECALS = 64;
 const MAX_BLOOD_DECALS = 32;
+const MAX_SCORCHES = 16;
 const MAX_PUFFS = 24;
 const MAX_IMPACT_SPARKS = 80;
 
@@ -104,6 +107,36 @@ function createDustPuffTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+function createScorchTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 3, 32, 32, 30);
+  g.addColorStop(0, 'rgba(8, 8, 9, 0.92)');
+  g.addColorStop(0.45, 'rgba(20, 18, 16, 0.65)');
+  g.addColorStop(0.78, 'rgba(34, 30, 28, 0.25)');
+  g.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2 + Math.random() * 0.4;
+    const dist = 16 + Math.random() * 10;
+    const rad = 4 + Math.random() * 6;
+    const sx = 32 + Math.cos(a) * dist;
+    const sy = 32 + Math.sin(a) * dist;
+    const sg = ctx.createRadialGradient(sx, sy, 0, sx, sy, rad);
+    sg.addColorStop(0, 'rgba(14, 12, 10, 0.55)');
+    sg.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = sg;
+    ctx.fillRect(0, 0, size, size);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export class BallisticsFxManager {
   private readonly casingMesh: THREE.InstancedMesh;
   private readonly casings: CasingSlot[] = [];
@@ -123,6 +156,9 @@ export class BallisticsFxManager {
   private readonly bloodDecalMesh: THREE.InstancedMesh;
   private bloodCursor = 0;
 
+  private readonly scorchMesh: THREE.InstancedMesh;
+  private scorchCursor = 0;
+
   private readonly puffs: DustPuff[] = [];
   private puffCursor = 0;
 
@@ -133,6 +169,7 @@ export class BallisticsFxManager {
   private readonly tmpDummy = new THREE.Object3D();
   private readonly tmpColor = new THREE.Color();
   private readonly tmpMid = new THREE.Vector3();
+  private readonly tmpLook = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
     this.tmpDummy.scale.set(0, 0, 0);
@@ -154,6 +191,7 @@ export class BallisticsFxManager {
         rot: new THREE.Euler(),
         angVel: new THREE.Vector3(),
         life: 0,
+        bounces: 0,
         active: false,
       });
     }
@@ -176,6 +214,7 @@ export class BallisticsFxManager {
         rot: new THREE.Euler(),
         angVel: new THREE.Vector3(),
         life: 0,
+        bounces: 0,
         active: false,
       });
     }
@@ -241,6 +280,24 @@ export class BallisticsFxManager {
     }
     this.bloodDecalMesh.instanceMatrix.needsUpdate = true;
     scene.add(this.bloodDecalMesh);
+
+    this.scorchMesh = new THREE.InstancedMesh(
+      new THREE.PlaneGeometry(1, 1),
+      new THREE.MeshBasicMaterial({
+        map: createScorchTexture(),
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      }),
+      MAX_SCORCHES
+    );
+    this.scorchMesh.frustumCulled = false;
+    for (let i = 0; i < MAX_SCORCHES; i++) {
+      this.scorchMesh.setMatrixAt(i, this.tmpDummy.matrix);
+    }
+    this.scorchMesh.instanceMatrix.needsUpdate = true;
+    scene.add(this.scorchMesh);
 
     // 5. Colored material sparks / chips / armor shards
     this.sparkMesh = new THREE.InstancedMesh(
@@ -309,6 +366,7 @@ export class BallisticsFxManager {
     this.casingCursor = (this.casingCursor + 1) % MAX_CASINGS;
     c.active = true;
     c.life = 2.1;
+    c.bounces = 0;
     c.pos.copy(pos);
     c.rot.set(0, 0, 0);
     c.vel
@@ -324,6 +382,7 @@ export class BallisticsFxManager {
     this.magCursor = (this.magCursor + 1) % MAX_MAGS;
     m.active = true;
     m.life = 8.0;
+    m.bounces = 0;
     m.pos.copy(pos);
     m.rot.set(Math.random(), Math.random(), Math.random());
     m.vel.set((Math.random() - 0.5) * 0.8, -0.4, (Math.random() - 0.5) * 0.8);
@@ -449,6 +508,17 @@ export class BallisticsFxManager {
     this.spawnSurfaceImpact(x, y, z, nx, ny, nz, 'concrete');
   }
 
+  spawnScorchMark(x: number, y: number, z: number, radius = 1.6): void {
+    const idx = this.scorchCursor;
+    this.scorchCursor = (this.scorchCursor + 1) % MAX_SCORCHES;
+    this.tmpDummy.position.set(x, Math.max(0.014, y), z);
+    this.tmpDummy.rotation.set(-Math.PI * 0.5, 0, Math.random() * Math.PI * 2);
+    this.tmpDummy.scale.setScalar(radius * 1.15);
+    this.tmpDummy.updateMatrix();
+    this.scorchMesh.setMatrixAt(idx, this.tmpDummy.matrix);
+    this.scorchMesh.instanceMatrix.needsUpdate = true;
+  }
+
   reset(): void {
     this.tmpDummy.scale.set(0, 0, 0);
     this.tmpDummy.updateMatrix();
@@ -464,6 +534,12 @@ export class BallisticsFxManager {
     this.bloodDecalMesh.instanceMatrix.needsUpdate = true;
     this.bloodCursor = 0;
 
+    for (let i = 0; i < MAX_SCORCHES; i++) {
+      this.scorchMesh.setMatrixAt(i, this.tmpDummy.matrix);
+    }
+    this.scorchMesh.instanceMatrix.needsUpdate = true;
+    this.scorchCursor = 0;
+
     for (let i = 0; i < MAX_MAGS; i++) {
       this.mags[i].active = false;
       this.magMesh.setMatrixAt(i, this.tmpDummy.matrix);
@@ -471,7 +547,13 @@ export class BallisticsFxManager {
     this.magMesh.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt: number): void {
+  update(
+    dt: number,
+    callbacks?: {
+      onCasingBounce?: (x: number, y: number, z: number, intensity: number) => void;
+      onMagBounce?: (x: number, y: number, z: number) => void;
+    }
+  ): void {
     let casingsDirty = false;
     for (let i = 0; i < MAX_CASINGS; i++) {
       const c = this.casings[i];
@@ -491,6 +573,15 @@ export class BallisticsFxManager {
         c.rot.z += c.angVel.z * dt;
         if (c.pos.y < 0.015) {
           c.pos.y = 0.015;
+          if (c.bounces < 2 && Math.abs(c.vel.y) > 0.65) {
+            callbacks?.onCasingBounce?.(
+              c.pos.x,
+              c.pos.y,
+              c.pos.z,
+              Math.min(1, Math.abs(c.vel.y) / 3.2)
+            );
+          }
+          c.bounces += 1;
           c.vel.y = Math.abs(c.vel.y) * 0.38;
           c.vel.x *= 0.65;
           c.vel.z *= 0.65;
@@ -524,6 +615,10 @@ export class BallisticsFxManager {
         m.rot.z += m.angVel.z * dt;
         if (m.pos.y < 0.032) {
           m.pos.y = 0.032;
+          if (m.bounces === 0 && Math.abs(m.vel.y) > 0.5) {
+            callbacks?.onMagBounce?.(m.pos.x, m.pos.y, m.pos.z);
+          }
+          m.bounces += 1;
           m.vel.y = Math.abs(m.vel.y) * 0.25;
           m.vel.x *= 0.5;
           m.vel.z *= 0.5;
@@ -568,7 +663,8 @@ export class BallisticsFxManager {
         s.vel.y -= 13.5 * dt;
         s.pos.addScaledVector(s.vel, dt);
         this.tmpDummy.position.copy(s.pos);
-        this.tmpDummy.lookAt(s.pos.clone().add(s.vel));
+        this.tmpLook.copy(s.pos).add(s.vel);
+        this.tmpDummy.lookAt(this.tmpLook);
         this.tmpDummy.scale.setScalar(Math.min(1, s.life * 4.5));
         this.tmpDummy.updateMatrix();
         this.sparkMesh.setMatrixAt(i, this.tmpDummy.matrix);

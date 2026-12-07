@@ -12,7 +12,9 @@
     "fetch-assets": "node scripts/fetch-assets.mjs",
     "optimize-rifle": "node scripts/optimize-rifle.mjs",
     "check:budget": "node scripts/check-budget.mjs",
-    "test:sim": "cargo test --manifest-path crates/sim/Cargo.toml"
+    "test:sim": "cargo test --manifest-path crates/sim/Cargo.toml",
+    "test": "node --test server/lanGameServer.test.mjs src/core/careerStats.test.mjs",
+    "verify": "npm run test && npm run test:sim && npm run build && npm run check:budget"
   },
   "dependencies": {
     "three": "^0.187.0"

@@ -47,11 +47,68 @@ function buildCompactThirdPersonRifle(): THREE.Group {
   return g;
 }
 
+function buildCompactThirdPersonMp7(): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x1b1e23,
+    roughness: 0.44,
+    metalness: 0.72,
+  });
+  const polymerMat = new THREE.MeshStandardMaterial({
+    color: 0x26292d,
+    roughness: 0.68,
+    metalness: 0.18,
+  });
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.072, 0.24), bodyMat);
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.055, 0.14), polymerMat);
+  stock.position.set(0, -0.005, -0.17);
+  const foregrip = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.09, 0.032), polymerMat);
+  foregrip.position.set(0, -0.075, 0.09);
+  const suppressor = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.017, 0.19, 8), bodyMat);
+  suppressor.rotation.x = Math.PI / 2;
+  suppressor.position.set(0, 0.012, 0.21);
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.15, 0.036), polymerMat);
+  mag.position.set(0, -0.09, 0.01);
+  mag.rotation.x = 0.08;
+  g.add(receiver, stock, foregrip, suppressor, mag);
+  return g;
+}
+
+function buildCompactThirdPersonM870(): THREE.Group {
+  const g = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0x1e2126,
+    roughness: 0.4,
+    metalness: 0.78,
+  });
+  const polymerMat = new THREE.MeshStandardMaterial({
+    color: 0x222529,
+    roughness: 0.74,
+    metalness: 0.12,
+  });
+  const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.044, 0.068, 0.26), bodyMat);
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.038, 0.095, 0.24), polymerMat);
+  stock.position.set(0, -0.022, -0.23);
+  stock.rotation.x = 0.14;
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.44, 8), bodyMat);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.018, 0.34);
+  const tubeMag = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.36, 7), bodyMat);
+  tubeMag.rotation.x = Math.PI / 2;
+  tubeMag.position.set(0, -0.008, 0.3);
+  const pump = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.044, 0.17), polymerMat);
+  pump.position.set(0, -0.012, 0.24);
+  g.add(receiver, stock, barrel, tubeMag, pump);
+  return g;
+}
+
 export class SoldierRigController {
   readonly model: THREE.Object3D;
   readonly mixer: THREE.AnimationMixer;
   readonly contactShadow: THREE.Mesh;
   readonly weaponHoldGroup: THREE.Group;
+  private readonly weaponMeshes: THREE.Group[] = [];
+  private currentWeaponKind = 0;
 
   private readonly idleAction: THREE.AnimationAction | null;
   private readonly walkAction: THREE.AnimationAction | null;
@@ -77,6 +134,8 @@ export class SoldierRigController {
   private hurtDir = 0;
   private hurtZoneHead = false;
   private flinchTimer = 0;
+  private fireKickTimer = 0;
+  private deathFallBack = false;
 
   constructor(
     model: THREE.Object3D,
@@ -141,7 +200,13 @@ export class SoldierRigController {
       wp.scale.multiplyScalar(0.76 / maxDim);
       this.weaponHoldGroup.add(wp);
     } else {
-      this.weaponHoldGroup.add(buildCompactThirdPersonRifle());
+      const mk18 = buildCompactThirdPersonRifle();
+      const mp7 = buildCompactThirdPersonMp7();
+      const m870 = buildCompactThirdPersonM870();
+      mp7.visible = false;
+      m870.visible = false;
+      this.weaponMeshes.push(mk18, mp7, m870);
+      this.weaponHoldGroup.add(mk18, mp7, m870);
     }
     this.weaponHoldGroup.scale.setScalar(100.0);
     this.weaponHoldGroup.position.set(2.0, 12.0, 4.0);
@@ -165,6 +230,24 @@ export class SoldierRigController {
     this.idleAction?.play();
   }
 
+  setWeaponKind(kind: number): void {
+    const k = kind === 1 || kind === 2 ? kind : 0;
+    if (k === this.currentWeaponKind || this.weaponMeshes.length === 0) return;
+    this.currentWeaponKind = k;
+    for (let i = 0; i < this.weaponMeshes.length; i++) {
+      this.weaponMeshes[i].visible = i === k;
+    }
+  }
+
+  triggerFireRecoil(): void {
+    this.fireKickTimer = 0.11;
+  }
+
+  triggerDeath(fallBack = true, twistSide = 1): void {
+    this.deathFallBack = fallBack;
+    this.hurtDir = twistSide;
+  }
+
   triggerHit(isHeadshot = false, side: number = Math.random() > 0.5 ? 1 : -1): void {
     this.flinchTimer = 0.26;
     this.hurtDir = side;
@@ -173,9 +256,12 @@ export class SoldierRigController {
 
   resetPose(): void {
     this.flinchTimer = 0;
+    this.fireKickTimer = 0;
+    this.deathFallBack = false;
     this.crouchBlend = 0;
     this.model.rotation.set(0, Math.PI, 0);
     this.model.position.set(0, 0, 0);
+    this.weaponHoldGroup.rotation.set(Math.PI * 0.48, 0.08, -0.1);
     this.contactShadow.scale.set(1, 1, 1);
   }
 
@@ -226,6 +312,10 @@ export class SoldierRigController {
     if (this.flinchTimer > 0) {
       this.flinchTimer = Math.max(0, this.flinchTimer - dt);
     }
+    if (this.fireKickTimer > 0) {
+      this.fireKickTimer = Math.max(0, this.fireKickTimer - dt);
+    }
+    const fireKick = this.fireKickTimer / 0.11;
     const flinch = Math.max(
       this.flinchTimer > 0 ? this.flinchTimer / 0.26 : 0,
       params.externalFlinch ?? 0
@@ -259,7 +349,7 @@ export class SoldierRigController {
         this.spine1.rotation.y += flinch * this.hurtDir * 0.34;
       }
       if (this.spine2) {
-        this.spine2.rotation.x -= pitchClamp * 0.4;
+        this.spine2.rotation.x -= pitchClamp * 0.4 + fireKick * 0.14;
         this.spine2.rotation.z -= leanClamp * 0.16;
       }
       if (this.head) {
@@ -267,14 +357,15 @@ export class SoldierRigController {
         this.head.rotation.z += flinch * this.hurtDir * 0.25;
       }
       if (this.rightArm) {
-        this.rightArm.rotation.x -= pitchClamp * 0.25;
+        this.rightArm.rotation.x -= pitchClamp * 0.25 + fireKick * 0.22;
       }
       if (this.leftArm) {
-        this.leftArm.rotation.x -= pitchClamp * 0.25;
+        this.leftArm.rotation.x -= pitchClamp * 0.25 + fireKick * 0.16;
       }
+      this.weaponHoldGroup.rotation.x = Math.PI * 0.48 - fireKick * 0.18;
       this.contactShadow.scale.set(1 + this.crouchBlend * 0.2, 1 + this.crouchBlend * 0.2, 1);
     } else {
-      // Multi-bone knee-buckle + torso crumple instead of rigid ankle tip
+      // Multi-bone knee-buckle + directional torso crumple
       const d = THREE.MathUtils.clamp(params.deathProgress, 0, 1);
       const ease = d * (2 - d);
       if (this.hips) {
@@ -287,15 +378,15 @@ export class SoldierRigController {
       if (this.leftLeg) this.leftLeg.rotation.x += ease * 1.45;
       if (this.rightLeg) this.rightLeg.rotation.x += ease * 1.25;
       if (this.spine) {
-        this.spine.rotation.x += ease * 0.68;
+        this.spine.rotation.x += this.deathFallBack ? -ease * 0.35 : ease * 0.68;
         this.spine.rotation.y += ease * 0.35 * (this.hurtDir || 1);
       }
       if (this.head) {
-        this.head.rotation.x += ease * 0.55;
+        this.head.rotation.x += this.deathFallBack ? -ease * 0.35 : ease * 0.55;
       }
       if (this.leftArm) this.leftArm.rotation.z += ease * 0.72;
       if (this.rightArm) this.rightArm.rotation.z -= ease * 0.65;
-      this.model.rotation.x = -ease * (Math.PI * 0.36);
+      this.model.rotation.x = this.deathFallBack ? ease * (Math.PI * 0.44) : -ease * (Math.PI * 0.36);
       this.model.position.y = ease * 0.08;
       this.contactShadow.scale.set(1 + ease * 0.65, 1 + ease * 0.9, 1);
     }
