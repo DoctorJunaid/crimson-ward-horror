@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AXON-04 // CQB Bodycam</title>
+  </head>
+  <body>
+    <canvas id="viewport"></canvas>
+
+    <!-- AAA Tactical Briefing & Telemetry Loading Screen -->
+    <div id="boot-screen" class="boot-overlay">
+      <div class="boot-grid-bg"></div>
+      <div class="boot-card">
+        <div class="boot-header">
+          <div>
+            <div class="boot-kicker">AXON BODY 4 // JOINT TASK FORCE 04</div>
+            <h1 class="boot-heading">SECTOR 04: INDUSTRIAL WAREHOUSE</h1>
+          </div>
+          <div class="boot-badge">LIVE TELEMETRY</div>
+        </div>
+
+        <div class="boot-main">
+          <div class="schematic-box" aria-hidden="true">
+            <svg viewBox="0 0 260 180" class="schematic-svg">
+              <defs>
+                <linearGradient id="sweepGrad" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="rgba(225,75,60,0.0)" />
+                  <stop offset="100%" stop-color="rgba(225,75,60,0.28)" />
+                </linearGradient>
+              </defs>
+              <!-- Outer Warehouse Perimeter (32m x 26m) -->
+              <rect x="16" y="14" width="228" height="152" fill="rgba(255,255,255,0.03)" stroke="rgba(255,255,255,0.34)" stroke-width="1.5" />
+              <!-- Skylight Roof Wells -->
+              <rect x="102" y="24" width="56" height="24" fill="rgba(156,204,255,0.10)" stroke="rgba(156,204,255,0.38)" stroke-width="1" stroke-dasharray="3 2" />
+              <rect x="102" y="76" width="56" height="24" fill="rgba(156,204,255,0.10)" stroke="rgba(156,204,255,0.38)" stroke-width="1" stroke-dasharray="3 2" />
+              <rect x="102" y="122" width="56" height="20" fill="rgba(156,204,255,0.10)" stroke="rgba(156,204,255,0.38)" stroke-width="1" stroke-dasharray="3 2" />
+              <!-- Destructible Breach Partitions (Amber Dashed) -->
+              <line x1="28" y1="116" x2="108" y2="116" stroke="#f5a623" stroke-width="2.6" stroke-dasharray="6 3" />
+              <line x1="152" y1="116" x2="232" y2="116" stroke="#f5a623" stroke-width="2.6" stroke-dasharray="6 3" />
+              <line x1="88" y1="78" x2="172" y2="78" stroke="#f5a623" stroke-width="2.6" stroke-dasharray="6 3" />
+              <line x1="60" y1="42" x2="200" y2="42" stroke="#f5a623" stroke-width="2.4" stroke-dasharray="6 3" />
+              <!-- Pillars -->
+              <rect x="64" y="42" width="5" height="5" fill="rgba(255,255,255,0.45)" />
+              <rect x="191" y="42" width="5" height="5" fill="rgba(255,255,255,0.45)" />
+              <rect x="64" y="88" width="5" height="5" fill="rgba(255,255,255,0.45)" />
+              <rect x="191" y="88" width="5" height="5" fill="rgba(255,255,255,0.45)" />
+              <!-- Explosive Barrel Hazards -->
+              <circle cx="84" cy="108" r="3.2" fill="#e14b3c" />
+              <circle cx="176" cy="108" r="3.2" fill="#e14b3c" />
+              <circle cx="130" cy="48" r="3.2" fill="#e14b3c" />
+              <!-- Operator Entry -->
+              <polygon points="130,148 125,160 135,160" fill="#5ce1e6" />
+              <!-- Zone Labels -->
+              <text x="24" y="28" fill="rgba(255,255,255,0.52)" font-size="7.5" font-family="monospace">48M x 36M COMPOUND // LAN 1v1 100-TDM</text>
+              <text x="24" y="159" fill="rgba(92,225,230,0.85)" font-size="7.5" font-family="monospace">ALPHA BASE // AUTO SOLO + 1v1 DETECT</text>
+              <!-- Animated Scan Line -->
+              <rect x="16" y="14" width="228" height="22" fill="url(#sweepGrad)" class="scan-bar" />
+            </svg>
+          </div>
+
+          <div class="telemetry-list" id="telemetry-list">
+            <div class="tel-row active" data-step="0"><span class="tel-tag">[RUN]</span><span>GRAPHICS BACKEND &amp; POST-FX</span></div>
+            <div class="tel-row" data-step="1"><span class="tel-tag">[WAIT]</span><span>RUST/WASM 128HZ PHYSICS CORE</span></div>
+            <div class="tel-row" data-step="2"><span class="tel-tag">[WAIT]</span><span>2K PBR CONCRETE &amp; FBM PUDDLES</span></div>
+            <div class="tel-row" data-step="3"><span class="tel-tag">[WAIT]</span><span>PROPS, RIFLE GLB &amp; MIXAMO RIGS</span></div>
+            <div class="tel-row" data-step="4"><span class="tel-tag">[WAIT]</span><span>PRE-COMPILING GPU SHADERS</span></div>
+          </div>
+        </div>
+
+        <div class="boot-footer">
+          <div class="boot-status-row">
+            <span id="boot-status">INITIALIZING RENDERER...</span>
+            <span id="boot-pct" class="boot-pct">0%</span>
+          </div>
+          <div class="boot-bar">
+            <div id="boot-progress" class="boot-progress"></div>
+          </div>
+          <div id="boot-tip" class="boot-tip">TIP: HOLD Q / E TO LEAN CORNERS WITHOUT EXPOSING YOUR BODY</div>
+        </div>
+      </div>
+    </div>
+
+    <div id="deploy-screen" class="overlay-screen lobby-transparent hidden">
+      <div class="panel deploy-panel aaa-lobby-panel">
+        <div class="lobby-topbar">
+          <div>
+            <div class="panel-tag">AXON BODY 4 // LIVE SECTOR 04 LOBBY</div>
+            <div class="panel-title">SECTOR 04 KILLHOUSE (48M &times; 36M)</div>
+          </div>
+          <div class="lobby-tabs" role="tablist">
+            <button class="lobby-tab active" data-tab="play" type="button">PLAY</button>
+            <button class="lobby-tab" data-tab="loadout" type="button">LOADOUT</button>
+            <button class="lobby-tab" data-tab="settings" type="button">SETTINGS</button>
+          </div>
+        </div>
+
+        <div id="tab-play" class="tab-pane active">
+          <div class="lan-box">
+            <div class="lan-status-row">
+              <span id="lobby-mode-pill" class="lan-mode-pill">SOLO WARMUP (1 / 2)</span>
+              <span id="lobby-ping" class="lan-ping">LAN SYNC</span>
+            </div>
+            <div class="lan-url-row">
+              <code id="lobby-lan-url">http://localhost:5173</code>
+              <button id="copy-lan-btn" class="mini-btn" type="button">COPY JOIN URL</button>
+            </div>
+            <div class="lan-name-row">
+              <label for="callsign-input">CALLSIGN</label>
+              <input id="callsign-input" type="text" maxlength="14" value="OP-01" autocomplete="off" />
+            </div>
+          </div>
+
+          <div class="goal-row">
+            <span class="goal-label">1v1 TDM GOAL</span>
+            <button id="goal-40-btn" class="mini-btn active" type="button">40 KILLS (FAST)</button>
+            <button id="goal-100-btn" class="mini-btn" type="button">100 KILLS (RAMPAGE)</button>
+          </div>
+
+          <div class="brief-grid">
+            <div><span>ARSENAL [1/2/3]</span><strong>MK18 &bull; MP7 &bull; M870</strong></div>
+            <div><span>MOVEMENT</span><strong>SHIFT+C SLIDE &bull; SPACE VAULT</strong></div>
+            <div><span>COMBAT</span><strong>T / MMB BASH &bull; V PLATE</strong></div>
+            <div><span>GADGETS</span><strong>G FRAG &bull; F LIGHT &bull; I INSPECT</strong></div>
+          </div>
+        </div>
+
+        <div id="tab-loadout" class="tab-pane">
+          <div class="weapon-grid">
+            <button class="weapon-card active" data-weapon="0" type="button">
+              <div class="wc-head"><span class="wc-key">[1]</span><strong>MK18 5.56 CARBINE</strong></div>
+              <p class="wc-role">Balanced full-auto tactical carbine with tight ADS sight picture.</p>
+              <div class="wc-stats"><span>RPM 780</span><span>DMG 28/76</span><span>BREACH 1.0x</span></div>
+            </button>
+            <button class="weapon-card" data-weapon="1" type="button">
+              <div class="wc-head"><span class="wc-key">[2]</span><strong>MP7 SUPPRESSED PDW</strong></div>
+              <p class="wc-role">High-mobility CQB SMG with integrated suppressor &amp; rapid fire rate.</p>
+              <div class="wc-stats"><span>RPM 980</span><span>MOVE +8%</span><span>RECOIL -22%</span></div>
+            </button>
+            <button class="weapon-card" data-weapon="2" type="button">
+              <div class="wc-head"><span class="wc-key">[3]</span><strong>M870 12G BREACHER</strong></div>
+              <p class="wc-role">7-pellet pump shotgun engineered to shred doors, crates &amp; ambush corners.</p>
+              <div class="wc-stats"><span>7 PELLETS</span><span>CQB LETHAL</span><span>BREACH 2.6x</span></div>
+            </button>
+          </div>
+        </div>
+
+        <div id="tab-settings" class="tab-pane">
+          <div class="settings-grid">
+            <label class="set-row"><span>AIM SENSITIVITY</span><input id="set-sens" type="range" min="0.3" max="2.5" step="0.05" value="1.0" /><strong id="val-sens">1.00x</strong></label>
+            <label class="set-row"><span>ADS SENS MULT</span><input id="set-ads" type="range" min="0.3" max="1.2" step="0.05" value="0.65" /><strong id="val-ads">0.65x</strong></label>
+            <label class="set-row"><span>FIELD OF VIEW</span><input id="set-fov" type="range" min="70" max="105" step="1" value="78" /><strong id="val-fov">78&deg;</strong></label>
+            <label class="set-row"><span>LENS DISTORTION</span><input id="set-distort" type="range" min="0" max="1" step="0.05" value="0.85" /><strong id="val-distort">85%</strong></label>
+            <label class="set-row"><span>MASTER VOLUME</span><input id="set-master" type="range" min="0" max="1" step="0.02" value="0.88" /><strong id="val-master">88%</strong></label>
+            <label class="set-row"><span>SFX VOLUME</span><input id="set-sfx" type="range" min="0" max="1" step="0.02" value="1.0" /><strong id="val-sfx">100%</strong></label>
+            <label class="set-row"><span>AMBIENCE VOL</span><input id="set-ambience" type="range" min="0" max="1" step="0.02" value="0.9" /><strong id="val-ambience">90%</strong></label>
+            <label class="set-row checkbox"><span>BODYCAM FILM GRAIN</span><input id="set-grain" type="checkbox" checked /><strong>ON</strong></label>
+          </div>
+        </div>
+
+        <button id="deploy-btn" class="action-btn">CLICK TO DEPLOY &amp; LOCK AIM</button>
+      </div>
+    </div>
+
+    <div id="scorecard-screen" class="overlay-screen hidden">
+      <div class="panel scorecard-panel">
+        <div id="score-tag" class="panel-tag">AXON BODY 4 // MISSION DEBRIEF</div>
+        <div id="score-title" class="panel-title">SECTOR CLEARED</div>
+        <div class="score-rank-row">
+          <span>RESULT</span>
+          <strong id="score-rank">S</strong>
+        </div>
+        <div class="brief-grid">
+          <div><span>MATCH SCORE</span><strong id="score-time">00.00s</strong></div>
+          <div><span>KILLS / K-D</span><strong id="score-kills">20 / 20</strong></div>
+          <div><span>BREACHES</span><strong id="score-breaches">0</strong></div>
+          <div><span>ACCURACY</span><strong id="score-acc">0%</strong></div>
+          <div><span>HEADSHOTS</span><strong id="score-hs">0%</strong></div>
+        </div>
+        <div class="score-actions">
+          <button id="copy-report-btn" class="action-btn secondary">COPY REPORT</button>
+          <button id="restart-btn" class="action-btn">REDEPLOY [K]</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="countdown-overlay" class="center-banner hidden">
+      <div class="center-kicker">2 / 2 OPERATORS LOCKED // 1v1 TDM</div>
+      <div id="countdown-num" class="center-big">3</div>
+    </div>
+
+    <div id="respawn-overlay" class="center-banner hidden">
+      <div id="killcam-badge" class="killcam-tag hidden">SIGNAL LOST // KILLCAM REPLAY</div>
+      <div class="center-kicker">ELIMINATED // REDEPLOYING AT FAR SPAWN</div>
+      <div id="respawn-num" class="center-big">3.5s</div>
+    </div>
+
+    <div id="scoreboard-overlay" class="scoreboard-overlay hidden">
+      <div class="scoreboard-card">
+        <div class="scoreboard-head">
+          <span>SECTOR 04 // TACTICAL ROSTER [TAB]</span>
+          <span id="sb-goal-label">TDM // 40</span>
+        </div>
+        <table class="sb-table">
+          <thead>
+            <tr>
+              <th>OPERATOR</th>
+              <th>TEAM</th>
+              <th>K</th>
+              <th>D</th>
+              <th>HS</th>
+              <th>BREACH</th>
+              <th>HP</th>
+            </tr>
+          </thead>
+          <tbody id="scoreboard-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- Minimal Visceral Combat Feedback Overlays -->
+    <div id="crosshair" class="crosshair" aria-hidden="true">
+      <span class="ch-tick ch-top"></span>
+      <span class="ch-tick ch-bottom"></span>
+      <span class="ch-tick ch-left"></span>
+      <span class="ch-tick ch-right"></span>
+      <span class="ch-dot"></span>
+    </div>
+
+    <div id="dmg-popups" class="dmg-popups" aria-hidden="true"></div>
+
+    <div id="hitmarker" class="hitmarker" aria-hidden="true">
+      <span class="hm-tl"></span>
+      <span class="hm-tr"></span>
+      <span class="hm-bl"></span>
+      <span class="hm-br"></span>
+    </div>
+
+    <div id="damage-arc-wrap" class="damage-arc-wrap" aria-hidden="true">
+      <div id="damage-arc" class="damage-arc"></div>
+    </div>
+
+    <div id="rampage-banner" class="rampage-banner" aria-live="polite"></div>
+
+    <div id="hud" class="hud hidden">
+      <div class="hud-top-row">
+        <div class="hud-top-left">
+          <div class="rec-line">
+            <span class="rec-dot"></span>
+            <span>REC</span>
+            <span id="hud-clock" class="mono">00:00.0</span>
+            <span class="sep">|</span>
+            <span id="hud-fps" class="mono">-- FPS</span>
+            <span class="sep">|</span>
+            <span id="hud-net" class="mono">LAN 1/2 SOLO</span>
+          </div>
+          <div class="meta-line">
+            <span>BACKEND: <strong id="hud-backend">...</strong></span>
+            <span class="sep">|</span>
+            <span>WASM: <strong id="hud-wasm">...</strong></span>
+          </div>
+          <div class="preset-row" role="group" aria-label="Graphics preset">
+            <button data-preset="Photoreal" class="preset-btn">F1 PHOTOREAL</button>
+            <button data-preset="High" class="preset-btn">F2 HIGH</button>
+            <button data-preset="Fast" class="preset-btn">F3 FAST</button>
+          </div>
+        </div>
+
+        <div id="tdm-scoreboard" class="tdm-scoreboard hidden">
+          <div class="tdm-side alpha">
+            <div class="tdm-name" id="tdm-alpha-name">ALPHA</div>
+            <div class="tdm-score" id="tdm-alpha-score">0</div>
+            <div class="tdm-bar"><div id="tdm-alpha-fill" class="tdm-fill alpha"></div></div>
+          </div>
+          <div class="tdm-mid">
+            <div class="tdm-goal" id="tdm-goal-text">TDM // 40</div>
+            <div id="tdm-vs" class="tdm-vs">1v1 LIVE</div>
+          </div>
+          <div class="tdm-side bravo">
+            <div class="tdm-score" id="tdm-bravo-score">0</div>
+            <div class="tdm-name" id="tdm-bravo-name">BRAVO</div>
+            <div class="tdm-bar"><div id="tdm-bravo-fill" class="tdm-fill bravo"></div></div>
+          </div>
+        </div>
+
+        <div class="hud-top-right">
+          <div id="hud-timestamp">2026-12-06 19:55:00</div>
+          <div class="sub">AXON BODY 4 // X60A4821B // SECTOR 04</div>
+          <div id="killfeed" class="killfeed"></div>
+        </div>
+      </div>
+
+      <div id="live-map-wrap" class="live-map-wrap">
+        <div class="live-map-header">
+          <span>LIVE MAP [M]</span>
+          <span id="live-map-zone">SECTOR 04</span>
+        </div>
+        <canvas id="live-map-canvas" width="220" height="165"></canvas>
+      </div>
+
+      <div class="hud-bottom-row">
+        <div class="hud-bottom-left">
+          <div id="vitals-panel" class="vitals-panel">
+            <div class="vitals-row">
+              <div class="armor-segs">
+                <div class="armor-seg"><div id="armor-seg-0" class="armor-fill"></div></div>
+                <div class="armor-seg"><div id="armor-seg-1" class="armor-fill"></div></div>
+                <div class="armor-seg"><div id="armor-seg-2" class="armor-fill"></div></div>
+              </div>
+              <span class="vitals-num cyan"><strong id="hud-armor">150</strong> ARM</span>
+              <span class="plate-tag">[V] x<strong id="hud-plates">2</strong></span>
+            </div>
+            <div class="plate-progress-track"><div id="plate-bar-fill" class="plate-progress-fill"></div></div>
+            <div class="vitals-row">
+              <div class="hp-bar-track"><div id="hp-bar-fill" class="hp-bar-fill"></div></div>
+              <span class="vitals-num"><strong id="hud-hp">500</strong> HP</span>
+            </div>
+          </div>
+          <div id="hud-bots-pill" class="stat-pill">HOSTILES <strong id="hud-bots">20 / 20</strong></div>
+          <div class="stat-pill">BOMBS [G] <strong id="hud-frags">30</strong></div>
+          <div class="stat-pill">BREACHES <strong id="hud-breaches">0</strong></div>
+          <div class="stat-pill">HE [X] <strong id="hud-he">ON</strong></div>
+          <div id="hud-hell-pill" class="stat-pill hell-active">HELL [H] <strong id="hud-hell">ON</strong></div>
+        </div>
+
+        <div class="hud-bottom-center">
+          SHIFT+C SLIDE &bull; SPACE VAULT &bull; T BASH &bull; 1/2/3 WEAPONS &bull; V PLATE &bull; TAB SCORE
+        </div>
+
+        <div class="hud-bottom-right">
+          <div id="weapon-slots" class="weapon-slots">
+            <span data-w="0" class="ws-chip active">1 MK18</span>
+            <span data-w="1" class="ws-chip">2 MP7</span>
+            <span data-w="2" class="ws-chip">3 M870</span>
+          </div>
+          <span id="hud-ammo" class="ammo-big">60</span>
+          <span class="ammo-sep">/</span>
+          <span id="hud-reserve" class="ammo-reserve">600</span>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

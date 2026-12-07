@@ -1,0 +1,237 @@
+export type WasmStatus = 'ready' | 'pending-wasm-build' | 'error';
+
+export interface SimEngineHandle {
+  clear_colliders(): void;
+  add_collider(
+    minX: number,
+    minY: number,
+    minZ: number,
+    maxX: number,
+    maxY: number,
+    maxZ: number
+  ): void;
+  clear_destructibles(): void;
+  add_destructible(
+    kind: number,
+    minX: number,
+    minY: number,
+    minZ: number,
+    maxX: number,
+    maxY: number,
+    maxZ: number,
+    maxHp: number,
+    blocksMovement: boolean
+  ): void;
+  clear_bots(): void;
+  add_bot(x: number, y: number, z: number, peekX: number, peekZ: number, yaw: number): void;
+  clear_barrels(): void;
+  add_barrel(x: number, y: number, z: number): void;
+  clear_props(): void;
+  add_prop(x: number, y: number, z: number, hx: number, hy: number, hz: number, mass: number): void;
+  start_mission(): void;
+  toggle_he_rounds(): boolean;
+  he_rounds_enabled(): boolean;
+  set_hell_mode(enabled: boolean): void;
+  toggle_hell_mode(): boolean;
+  hell_mode(): boolean;
+  set_pvp_mode(enabled: boolean): void;
+  pvp_mode(): boolean;
+  set_player_pose(x: number, y: number, z: number, yaw: number): void;
+  set_player_hp(hp: number): void;
+  refill_loadout(): void;
+  player_armor(): number;
+  set_player_armor(armor: number): void;
+  armor_plates(): number;
+  set_armor_plates(plates: number): void;
+  start_armor_plate(): boolean;
+  is_plating(): boolean;
+  plate_progress(): number;
+  take_plate_completed(): boolean;
+  apply_aim_punch(
+    pitchKick: number,
+    yawKick: number,
+    kx: number,
+    ky: number,
+    kz: number,
+    armored: boolean
+  ): void;
+  add_fov_impulse(deg: number): void;
+  fov_impulse(): number;
+  aim_punch_pitch(): number;
+  aim_punch_yaw(): number;
+  slide_blend(): number;
+  take_slide_triggered(): boolean;
+  vault_blend(): number;
+  take_vault_triggered(): boolean;
+  set_weapon_kind(kind: number): boolean;
+  weapon_kind(): number;
+  weapon_draw_progress(): number;
+  trigger_melee(): number;
+  melee_progress(): number;
+  suppression(): number;
+  add_suppression(amount: number): void;
+  hurt_roll(): number;
+  add_ammo_and_bombs(extraReserve: number, extraBombs: number): void;
+  force_breach_destructible(id: number, ix: number, iy: number, iz: number): boolean;
+  restore_all_destructibles(): void;
+  force_detonate_barrel(id: number): void;
+  respawn_barrel(id: number): void;
+  spawn_remote_grenade(x: number, y: number, z: number, vx: number, vy: number, vz: number): void;
+  aim_dir_x(): number;
+  aim_dir_y(): number;
+  aim_dir_z(): number;
+  raycast_world_only_distance(): number;
+  last_hit_dest_id(): number;
+  last_thrown_x(): number;
+  last_thrown_y(): number;
+  last_thrown_z(): number;
+  last_thrown_vx(): number;
+  last_thrown_vy(): number;
+  last_thrown_vz(): number;
+  reset(): void;
+  set_input(
+    forward: number,
+    strafe: number,
+    sprint: boolean,
+    crouch: boolean,
+    jump: boolean,
+    ads: boolean,
+    lean: number,
+    dyaw: number,
+    dpitch: number
+  ): void;
+  step(frameDt: number): number;
+  throw_grenade(): boolean;
+  raycast_aim_distance(): number;
+  fire(): number;
+  reload(): boolean;
+  take_auto_reload(): boolean;
+  take_footstep(): boolean;
+  take_bot_fired(index: number): boolean;
+  take_grenade_bounce(): boolean;
+  pop_explosion(): boolean;
+  last_exp_x(): number;
+  last_exp_y(): number;
+  last_exp_z(): number;
+  last_exp_radius(): number;
+  last_exp_is_micro(): boolean;
+  pop_breach(): boolean;
+  last_breach_id(): number;
+  last_breach_kind(): number;
+  last_breach_x(): number;
+  last_breach_y(): number;
+  last_breach_z(): number;
+  last_breach_sx(): number;
+  last_breach_sy(): number;
+  last_breach_sz(): number;
+  last_breach_ix(): number;
+  last_breach_iy(): number;
+  last_breach_iz(): number;
+  destructible_count(): number;
+  destructible_stage(index: number): number;
+  destructible_hp_ratio(index: number): number;
+  breaches_count(): number;
+  tick_count(): bigint;
+  cam_x(): number;
+  cam_y(): number;
+  cam_z(): number;
+  cam_yaw(): number;
+  cam_pitch(): number;
+  walk_phase(): number;
+  breath_phase(): number;
+  player_speed(): number;
+  ads_blend(): number;
+  tac_sprint_blend(): number;
+  lean_amount(): number;
+  landing_impulse(): number;
+  weapon_deadzone_yaw(): number;
+  weapon_deadzone_pitch(): number;
+  weapon_recoil_kickback(): number;
+  weapon_recoil_roll(): number;
+  reload_progress(): number;
+  ammo(): number;
+  reserve_ammo(): number;
+  grenade_count(): number;
+  is_reloading(): boolean;
+  muzzle_flash(): number;
+  exposure_spike(): number;
+  camera_shake(): number;
+  tinnitus(): number;
+  player_hp(): number;
+  damage_flash(): number;
+  mission_time(): number;
+  mission_cleared(): boolean;
+  shots_fired(): number;
+  shots_hit(): number;
+  headshots(): number;
+  kills(): number;
+  last_hit_x(): number;
+  last_hit_y(): number;
+  last_hit_z(): number;
+  last_hit_nx(): number;
+  last_hit_ny(): number;
+  last_hit_nz(): number;
+  last_hit_is_world(): boolean;
+  prop_count(): number;
+  prop_x(index: number): number;
+  prop_y(index: number): number;
+  prop_z(index: number): number;
+  prop_rx(index: number): number;
+  prop_ry(index: number): number;
+  prop_rz(index: number): number;
+  barrel_count(): number;
+  barrel_x(index: number): number;
+  barrel_y(index: number): number;
+  barrel_z(index: number): number;
+  barrel_rx(index: number): number;
+  barrel_ry(index: number): number;
+  barrel_rz(index: number): number;
+  barrel_state(index: number): number;
+  active_grenade_count(): number;
+  grenade_x(index: number): number;
+  grenade_y(index: number): number;
+  grenade_z(index: number): number;
+  grenade_rx(index: number): number;
+  grenade_ry(index: number): number;
+  grenade_rz(index: number): number;
+  bot_count(): number;
+  active_bot_count(): number;
+  bot_x(index: number): number;
+  bot_y(index: number): number;
+  bot_z(index: number): number;
+  bot_yaw(index: number): number;
+  bot_state(index: number): number;
+  bot_hp(index: number): number;
+  bot_move_speed(index: number): number;
+  bot_flinch(index: number): number;
+  bot_death_progress(index: number): number;
+}
+
+interface WasmPackageModule {
+  default: () => Promise<unknown>;
+  SimEngine: new () => SimEngineHandle;
+}
+
+export interface WasmBridgeResult {
+  status: WasmStatus;
+  engine: SimEngineHandle | null;
+}
+
+const wasmModules = import.meta.glob<WasmPackageModule>('../wasm/pkg/bodycam_sim.js');
+
+export async function initWasmSimulation(): Promise<WasmBridgeResult> {
+  const loader = wasmModules['../wasm/pkg/bodycam_sim.js'];
+  if (!loader) {
+    return { status: 'pending-wasm-build', engine: null };
+  }
+
+  try {
+    const mod = await loader();
+    await mod.default();
+    const engine = new mod.SimEngine();
+    return { status: 'ready', engine };
+  } catch (err) {
+    console.error('Failed to initialize WASM simulation:', err);
+    return { status: 'error', engine: null };
+  }
+}

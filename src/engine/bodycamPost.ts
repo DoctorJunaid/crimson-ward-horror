@@ -1,0 +1,239 @@
+import * as THREE from 'three';
+
+const VERTEX_SHADER = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`;
+
+const FRAGMENT_SHADER = /* glsl */ `
+  uniform sampler2D tDiffuse;
+  uniform float uTime;
+  uniform float uExposureSpike;
+  uniform float uDamageFlash;
+  uniform float uShockwave;
+  uniform float uSuppression;
+  uniform float uLowHp;
+  uniform float uBloodDrops;
+  uniform float uDistortion;
+  uniform float uGrain;
+  uniform float uAspect;
+  uniform vec2 uTexelSize;
+  varying vec2 vUv;
+
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  vec3 acesFilm(vec3 x) {
+    float a = 2.51;
+    float b = 0.03;
+    float c = 2.43;
+    float d = 0.59;
+    float e = 0.14;
+    return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
+  }
+
+  vec3 sampleBloom(vec2 uv) {
+    vec2 s = uTexelSize * 4.5;
+    vec3 c0 = texture2D(tDiffuse, clamp(uv, 0.002, 0.998)).rgb;
+    vec3 c1 = texture2D(tDiffuse, clamp(uv + vec2(-s.x, -s.y), 0.002, 0.998)).rgb;
+    vec3 c2 = texture2D(tDiffuse, clamp(uv + vec2( s.x, -s.y), 0.002, 0.998)).rgb;
+    vec3 c3 = texture2D(tDiffuse, clamp(uv + vec2(-s.x,  s.y), 0.002, 0.998)).rgb;
+    vec3 c4 = texture2D(tDiffuse, clamp(uv + vec2( s.x,  s.y), 0.002, 0.998)).rgb;
+    vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+    vec3 bloom = c0 * max(0.0, dot(c0, lumaW) - 0.92)
+               + c1 * max(0.0, dot(c1, lumaW) - 0.92)
+               + c2 * max(0.0, dot(c2, lumaW) - 0.92)
+               + c3 * max(0.0, dot(c3, lumaW) - 0.92)
+               + c4 * max(0.0, dot(c4, lumaW) - 0.92);
+
+    vec2 ana = vec2(uTexelSize.x * 26.0, 0.0);
+    vec3 aL = texture2D(tDiffuse, clamp(uv - ana, 0.002, 0.998)).rgb;
+    vec3 aR = texture2D(tDiffuse, clamp(uv + ana, 0.002, 0.998)).rgb;
+    vec3 streak = (aL * max(0.0, dot(aL, lumaW) - 1.45) + aR * max(0.0, dot(aR, lumaW) - 1.45)) * vec3(1.05, 0.88, 0.72);
+    return bloom * 0.21 + streak * 0.14;
+  }
+
+  float screenDroplets(vec2 uv, float edgeFactor) {
+    if (uBloodDrops < 0.01) return 0.0;
+    vec2 grid = vec2(14.0 * uAspect, 11.0);
+    vec2 id = floor(uv * grid);
+    vec2 f = fract(uv * grid) - 0.5;
+    float rnd = hash12(id);
+    if (rnd < 0.55) return 0.0;
+    vec2 center = vec2((rnd - 0.72) * 0.35, -fract(uTime * (0.04 + rnd * 0.04) + rnd) * 0.35);
+    float d = length(vec2(f.x - center.x, (f.y - center.y) * 0.78));
+    float rad = 0.09 + 0.09 * fract(rnd * 17.3);
+    return smoothstep(rad, rad * 0.45, d) * smoothstep(0.28, 1.05, edgeFactor) * uBloodDrops;
+  }
+
+  void main() {
+    vec2 centered = vUv * 2.0 - 1.0;
+    vec2 aspectCentered = vec2(centered.x * uAspect, centered.y);
+    float r2 = dot(aspectCentered, aspectCentered);
+    float r = sqrt(r2);
+
+    // Tunable Axon barrel distortion + blast shockwave ripple + edge blood droplet refraction
+    float wave = sin(r * 18.0 - uTime * 36.0) * exp(-r * 2.2) * uShockwave * 0.016;
+    float barrel = 1.0 + (0.052 * uDistortion) * r2 + wave;
+    vec2 warpedUv = (centered * barrel) * 0.5 + 0.5;
+
+    if (warpedUv.x < 0.0 || warpedUv.x > 1.0 || warpedUv.y < 0.0 || warpedUv.y > 1.0) {
+      gl_FragColor = vec4(0.01, 0.01, 0.012, 1.0);
+      return;
+    }
+
+    float drop = screenDroplets(vUv, r2);
+    vec2 refrUv = clamp(warpedUv + centered * drop * 0.018, 0.001, 0.999);
+
+    // Chromatic aberration amplified by suppression / low HP / shockwave
+    float caScale = 0.0020 * uDistortion * r2 + uShockwave * 0.004 + uSuppression * 0.0028 * r2;
+    vec2 caOffset = centered * caScale;
+    float red = texture2D(tDiffuse, clamp(refrUv + caOffset, 0.001, 0.999)).r;
+    float green = texture2D(tDiffuse, refrUv).g;
+    float blue = texture2D(tDiffuse, clamp(refrUv - caOffset, 0.001, 0.999)).b;
+    vec3 hdr = vec3(red, green, blue);
+
+    // Suppression directional blur tap on perimeter
+    if (uSuppression > 0.02) {
+      vec2 supTap = centered * 0.006 * uSuppression * smoothstep(0.2, 1.2, r2);
+      vec3 blurred = (texture2D(tDiffuse, clamp(refrUv + supTap, 0.001, 0.999)).rgb +
+                      texture2D(tDiffuse, clamp(refrUv - supTap, 0.001, 0.999)).rgb) * 0.5;
+      hdr = mix(hdr, blurred, 0.45 * uSuppression);
+    }
+
+    hdr += sampleBloom(refrUv) * 0.55;
+    hdr *= (1.00 + uExposureSpike * 0.78);
+
+    vec3 mapped = acesFilm(hdr);
+    mapped = pow(mapped, vec3(1.0 / 2.2));
+    mapped = smoothstep(0.015, 0.985, mapped);
+    float luma = dot(mapped, vec3(0.299, 0.587, 0.114));
+    vec3 graded = mix(mapped * vec3(0.94, 0.98, 1.03), mapped * vec3(1.03, 0.99, 0.95), smoothstep(0.2, 0.78, luma));
+    mapped = mix(mapped, graded, 0.48);
+
+    // Desaturate + heartbeat pulse under Suppression or Critical Low HP
+    float desatAmt = clamp(uLowHp * 0.58 + uSuppression * 0.35, 0.0, 0.72);
+    mapped = mix(mapped, vec3(luma), desatAmt);
+
+    float vig = smoothstep(1.75 - uSuppression * 0.35, 0.35, r2);
+    mapped *= mix(0.64 - uLowHp * 0.16, 1.0, vig);
+
+    // Blood lens droplets tint
+    mapped = mix(mapped, vec3(0.45, 0.04, 0.04), clamp(drop * 0.78, 0.0, 0.78));
+
+    // Tunable high-ISO film grain
+    float grain = (hash12(gl_FragCoord.xy + fract(uTime * 19.37) * 512.0) - 0.5) * 0.038 * uGrain;
+    mapped += grain;
+
+    // Crimson edge pulse on taking hostile fire + low-HP heartbeat
+    float pulse = uLowHp * (0.25 + 0.15 * sin(uTime * 8.5));
+    float edgeMask = smoothstep(0.35, 1.35, r2) * max(uDamageFlash, pulse);
+    mapped = mix(mapped, vec3(0.78, 0.05, 0.04), clamp(edgeMask * 0.68, 0.0, 0.78));
+
+    gl_FragColor = vec4(clamp(mapped, 0.0, 1.0), 1.0);
+  }
+`;
+
+export class BodycamPostPipeline {
+  private target: THREE.WebGLRenderTarget;
+  private readonly postScene = new THREE.Scene();
+  private readonly postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  private readonly material: THREE.ShaderMaterial;
+
+  constructor(private readonly renderer: THREE.WebGLRenderer) {
+    const size = new THREE.Vector2();
+    renderer.getDrawingBufferSize(size);
+    const pw = Math.max(1, size.x);
+    const ph = Math.max(1, size.y);
+
+    this.target = new THREE.WebGLRenderTarget(pw, ph, {
+      type: THREE.HalfFloatType,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+    });
+
+    const geo = new THREE.PlaneGeometry(2, 2);
+    this.material = new THREE.ShaderMaterial({
+      vertexShader: VERTEX_SHADER,
+      fragmentShader: FRAGMENT_SHADER,
+      depthTest: false,
+      depthWrite: false,
+      uniforms: {
+        tDiffuse: { value: this.target.texture },
+        uTime: { value: 0 },
+        uExposureSpike: { value: 0 },
+        uDamageFlash: { value: 0 },
+        uShockwave: { value: 0 },
+        uSuppression: { value: 0 },
+        uLowHp: { value: 0 },
+        uBloodDrops: { value: 0 },
+        uDistortion: { value: 1.0 },
+        uGrain: { value: 1.0 },
+        uAspect: { value: window.innerWidth / Math.max(1, window.innerHeight) },
+        uTexelSize: { value: new THREE.Vector2(1 / pw, 1 / ph) },
+      },
+    });
+    const quad = new THREE.Mesh(geo, this.material);
+    quad.frustumCulled = false;
+    this.postScene.add(quad);
+  }
+
+  resize(width: number, height: number, dpr: number): void {
+    const pw = Math.max(1, Math.floor(width * dpr));
+    const ph = Math.max(1, Math.floor(height * dpr));
+    this.target.setSize(pw, ph);
+    this.material.uniforms.uAspect.value = width / Math.max(1, height);
+    (this.material.uniforms.uTexelSize.value as THREE.Vector2).set(1 / pw, 1 / ph);
+  }
+
+  render(
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+    timeSec: number,
+    exposureSpike: number,
+    damageFlash: number,
+    shockwave: number,
+    suppression = 0,
+    lowHp = 0,
+    bloodDrops = 0,
+    distortion = 1.0,
+    grain = 1.0
+  ): void {
+    const prevToneMapping = this.renderer.toneMapping;
+    const prevOutput = this.renderer.outputColorSpace;
+
+    this.renderer.toneMapping = THREE.NoToneMapping;
+    this.renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+    this.renderer.setRenderTarget(this.target);
+    this.renderer.clear();
+    this.renderer.render(scene, camera);
+
+    this.material.uniforms.uTime.value = timeSec;
+    this.material.uniforms.uExposureSpike.value = exposureSpike;
+    this.material.uniforms.uDamageFlash.value = damageFlash;
+    this.material.uniforms.uShockwave.value = shockwave;
+    this.material.uniforms.uSuppression.value = suppression;
+    this.material.uniforms.uLowHp.value = lowHp;
+    this.material.uniforms.uBloodDrops.value = bloodDrops;
+    this.material.uniforms.uDistortion.value = distortion;
+    this.material.uniforms.uGrain.value = grain;
+
+    this.renderer.setRenderTarget(null);
+    this.renderer.render(this.postScene, this.postCamera);
+
+    this.renderer.toneMapping = prevToneMapping;
+    this.renderer.outputColorSpace = prevOutput;
+  }
+
+  dispose(): void {
+    this.target.dispose();
+    this.material.dispose();
+  }
+}

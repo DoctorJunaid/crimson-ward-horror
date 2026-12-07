@@ -1,0 +1,20 @@
+[package]
+name = "bodycam_sim"
+version = "0.1.0"
+edition = "2021"
+description = "Fixed 128Hz tactical CQB simulation engine for bodycam-wasm"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+wasm-bindgen = "0.2"
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+
+[package.metadata.wasm-pack.profile.release]
+wasm-opt = ["-Oz", "--enable-simd", "--enable-bulk-memory", "--enable-nontrapping-float-to-int"]

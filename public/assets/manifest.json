@@ -1,0 +1,195 @@
+{
+  "source": "Poly Haven (CC0) + Three.js Mixamo Soldier (MIT) + Open-Source Rifle GLB",
+  "generatedAt": "2026-12-07T04:07:50.480Z",
+  "totalBytes": 16688260,
+  "entries": [
+    {
+      "category": "hdri",
+      "id": "burnt_warehouse",
+      "path": "hdri/burnt_warehouse_1k.hdr",
+      "bytes": 1827366
+    },
+    {
+      "category": "texture",
+      "id": "concrete_floor_worn_001",
+      "map": "Diffuse",
+      "path": "textures/concrete_floor_worn_001/diff.webp",
+      "bytes": 218828
+    },
+    {
+      "category": "texture",
+      "id": "concrete_floor_worn_001",
+      "map": "arm",
+      "path": "textures/concrete_floor_worn_001/arm.webp",
+      "bytes": 357816
+    },
+    {
+      "category": "texture",
+      "id": "concrete_floor_worn_001",
+      "map": "nor_gl",
+      "path": "textures/concrete_floor_worn_001/nor_gl.webp",
+      "bytes": 1163280
+    },
+    {
+      "category": "texture",
+      "id": "concrete_wall_001",
+      "map": "Diffuse",
+      "path": "textures/concrete_wall_001/diff.webp",
+      "bytes": 132002
+    },
+    {
+      "category": "texture",
+      "id": "concrete_wall_001",
+      "map": "arm",
+      "path": "textures/concrete_wall_001/arm.webp",
+      "bytes": 214050
+    },
+    {
+      "category": "texture",
+      "id": "concrete_wall_001",
+      "map": "nor_gl",
+      "path": "textures/concrete_wall_001/nor_gl.webp",
+      "bytes": 993454
+    },
+    {
+      "category": "texture",
+      "id": "brick_wall_001",
+      "map": "Diffuse",
+      "path": "textures/brick_wall_001/diff.webp",
+      "bytes": 671996
+    },
+    {
+      "category": "texture",
+      "id": "brick_wall_001",
+      "map": "arm",
+      "path": "textures/brick_wall_001/arm.webp",
+      "bytes": 203132
+    },
+    {
+      "category": "texture",
+      "id": "brick_wall_001",
+      "map": "nor_gl",
+      "path": "textures/brick_wall_001/nor_gl.webp",
+      "bytes": 1397250
+    },
+    {
+      "category": "texture",
+      "id": "rusty_metal",
+      "map": "Diffuse",
+      "path": "textures/rusty_metal/diff.webp",
+      "bytes": 720570
+    },
+    {
+      "category": "texture",
+      "id": "rusty_metal",
+      "map": "arm",
+      "path": "textures/rusty_metal/arm.webp",
+      "bytes": 261046
+    },
+    {
+      "category": "texture",
+      "id": "rusty_metal",
+      "map": "nor_gl",
+      "path": "textures/rusty_metal/nor_gl.webp",
+      "bytes": 670114
+    },
+    {
+      "category": "prop",
+      "id": "Barrel_01",
+      "path": "props/barrel_01.glb",
+      "bytes": 388100
+    },
+    {
+      "category": "prop",
+      "id": "concrete_road_barrier",
+      "path": "props/concrete_road_barrier.glb",
+      "bytes": 476420
+    },
+    {
+      "category": "prop",
+      "id": "old_military_crate",
+      "path": "props/old_military_crate.glb",
+      "bytes": 354344
+    },
+    {
+      "category": "prop",
+      "id": "ammo_box",
+      "path": "props/ammo_box.glb",
+      "bytes": 180604
+    },
+    {
+      "category": "prop",
+      "id": "caged_hanging_light",
+      "path": "props/caged_hanging_light.glb",
+      "bytes": 477228
+    },
+    {
+      "category": "prop",
+      "id": "mounted_fluorescent_lights",
+      "path": "props/fluorescent_light.glb",
+      "bytes": 183048
+    },
+    {
+      "category": "prop",
+      "id": "Shelf_01",
+      "path": "props/industrial_shelf.glb",
+      "bytes": 357348
+    },
+    {
+      "category": "prop",
+      "id": "cardboard_box_01",
+      "path": "props/cardboard_box.glb",
+      "bytes": 271220
+    },
+    {
+      "category": "prop",
+      "id": "portable_generator",
+      "path": "props/generator.glb",
+      "bytes": 548472
+    },
+    {
+      "category": "prop",
+      "id": "metal_jerrycan",
+      "path": "props/jerrycan.glb",
+      "bytes": 497892
+    },
+    {
+      "category": "prop",
+      "id": "old_tyre",
+      "path": "props/old_tyre.glb",
+      "bytes": 411332
+    },
+    {
+      "category": "prop",
+      "id": "WetFloorSign_01",
+      "path": "props/wet_floor_sign.glb",
+      "bytes": 115920
+    },
+    {
+      "category": "prop",
+      "id": "modular_industrial_pipes_01",
+      "path": "props/industrial_pipes.glb",
+      "bytes": 737884
+    },
+    {
+      "category": "prop",
+      "id": "flood_lights",
+      "path": "props/flood_lights.glb",
+      "bytes": 1197536
+    },
+    {
+      "category": "character",
+      "id": "threejs-mixamo-soldier",
+      "license": "MIT (Three.js / Mixamo)",
+      "path": "characters/soldier.glb",
+      "bytes": 685160
+    },
+    {
+      "category": "weapon",
+      "id": "carbine-rifle-glb",
+      "license": "Open-Source GLB (GGG792/realistic-fps-game)",
+      "path": "weapons/rifle.glb",
+      "bytes": 974848
+    }
+  ]
+}
