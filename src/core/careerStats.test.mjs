@@ -4,7 +4,6 @@ import {
   formatBestTime,
   getDefaultCareerStats,
   loadCareerStats,
-  recordPvpMatch,
   recordSoloRun,
 } from './careerStatsCore.mjs';
 
@@ -29,7 +28,6 @@ test('recordSoloRun updates kills, clears, bestSoloClearSec, and bestStreak', ()
   assert.equal(s1.bestSoloClearSec, 52.4);
   assert.equal(s1.bestStreak, 6);
 
-  // Slower clear must NOT overwrite faster PB; failed run must not increment soloClears
   const s2 = recordSoloRun(s1, {
     cleared: true,
     kills: 20,
@@ -51,29 +49,6 @@ test('recordSoloRun updates kills, clears, bestSoloClearSec, and bestStreak', ()
   });
   assert.equal(s3.bestSoloClearSec, 39.2);
   assert.equal(s3.bestStreak, 9);
-});
-
-test('recordPvpMatch accumulates matches, wins, and combat totals', () => {
-  const s0 = getDefaultCareerStats();
-  const s1 = recordPvpMatch(s0, {
-    won: true,
-    kills: 40,
-    headshots: 14,
-    breaches: 5,
-    maxStreak: 8,
-  });
-  const s2 = recordPvpMatch(s1, {
-    won: false,
-    kills: 28,
-    headshots: 9,
-    breaches: 3,
-    maxStreak: 5,
-  });
-  assert.equal(s2.pvpWins, 1);
-  assert.equal(s2.pvpMatches, 2);
-  assert.equal(s2.totalKills, 68);
-  assert.equal(s2.totalHeadshots, 23);
-  assert.equal(s2.bestStreak, 8);
 });
 
 test('formatBestTime formats seconds cleanly and handles null', () => {

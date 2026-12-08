@@ -1,20 +1,17 @@
 {
-  "name": "bodycam-wasm",
+  "name": "crimson-ward",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "lan": "node scripts/lan-server.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "build:wasm": "wasm-pack build crates/sim --target web --release --out-dir ../../src/wasm/pkg",
-    "build:vercel": "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && export PATH=\"$HOME/.cargo/bin:${CARGO_HOME:-$HOME/.cargo}/bin:$PATH\" && rustup target add wasm32-unknown-unknown && curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh && npm run build:wasm && npm run build",
-    "fetch-assets": "node scripts/fetch-assets.mjs",
     "optimize-rifle": "node scripts/optimize-rifle.mjs",
     "check:budget": "node scripts/check-budget.mjs",
     "test:sim": "cargo test --manifest-path crates/sim/Cargo.toml",
-    "test": "node --test server/lanGameServer.test.mjs src/core/careerStats.test.mjs",
+    "test": "node --test src/core/careerStats.test.mjs",
     "verify": "npm run test && npm run test:sim && npm run build && npm run check:budget"
   },
   "dependencies": {

@@ -1,4 +1,4 @@
-const CAREER_STORAGE_KEY = 'axon_bodycam_career_v1';
+const CAREER_STORAGE_KEY = 'crimson_ward_career_v1';
 
 export function getDefaultCareerStats() {
   return {
@@ -7,8 +7,6 @@ export function getDefaultCareerStats() {
     totalBreaches: 0,
     soloClears: 0,
     bestSoloClearSec: null,
-    pvpWins: 0,
-    pvpMatches: 0,
     bestStreak: 0,
   };
 }
@@ -39,8 +37,6 @@ export function loadCareerStats() {
         parsed.bestSoloClearSec > 0
           ? parsed.bestSoloClearSec
           : null,
-      pvpWins: toSafeCount(parsed.pvpWins, 0),
-      pvpMatches: toSafeCount(parsed.pvpMatches, 0),
       bestStreak: toSafeCount(parsed.bestStreak, 0),
     };
   } catch {
@@ -74,22 +70,7 @@ export function recordSoloRun(stats, run) {
     totalBreaches: stats.totalBreaches + toSafeCount(run.breaches, 0),
     soloClears: stats.soloClears + (cleared ? 1 : 0),
     bestSoloClearSec,
-    pvpWins: stats.pvpWins,
-    pvpMatches: stats.pvpMatches,
     bestStreak: Math.max(stats.bestStreak, toSafeCount(run.maxStreak, 0)),
-  };
-}
-
-export function recordPvpMatch(stats, match) {
-  return {
-    totalKills: stats.totalKills + toSafeCount(match.kills, 0),
-    totalHeadshots: stats.totalHeadshots + toSafeCount(match.headshots, 0),
-    totalBreaches: stats.totalBreaches + toSafeCount(match.breaches, 0),
-    soloClears: stats.soloClears,
-    bestSoloClearSec: stats.bestSoloClearSec,
-    pvpWins: stats.pvpWins + (match.won ? 1 : 0),
-    pvpMatches: stats.pvpMatches + 1,
-    bestStreak: Math.max(stats.bestStreak, toSafeCount(match.maxStreak, 0)),
   };
 }
 

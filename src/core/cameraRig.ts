@@ -1,72 +1,16 @@
 import * as THREE from 'three';
 import type { SimSnapshot } from './simSnapshot.ts';
 
-export interface KillcamFrame {
-  t: number;
-  rx: number;
-  ry: number;
-  rz: number;
-  px: number;
-  py: number;
-  pz: number;
-}
-
 /**
- * Modular bodycam CameraRig handling 1st-person stride/lean/recoil/FOV spring dynamics,
- * live 3D lobby orbit camera, and 3.5s Killcam ring-buffer playback.
+ * First-person bodycam CameraRig handling stride/lean/recoil/FOV spring dynamics
+ * and the live foggy St. Jude Iron Gate title vista.
  */
 export class CameraRig {
   private fovCur: number;
   private fovVel = 0;
 
-  private readonly killcamRing: KillcamFrame[] = [];
-  private killcamReplayFrames: KillcamFrame[] = [];
-  private lastKillcamSample = 0;
-  private killcamPlaying = false;
-  private killcamTimer = 0;
-
   constructor(initialFov: number) {
     this.fovCur = initialFov;
-  }
-
-  isKillcamActive(): boolean {
-    return this.killcamPlaying;
-  }
-
-  recordKillcamSample(
-    elapsedSec: number,
-    rivalX: number,
-    rivalEyeY: number,
-    rivalZ: number,
-    snap: SimSnapshot
-  ): void {
-    if (elapsedSec - this.lastKillcamSample < 0.025) return;
-    this.lastKillcamSample = elapsedSec;
-    this.killcamRing.push({
-      t: elapsedSec,
-      rx: rivalX,
-      ry: rivalEyeY,
-      rz: rivalZ,
-      px: snap.camX,
-      py: snap.camY,
-      pz: snap.camZ,
-    });
-    while (this.killcamRing.length > 140) {
-      this.killcamRing.shift();
-    }
-  }
-
-  startKillcam(): boolean {
-    if (this.killcamRing.length < 6) return false;
-    this.killcamReplayFrames = this.killcamRing.slice();
-    this.killcamPlaying = true;
-    this.killcamTimer = 0;
-    return true;
-  }
-
-  stopKillcam(): void {
-    this.killcamPlaying = false;
-    this.killcamTimer = 0;
   }
 
   update(params: {
@@ -83,18 +27,7 @@ export class CameraRig {
 
     let showViewmodel = true;
 
-    if (this.killcamPlaying && this.killcamReplayFrames.length > 0) {
-      this.killcamTimer += dt;
-      const u = Math.min(1, this.killcamTimer / 3.2);
-      const idx = Math.min(
-        this.killcamReplayFrames.length - 1,
-        Math.floor(u * this.killcamReplayFrames.length)
-      );
-      const kf = this.killcamReplayFrames[idx];
-      camera.position.set(kf.rx, kf.ry + 0.12, kf.rz);
-      camera.lookAt(kf.px, kf.py - 0.15, kf.pz);
-      showViewmodel = false;
-    } else if (!isLocked && !matchEnded && !isCountdown) {
+    if (!isLocked && !matchEnded && !isCountdown) {
       const swayX = Math.sin(elapsedSec * 0.25) * 1.15;
       const swayY = Math.sin(elapsedSec * 0.42) * 0.12;
       camera.position.set(-1.2 + swayX, 2.2 + swayY, 57.5 + Math.cos(elapsedSec * 0.2) * 0.9);

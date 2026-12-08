@@ -1,24 +1,6 @@
 import { defineConfig } from 'vite';
-import { attachLanGameServer, getLanUrls } from './server/lanGameServer.mjs';
-
-function lanMultiplayerPlugin() {
-  return {
-    name: 'bodycam-lan-multiplayer',
-    configureServer(server) {
-      if (!server.httpServer) return;
-      const port = server.config.server.port ?? 5173;
-      attachLanGameServer(server.httpServer, port);
-      const urls = getLanUrls(port);
-      console.log('\n[AXON-04 LAN] Share this URL on same Wi-Fi/LAN for 1v1 100-TDM:');
-      for (const u of urls) {
-        console.log(`  -> ${u}`);
-      }
-    },
-  };
-}
 
 export default defineConfig({
-  plugins: [lanMultiplayerPlugin()],
   assetsInclude: ['**/*.hdr', '**/*.glb', '**/*.wasm'],
   build: {
     target: 'esnext',

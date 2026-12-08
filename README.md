@@ -1,58 +1,50 @@
-# AXON-04 // `bodycam-wasm`
+# CRIMSON WARD — Chapter I: The Signal at St. Jude's
 
-Browser tactical CQB bodycam shooter built with a deterministic **128 Hz Rust/WASM** simulation core, **Three.js WebGPU / WebGL2** rendering, **3D HRTF spatial audio**, destructible killhouse walls, and zero-dependency **LAN 1v1 multiplayer** (with automatic Solo Warmup <-> 1v1 TDM detection).
+First-person browser survival horror built on a deterministic **128 Hz Rust/WASM** simulation core (`crates/sim`), **Three.js 0.187 WebGPU / WebGL2** rendering (`src/engine`), and procedural spatial **Web Audio HRTF**.
+
+See [HORROR_GAME_DESIGN.md](./HORROR_GAME_DESIGN.md) for the chapter blueprint and [CRIMSON_WARD_NEXT_AGENT_GUIDE.md](./CRIMSON_WARD_NEXT_AGENT_GUIDE.md) for the active implementation roadmap. *(Legacy AXON-04 PvP code and design notes are archived in branch `archive/pvp` and [`docs/archive/AAA_HANDOFF_GUIDE.md`](./docs/archive/AAA_HANDOFF_GUIDE.md).)*
 
 ## Architecture
-- **Deterministic Simulation (`crates/sim`):** 128 Hz fixed-timestep Rust/WASM engine handling movement (sprint-slide, cover vaulting, counter-strafe acceleration, `Q/E` lean), multi-weapon ballistics, fragmentation grenades, physics props, and destructible cover stages.
-- **Renderer & Post-FX (`src/engine/`):** Three.js WebGPU + WebGL2 fallback renderer with wet concrete FBM puddles, procedural equirectangular sky dome, ACES tone mapping, lens distortion, chromatic aberration, blood/sweat screen droplets, and suppression blur.
-- **First- & Third-Person Systems (`src/game/`):** Rigged FPS arms with multi-stage reloads (falling magazines), ballistic plate insertion (`[V]`), melee bash (`[T]` / MMB), inspect (`[I]`), Mixamo skeletal crouching/pitch/lean, and surface-differentiated ballistics FX.
-- **3D Spatial Audio (`src/engine/audio.ts`):** WebAudio `AudioListener` + pooled `PannerNode` (HRTF) spatialization with convolution warehouse reverb and configurable Master/SFX/Ambience buses.
-- **LAN Multiplayer (`server/` + `src/net/`):** Custom RFC 6455 WebSocket server (`wsLite.mjs`, `lanGameServer.mjs`) with 550 ms pose-history rewind hit validation, `85 ms` client snapshot interpolation buffer, selectable 40/100-kill TDM, mid-match blackout event, `[Tab]` roster scoreboard, and `3.5 s` Killcam replay.
+- **Deterministic Simulation (`crates/sim`):** 128 Hz fixed-timestep Rust/WASM engine running movement inertia, CQB wall pushback, scarce weapon ballistics (`MK18`, `MP7`, `M870`), 3-zone localized enemy hitboxes (`Head`, `Body`, `Legs` with permanent leg-crippling), and melee/fuel-barrel chain detonations.
+- **Asylum World & Story (`src/horror/`):** `160m × 160m` six-zone St. Jude's Psychiatric Compound with distance zone streaming, wet cobblestone rain puddles, pooled 4-point-light budget, glowing practical lanterns, `5` recoverable cassette logs, `3` emergency power breakers, unlockable North Morgue castle door, and extraction gate.
+- **Gore & Infected (`src/horror/bloodFx.ts`, `zombieManager.ts`):** Alpha-masked 512px WebP splatters, smears, wet expanding corpse pools, and skeletal/biomechanical horror overlays (`Afflicted`, `Stalker`, `Ward Brute`) with zero one-hit kills.
+- **Renderer & Audio (`src/engine/`):** Moonlit overcast sky dome, cold-shadow/warm-tungsten post-processing, HRTF spatialized groans/gunfire/occlusion, and analog cassette bandpass voiceover + subtitle support.
 
 ## Quick Start
-
 ### Prerequisites
 - Node.js 20+
-- Rust + `wasm-pack` (needed when rebuilding WASM from `crates/sim`)
+- Rust + `wasm-pack` *(only required when rebuilding `crates/sim`; prebuilt WASM is committed in `src/wasm/pkg`)*
 
-### Install & Run
+### Local Development
 ```bash
 npm install
-npm run build:wasm
-npm run lan
+npm run dev
 ```
-- Open the printed local URL (`http://localhost:5173`) in your browser.
-- Share the LAN URL shown in the lobby (`http://<your-ip>:5173`) so a second PC on the same network auto-starts **1v1 TDM**.
-- For frontend-only hot reload during development: `npm run dev`.
+Open `http://localhost:5173`. If modifying Rust code in `crates/sim`:
+```bash
+npm run build:wasm
+```
 
 ## Controls
 | Key | Action |
 | :--- | :--- |
 | `W A S D` | Move |
-| `Shift` / `Shift + C` | Tactical Sprint / Slide |
-| `Space` | Jump / Vault low cover (`0.55–1.48 m`) |
-| `Q` / `E` | Peek Lean Left / Right |
+| `Shift` / `C` or `Ctrl` | Sprint / Crouch |
+| `Space` | Jump / Vault low cover |
+| `Q` / `E` | Lean Left / Lean Right (`E` also interacts near breakers/tapes/pickups) |
 | `Left Click` / `Right Click` | Fire / Aim Down Sights (ADS) |
-| `1` / `2` / `3` | Switch Weapon (`MK18 5.56`, `MP7 PDW`, `M870 12G Breacher`) |
-| `R` / `I` | Reload / Weapon Inspect |
-| `V` | Insert Ballistic Armor Plate |
-| `G` | Throw Frag Grenade |
-| `T` / `Middle Mouse` | Close-Quarters Melee Bash |
-| `F` | Toggle Tactical Flashlight |
-| `M` | Expand Live Breach & Radar Map |
-| `Tab` | Scoreboard Overlay |
+| `1` / `2` / `3` or Wheel | Switch Firearm (`MK18 5.56`, `MP7A1 4.6`, `M870 12G`) |
+| `R` / `I` | Reload / Inspect Weapon |
+| `F` | Toggle Flashlight |
+| `V` | Inject Epinephrine Syringe (`+45 HP`) |
+| `G` / `T` or `MMB` | Frag Grenade / Shove Bash |
+| `M` / `J` or `Tab` | Compound Ink Blueprint / Case Journal |
 | `F1` / `F2` / `F3` | Graphics Presets (`Photoreal`, `High`, `Fast`) |
-| `Esc` | Pause / Live 3D Lobby (`PLAY`, `LOADOUT`, `SETTINGS`) |
+| `Esc` | Pause / Title Archive |
 
-## Verification
+## Verification & Deployment
 ```bash
-# Run Rust 128 Hz simulation tests
-npm run test:sim
-
-# Build WASM + TypeScript + Vite production bundle
-npm run build:wasm
-npm run build
-
-# Verify asset & bundle budgets (< 45 MB)
-npm run check:budget
+# Run JS tests, Cargo 128 Hz sim tests, TypeScript + Vite build, and 45 MB asset budget check
+npm run verify
 ```
+`vercel.json` builds directly with `npm run build` using the committed `src/wasm/pkg` bundle and serves `.wasm` with `application/wasm` headers.

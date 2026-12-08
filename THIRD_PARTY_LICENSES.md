@@ -22,6 +22,7 @@ All third-party visual and audio assets bundled in `public/assets/` are used und
 - **Source**: `apoorvdarshan/zombie-game` (`assets/zombie.mp3`, `assets/single gun shot.mp3`, `assets/machine gun (rapid fire).mp3`)
 - **License**: **MIT License**
 
-## 4. Player Weapon Viewmodel (`public/assets/weapons/rifle.glb`)
-- **Source**: `GGG792/realistic-fps-game` (`assets/weapon_carbinerifle.glb`)
+## 4. Player Weapon Viewmodel (`public/assets/weapons/rifle.glb`) — **PLACEHOLDER / NOT SHIPPABLE**
+- **Status**: **PLACEHOLDER ONLY — NOT SHIPPABLE FOR PUBLIC RELEASE.** Node naming (`*_carbinerifle`) lacks an explicit upstream open license in `GGG792/realistic-fps-game` and must be replaced with verified CC0 / CC-BY carbine, PDW, and shotgun models in Phase 2.
+- **Current Source**: `GGG792/realistic-fps-game` (`assets/weapon_carbinerifle.glb`)
 - **Modifications**: Mesh decimation, quantized WebP texture compression, procedural attachment dressing in `src/game/rifleViewmodel.ts`.
