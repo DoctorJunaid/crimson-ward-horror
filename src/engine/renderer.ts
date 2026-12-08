@@ -47,7 +47,7 @@ export async function createUnifiedRenderer(
         webgpu.toneMapping = THREE.ACESFilmicToneMapping;
         webgpu.toneMappingExposure = 1.0;
         webgpu.shadowMap.enabled = true;
-        webgpu.shadowMap.type = THREE.PCFSoftShadowMap;
+        webgpu.shadowMap.type = THREE.PCFShadowMap;
 
         const isGpu =
           'isWebGPUBackend' in webgpu.backend &&
@@ -102,7 +102,7 @@ export async function createUnifiedRenderer(
   webgl.toneMappingExposure = 1.0;
   webgl.outputColorSpace = THREE.SRGBColorSpace;
   webgl.shadowMap.enabled = true;
-  webgl.shadowMap.type = THREE.PCFSoftShadowMap;
+  webgl.shadowMap.type = THREE.PCFShadowMap;
 
   let currentDpr = Math.min(window.devicePixelRatio || 1, cfg.dprCap);
   const apply = (preset: GraphicsPreset): PresetConfig => {

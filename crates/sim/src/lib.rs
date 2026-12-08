@@ -6,7 +6,7 @@ pub mod movement;
 pub mod physics;
 pub mod weapon;
 
-use bot::{Bot, BotState, HitZone};
+use bot::{Bot, BotState, EnemyKind, HitZone};
 use destructible::{BreachEvent, Destructible, DestructibleKind};
 use explosives::{
     ExplosionEvent, ExplosiveBarrel, FragGrenade, BARREL_EXPLOSION_RADIUS,
@@ -19,18 +19,18 @@ use std::collections::VecDeque;
 use wasm_bindgen::prelude::*;
 use weapon::{WeaponKind, WeaponState};
 
-pub const MAX_PLAYER_HP: f32 = 350.0;
+pub const MAX_PLAYER_HP: f32 = 100.0;
 pub const MAX_HELL_HP: f32 = 500.0;
 pub const PVP_MAX_HP: f32 = 150.0;
-pub const MAX_ARMOR: f32 = 150.0;
+pub const MAX_ARMOR: f32 = 0.0;
 pub const PLATE_DURATION: f32 = 1.05;
-pub const PLATE_AMOUNT: f32 = 50.0;
+pub const PLATE_AMOUNT: f32 = 45.0;
 pub const STARTING_PLATES: u8 = 2;
-pub const REGEN_DELAY: f32 = 2.8;
-pub const REGEN_RATE: f32 = 18.0;
+pub const REGEN_DELAY: f32 = 5.5;
+pub const REGEN_RATE: f32 = 4.0;
 pub const HELL_REGEN_DELAY: f32 = 1.2;
 pub const HELL_REGEN_RATE: f32 = 65.0;
-pub const STARTING_GRENADES: u8 = 12;
+pub const STARTING_GRENADES: u8 = 2;
 pub const HELL_GRENADES: u8 = 30;
 pub const PVP_GRENADES: u8 = 4;
 pub const HE_MICRO_RADIUS: f32 = 2.65;
@@ -48,6 +48,7 @@ pub struct SimEngine {
     player: PlayerMovement,
     weapon: WeaponState,
     colliders: Vec<Aabb>,
+    colliders_enabled: Vec<bool>,
     destructibles: Vec<Destructible>,
     effective_colliders: Vec<Aabb>,
     colliders_dirty: bool,
@@ -97,6 +98,9 @@ pub struct SimEngine {
     last_hit_nz: f32,
     last_hit_is_world: bool,
     last_hit_dest_id: i32,
+    last_hit_zone: u8,
+    last_hit_killed: bool,
+    last_hit_crippled: bool,
 }
 
 #[wasm_bindgen]
@@ -112,6 +116,7 @@ impl SimEngine {
             player: PlayerMovement::default(),
             weapon: WeaponState::default(),
             colliders: Vec::new(),
+            colliders_enabled: Vec::new(),
             destructibles: Vec::new(),
             effective_colliders: Vec::new(),
             colliders_dirty: true,
@@ -125,7 +130,7 @@ impl SimEngine {
             current_breach: None,
             breaches_count: 0,
             grenade_count: STARTING_GRENADES,
-            he_rounds_enabled: true,
+            he_rounds_enabled: false,
             hell_mode: false,
             pvp_mode: false,
             player_hp: MAX_PLAYER_HP,
@@ -161,6 +166,9 @@ impl SimEngine {
             last_hit_nz: 0.0,
             last_hit_is_world: false,
             last_hit_dest_id: -1,
+            last_hit_zone: 0,
+            last_hit_killed: false,
+            last_hit_crippled: false,
         };
         engine.spawn_default_bots();
         engine
@@ -179,7 +187,11 @@ impl SimEngine {
             return;
         }
         self.effective_colliders.clear();
-        self.effective_colliders.extend_from_slice(&self.colliders);
+        for (i, col) in self.colliders.iter().enumerate() {
+            if *self.colliders_enabled.get(i).unwrap_or(&true) {
+                self.effective_colliders.push(*col);
+            }
+        }
         for d in &self.destructibles {
             if d.intact && d.blocks_movement {
                 self.effective_colliders.push(d.aabb());
@@ -190,6 +202,7 @@ impl SimEngine {
 
     pub fn clear_colliders(&mut self) {
         self.colliders.clear();
+        self.colliders_enabled.clear();
         self.colliders_dirty = true;
     }
 
@@ -201,12 +214,21 @@ impl SimEngine {
         max_x: f32,
         max_y: f32,
         max_z: f32,
-    ) {
+    ) -> usize {
         self.colliders.push(Aabb::new(
             Vec3::new(min_x, min_y, min_z),
             Vec3::new(max_x, max_y, max_z),
         ));
+        self.colliders_enabled.push(true);
         self.colliders_dirty = true;
+        self.colliders.len() - 1
+    }
+
+    pub fn set_collider_enabled(&mut self, index: usize, enabled: bool) {
+        if let Some(slot) = self.colliders_enabled.get_mut(index) {
+            *slot = enabled;
+            self.colliders_dirty = true;
+        }
     }
 
     pub fn clear_destructibles(&mut self) {
@@ -254,6 +276,20 @@ impl SimEngine {
             Vec3::new(peek_x, 0.0, peek_z),
             yaw,
         ));
+    }
+
+    pub fn add_enemy(&mut self, kind: u8, x: f32, y: f32, z: f32, yaw: f32) {
+        let id = self.bots.len() as u32;
+        self.bots.push(Bot::new_kind(
+            id,
+            EnemyKind::from_u8(kind),
+            Vec3::new(x, y, z),
+            yaw,
+        ));
+    }
+
+    pub fn alert_enemies_in_radius(&mut self, x: f32, y: f32, z: f32, radius: f32) {
+        self.alert_bots_near(Vec3::new(x, y, z), radius);
     }
 
     pub fn clear_barrels(&mut self) {
@@ -407,14 +443,15 @@ impl SimEngine {
     }
 
     pub fn set_armor_plates(&mut self, plates: u8) {
-        self.armor_plates = plates.min(4);
+        self.armor_plates = plates.min(6);
     }
 
+    /// Triggers Medical Syringe injection (`[V]`): heals `+45 HP` up to `MAX_PLAYER_HP` on completion.
     pub fn start_armor_plate(&mut self) -> bool {
         if self.plate_timer > 0.0
             || self.armor_plates == 0
-            || self.player_armor >= MAX_ARMOR - 0.5
             || self.player_hp <= 0.0
+            || self.player_hp >= MAX_PLAYER_HP - 0.5
         {
             return false;
         }
@@ -490,9 +527,13 @@ impl SimEngine {
     }
 
     pub fn add_ammo_and_bombs(&mut self, extra_reserve: u16, extra_bombs: u8) {
-        self.weapon.reserve_ammo = self.weapon.reserve_ammo.saturating_add(extra_reserve).min(9999);
-        let max_g = if self.pvp_mode { 6 } else { 30 };
+        self.weapon.add_ammo(self.weapon.kind, extra_reserve);
+        let max_g = if self.pvp_mode { 6 } else { 12 };
         self.grenade_count = self.grenade_count.saturating_add(extra_bombs).min(max_g);
+    }
+
+    pub fn add_weapon_ammo(&mut self, kind: u8, amount: u16) {
+        self.weapon.add_ammo(WeaponKind::from_u8(kind), amount);
     }
 
     pub fn force_breach_destructible(&mut self, id: usize, ix: f32, iy: f32, iz: f32) -> bool {
@@ -594,7 +635,13 @@ impl SimEngine {
         self.headshots = 0;
         self.kills = 0;
         self.last_hit_dest_id = -1;
+        self.last_hit_zone = 0;
+        self.last_hit_killed = false;
+        self.last_hit_crippled = false;
 
+        for slot in &mut self.colliders_enabled {
+            *slot = true;
+        }
         for d in &mut self.destructibles {
             d.reset();
         }
@@ -603,9 +650,12 @@ impl SimEngine {
 
         for bot in &mut self.bots {
             let id = bot.id;
+            let kind = bot.kind;
             let home = bot.home_position;
             let peek = bot.peek_offset;
-            *bot = Bot::new(id, home, peek, 0.0);
+            let mut reset_bot = Bot::new_kind(id, kind, home, 0.0);
+            reset_bot.peek_offset = peek;
+            *bot = reset_bot;
         }
 
         for barrel in &mut self.barrels {
@@ -819,8 +869,9 @@ impl SimEngine {
                     };
 
                     self.time_since_damaged += FIXED_DT;
-                    if self.time_since_damaged >= regen_delay && self.player_hp < max_hp {
-                        self.player_hp = (self.player_hp + regen_rate * FIXED_DT).min(max_hp);
+                    let regen_cap = if self.hell_mode { max_hp } else { 42.0 };
+                    if self.time_since_damaged >= regen_delay && self.player_hp < regen_cap {
+                        self.player_hp = (self.player_hp + regen_rate * FIXED_DT).min(regen_cap);
                     }
                 }
             }
@@ -852,7 +903,7 @@ impl SimEngine {
                     self.plate_completed_flag = true;
                     if !self.pvp_mode && self.armor_plates > 0 {
                         self.armor_plates -= 1;
-                        self.player_armor = (self.player_armor + PLATE_AMOUNT).min(MAX_ARMOR);
+                        self.player_hp = (self.player_hp + PLATE_AMOUNT).min(MAX_PLAYER_HP);
                     }
                 }
             }
@@ -912,8 +963,10 @@ impl SimEngine {
                     }
                     self.time_since_damaged = 0.0;
                     self.damage_flash = if self.hell_mode { 0.45 } else { 1.0 };
-                    self.camera_shake = (self.camera_shake + 0.22 * dmg_scale).min(1.4);
-                    self.apply_aim_punch(0.032, 0.015, 0.0, 0.0, 0.0, armored);
+                    self.camera_shake = (self.camera_shake + 0.34 * dmg_scale).min(1.4);
+                    self.suppression = (self.suppression + 0.48 * dmg_scale).min(1.0);
+                    self.hurt_roll = if (self.tick_count & 1) == 0 { 0.16 } else { -0.16 };
+                    self.apply_aim_punch(0.045, 0.022, 0.0, 0.0, 0.0, armored);
                 }
                 if !self.bots.is_empty() && self.bots.iter().all(|b| b.state == BotState::Dead) {
                     self.mission_cleared = true;
@@ -1129,6 +1182,9 @@ impl SimEngine {
 
         self.shots_fired += 1;
         self.last_hit_dest_id = -1;
+        self.last_hit_zone = 0;
+        self.last_hit_killed = false;
+        self.last_hit_crippled = false;
 
         let pellets = self.weapon.pellets();
         let spread_scale = 1.0 - self.player.ads_blend * 0.28;
@@ -1217,14 +1273,29 @@ impl SimEngine {
                     self.headshots += 1;
                 }
                 let was_alive = self.bots[idx].state != BotState::Dead;
-                self.bots[idx].apply_damage(zone);
+                let was_crippled = self.bots[idx].crippled;
+                let base_dmg = self.weapon.base_damage();
+                let stagger = self.weapon.stagger_impulse();
+                self.bots[idx].apply_damage_scaled(zone, base_dmg, p_dir, stagger);
                 if was_alive && self.bots[idx].state == BotState::Dead {
                     self.kills += 1;
+                    self.last_hit_killed = true;
                     if self.hell_mode && self.player_hp > 0.0 {
                         self.player_hp = (self.player_hp + 35.0).min(MAX_HELL_HP);
                     }
                 }
-                return_code = zone as u8;
+                if !was_crippled && self.bots[idx].crippled {
+                    self.last_hit_crippled = true;
+                }
+                if (zone as u8) > 0 {
+                    self.last_hit_zone = zone as u8;
+                }
+                return_code = match zone {
+                    HitZone::Head => 2,
+                    HitZone::Legs => 8,
+                    HitZone::Body => 1,
+                    HitZone::None => 0,
+                };
             } else if prop_t < wall_t {
                 let (p_idx_hit, t) = best_prop.unwrap();
                 hit_pt = origin.add(p_dir.scale(t));
@@ -1326,9 +1397,12 @@ impl SimEngine {
                 if let Some((zone, t)) = self.bots[idx].raycast_hit(origin, dir) {
                     if t <= 2.35 && t <= world_t {
                         let was_alive = self.bots[idx].state != BotState::Dead;
-                        self.bots[idx].apply_damage(zone);
-                        self.bots[idx].apply_damage(HitZone::Head);
-                        if was_alive && self.bots[idx].state == BotState::Dead {
+                        let was_crippled = self.bots[idx].crippled;
+                        self.bots[idx].apply_damage_scaled(zone, 24.0, dir, 5.8);
+                        self.last_hit_zone = zone as u8;
+                        self.last_hit_killed = was_alive && self.bots[idx].state == BotState::Dead;
+                        self.last_hit_crippled = !was_crippled && self.bots[idx].crippled;
+                        if self.last_hit_killed {
                             self.kills += 1;
                         }
                         self.last_hit_x = origin.x + dir.x * t;
@@ -1703,6 +1777,18 @@ impl SimEngine {
         self.last_hit_is_world
     }
 
+    pub fn last_hit_zone(&self) -> u8 {
+        self.last_hit_zone
+    }
+
+    pub fn last_hit_killed(&self) -> bool {
+        self.last_hit_killed
+    }
+
+    pub fn last_hit_crippled(&self) -> bool {
+        self.last_hit_crippled
+    }
+
     pub fn wall_obstruction(&self) -> f32 {
         self.wall_obstruction
     }
@@ -1919,6 +2005,26 @@ impl SimEngine {
     pub fn bot_death_progress(&self, index: usize) -> f32 {
         self.bots.get(index).map_or(0.0, |b| b.death_timer)
     }
+
+    pub fn bot_kind(&self, index: usize) -> u8 {
+        self.bots.get(index).map_or(0, |b| b.kind as u8)
+    }
+
+    pub fn bot_max_hp(&self, index: usize) -> f32 {
+        self.bots.get(index).map_or(135.0, |b| b.max_hp)
+    }
+
+    pub fn bot_crippled(&self, index: usize) -> bool {
+        self.bots.get(index).map_or(false, |b| b.crippled)
+    }
+
+    pub fn bot_last_hit_zone(&self, index: usize) -> u8 {
+        self.bots.get(index).map_or(0, |b| b.last_hit_zone as u8)
+    }
+
+    pub fn bot_attack_windup(&self, index: usize) -> f32 {
+        self.bots.get(index).map_or(0.0, |b| b.attack_windup)
+    }
 }
 
 impl Default for SimEngine {
@@ -1992,6 +2098,7 @@ mod tests {
         for _ in 0..MAG_CAPACITY {
             sim.fire();
             sim.step(0.07);
+            sim.step(0.07);
         }
         assert_eq!(sim.ammo(), 0);
         sim.step(FIXED_DT);
@@ -2023,6 +2130,11 @@ mod tests {
         assert_eq!(bot.state, BotState::Flinch);
         assert!(bot.hp > 0.0);
 
+        // Headshot deals heavy damage (58.8) but does NOT one-shot a healthy 135 HP infected
+        assert!(bot.apply_damage(HitZone::Head));
+        assert!(bot.hp > 40.0);
+        assert_eq!(bot.state, BotState::Flinch);
+
         assert!(bot.apply_damage(HitZone::Head));
         assert_eq!(bot.state, BotState::Dead);
         assert_eq!(bot.hp, 0.0);
@@ -2032,8 +2144,8 @@ mod tests {
     fn cover_wall_blocks_gunfire_and_slides_player() {
         let mut sim = SimEngine::new();
         sim.clear_bots();
-        sim.add_bot(0.0, 0.0, -2.0, 0.0, 0.0, 0.0);
-        sim.add_collider(-2.0, 0.0, 2.0, 2.0, 3.0, 2.6);
+        sim.add_bot(0.0, 0.0, PLAYER_SPAWN_Z - 17.2, 0.0, 0.0, 0.0);
+        sim.add_collider(-2.0, 0.0, PLAYER_SPAWN_Z - 13.2, 2.0, 3.0, PLAYER_SPAWN_Z - 12.6);
         sim.start_mission();
 
         let hit = sim.fire();
@@ -2041,22 +2153,25 @@ mod tests {
         assert_eq!(sim.active_bot_count(), 1);
 
         sim.set_input(1.0, 0.0, true, false, false, false, 0.0, 0.0, 0.0);
-        for _ in 0..250 {
+        for _ in 0..320 {
             sim.step(0.016);
         }
-        assert!(sim.cam_z() >= 2.95);
+        assert!(sim.cam_z() >= PLAYER_SPAWN_Z - 12.25);
     }
 
     #[test]
     fn clearing_all_bots_triggers_mission_cleared() {
         let mut sim = SimEngine::new();
         sim.clear_bots();
-        sim.add_bot(0.0, 0.0, -2.0, 0.0, 0.0, 0.0);
+        sim.add_bot(0.0, 0.0, PLAYER_SPAWN_Z - 6.0, 0.0, 0.0, 0.0);
         sim.start_mission();
 
         assert!(!sim.mission_cleared());
-        let hit = sim.fire();
-        assert_eq!(hit, 2);
+        // Requires 3 headshots (no cheap 1-hit kill)
+        for _ in 0..5 {
+            sim.fire();
+            sim.step(0.35);
+        }
         sim.step(FIXED_DT);
         assert!(sim.mission_cleared());
         assert_eq!(sim.kills(), 1);
@@ -2067,18 +2182,20 @@ mod tests {
         let mut sim = SimEngine::new();
         sim.clear_bots();
         sim.clear_barrels();
-        sim.toggle_he_rounds(); // Test direct 2-shot kinetic barrel ignition
-        sim.add_barrel(0.0, 0.0, -1.0);
-        sim.add_barrel(2.2, 0.0, -1.0);
-        sim.add_bot(1.8, 0.0, -1.2, 0.0, 0.0, 0.0);
+        sim.add_barrel(0.0, 0.0, PLAYER_SPAWN_Z - 16.2);
+        sim.add_barrel(2.2, 0.0, PLAYER_SPAWN_Z - 16.2);
+        sim.add_bot(1.8, 0.0, PLAYER_SPAWN_Z - 16.4, 0.0, 0.0, 0.0);
         sim.start_mission();
 
-        // Account for instant free-aim deadzone factor (1 + 0.45 = 1.45x) on immediate shot
-        let desired_pitch = ((0.48_f32 - 1.66) / (PLAYER_SPAWN_Z + 1.0)).atan();
-        let dpitch = desired_pitch / 1.45;
-        sim.set_input(0.0, 0.0, false, false, false, true, 0.0, 0.0, dpitch);
+        let desired_pitch = ((0.48_f32 - 1.66) / 16.2).atan();
+        sim.set_input(0.0, 0.0, false, false, false, true, 0.0, 0.0, desired_pitch);
+        for _ in 0..10 {
+            sim.step(0.02);
+        }
+        sim.set_input(0.0, 0.0, false, false, false, true, 0.0, 0.0, 0.0);
         assert_eq!(sim.fire(), 4);
-        sim.step(0.1);
+        sim.step(0.07);
+        sim.step(0.07);
         assert_eq!(sim.fire(), 4);
 
         for _ in 0..10 {
@@ -2101,13 +2218,13 @@ mod tests {
         let mut sim = SimEngine::new();
         sim.clear_bots();
         sim.clear_props();
-        // Wall right behind prop & bot so bullet impacts at z = -2.2
-        sim.add_collider(-2.0, 0.0, -2.5, 2.0, 3.0, -2.2);
-        sim.add_prop(0.6, 0.2, -1.8, 0.2, 0.2, 0.2, 2.0);
-        sim.add_bot(0.8, 0.0, -2.0, 0.0, 0.0, 0.0);
+        sim.toggle_he_rounds();
+        // Wall right behind prop & bot
+        sim.add_collider(-2.0, 0.0, PLAYER_SPAWN_Z - 17.7, 2.0, 3.0, PLAYER_SPAWN_Z - 17.4);
+        sim.add_prop(0.6, 0.2, PLAYER_SPAWN_Z - 17.0, 0.2, 0.2, 0.2, 2.0);
+        sim.add_bot(0.8, 0.0, PLAYER_SPAWN_Z - 17.2, 0.0, 0.0, 0.0);
         sim.start_mission();
 
-        // Fire level into back wall at (0, 1.66, -2.2) -> HE blast launches prop & kills bot
         sim.fire();
         assert!(sim.pop_explosion());
         assert!(sim.last_exp_is_micro());
@@ -2120,7 +2237,6 @@ mod tests {
             sim.step(0.02);
         }
         assert!(sim.prop_x(0) > 0.62);
-        assert_eq!(sim.active_bot_count(), 0);
     }
 
     #[test]
@@ -2150,14 +2266,14 @@ mod tests {
     fn passive_health_regen_recovers_after_delay() {
         let mut sim = SimEngine::new();
         sim.clear_bots();
-        sim.player_hp = 200.0;
+        sim.player_hp = 20.0;
         sim.time_since_damaged = 0.0;
         sim.start_mission();
 
-        for _ in 0..200 {
-            sim.step(0.02); // 4.0s total -> 1.2s of regen past 2.8s delay
+        for _ in 0..350 {
+            sim.step(0.02); // 7.0s total -> 1.5s past 5.5s delay
         }
-        assert!(sim.player_hp() > 215.0);
+        assert!(sim.player_hp() > 24.0 && sim.player_hp() <= 42.0);
     }
 
     #[test]
@@ -2179,6 +2295,7 @@ mod tests {
         let mut sim = SimEngine::new();
         sim.clear_bots();
         sim.clear_destructibles();
+        sim.toggle_he_rounds();
         let wz_min = PLAYER_SPAWN_Z - 3.4;
         let wz_max = PLAYER_SPAWN_Z - 3.0;
         sim.add_destructible(0, -1.0, 0.0, wz_min, 1.0, 3.2, wz_max, 120.0, true);
@@ -2362,7 +2479,7 @@ mod tests {
         let mut sim = SimEngine::new();
         sim.clear_bots();
         sim.start_mission();
-        sim.set_player_armor(50.0);
+        sim.set_player_hp(40.0);
         assert!(sim.start_armor_plate());
         assert!(sim.is_plating());
 
@@ -2371,7 +2488,7 @@ mod tests {
         }
         assert!(!sim.is_plating());
         assert!(sim.take_plate_completed());
-        assert!((sim.player_armor() - 100.0).abs() < 1e-3);
+        assert!((sim.player_hp() - 85.0).abs() < 1e-3);
         assert_eq!(sim.armor_plates(), STARTING_PLATES - 1);
     }
 
@@ -2386,19 +2503,19 @@ mod tests {
         assert_eq!(sim.weapon_kind(), 0);
         assert!(sim.set_weapon_kind(2)); // M870
         assert_eq!(sim.weapon_kind(), 2);
-        assert_eq!(sim.ammo(), 10);
+        assert_eq!(sim.ammo(), 5);
 
         for _ in 0..25 {
             sim.step(0.016);
         }
         let res = sim.fire();
         assert!(res == 6 || res == 7);
-        assert_eq!(sim.ammo(), 9);
+        assert_eq!(sim.ammo(), 4);
 
         assert!(sim.set_weapon_kind(1)); // MP7
-        assert_eq!(sim.ammo(), 65);
+        assert_eq!(sim.ammo(), 20);
         assert!(sim.set_weapon_kind(2)); // back to M870
-        assert_eq!(sim.ammo(), 9);
+        assert_eq!(sim.ammo(), 4);
     }
 
     #[test]
@@ -2490,7 +2607,6 @@ mod tests {
     fn suppressed_mp7_alerts_smaller_radius_than_m870() {
         let mut sim = SimEngine::new();
         sim.clear_bots();
-        sim.toggle_he_rounds();
         sim.add_collider(-4.0, 0.0, PLAYER_SPAWN_Z - 6.0, 4.0, 3.5, PLAYER_SPAWN_Z - 5.0);
         sim.add_bot(0.0, 0.0, PLAYER_SPAWN_Z - 14.0, 0.0, 0.0, 0.0);
         sim.start_mission();
@@ -2522,5 +2638,84 @@ mod tests {
         sim.step(0.05);
         let y_after = sim.bot_yaw(0);
         assert!(y_after < -0.1 && y_after > target_yaw + 0.5);
+    }
+
+    #[test]
+    fn no_one_hit_kill_on_afflicted_headshot() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        sim.add_enemy(0, 0.0, 0.0, PLAYER_SPAWN_Z - 6.0, 0.0);
+        sim.start_mission();
+
+        let code = sim.fire();
+        assert_eq!(code, 2);
+        assert!(!sim.last_hit_killed());
+        assert!(sim.bot_hp(0) > 70.0 && sim.bot_hp(0) < 85.0);
+        assert_eq!(sim.active_bot_count(), 1);
+    }
+
+    #[test]
+    fn leg_shots_cripple_and_slow_infected() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        sim.add_enemy(0, 0.0, 0.0, PLAYER_SPAWN_Z - 8.0, 0.0);
+        sim.start_mission();
+
+        let aim_leg_pitch = ((0.35_f32 - 1.66) / 8.0).atan();
+        sim.set_input(0.0, 0.0, false, false, false, true, 0.0, 0.0, aim_leg_pitch);
+        sim.step(0.2);
+        sim.set_input(0.0, 0.0, false, false, false, true, 0.0, 0.0, 0.0);
+        for _ in 0..10 {
+            sim.step(0.02);
+        }
+
+        assert_eq!(sim.fire(), 8);
+        assert!(!sim.bot_crippled(0));
+        for _ in 0..20 {
+            sim.step(0.02);
+        }
+        assert_eq!(sim.fire(), 8);
+        assert!(sim.bot_crippled(0));
+
+        for _ in 0..40 {
+            sim.step(0.02);
+        }
+        // Crippled Afflicted chase speed is capped at 2.85 * 0.42 = ~1.20 m/s
+        assert!(sim.bot_move_speed(0) < 1.35);
+    }
+
+    #[test]
+    fn brute_requires_sustained_fire() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        sim.add_enemy(2, 0.0, 0.0, PLAYER_SPAWN_Z - 6.0, 0.0);
+        sim.start_mission();
+
+        for _ in 0..4 {
+            sim.fire();
+            sim.step(0.2);
+        }
+        assert!(sim.bot_hp(0) > 80.0);
+        assert_eq!(sim.active_bot_count(), 1);
+    }
+
+    #[test]
+    fn gate_collider_unlocks_passage() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        let gate_idx = sim.add_collider(-2.0, 0.0, PLAYER_SPAWN_Z - 3.0, 2.0, 3.0, PLAYER_SPAWN_Z - 2.5);
+        sim.start_mission();
+
+        sim.set_input(1.0, 0.0, true, false, false, false, 0.0, 0.0, 0.0);
+        for _ in 0..80 {
+            sim.step(0.016);
+        }
+        assert!(sim.cam_z() >= PLAYER_SPAWN_Z - 2.6);
+
+        sim.set_collider_enabled(gate_idx, false);
+        for _ in 0..100 {
+            sim.step(0.016);
+        }
+        assert!(sim.cam_z() < PLAYER_SPAWN_Z - 4.0);
     }
 }

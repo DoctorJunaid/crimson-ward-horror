@@ -1,7 +1,7 @@
 {
-  "source": "Poly Haven (CC0) + Three.js Mixamo Soldier (MIT) + Open-Source Rifle GLB",
-  "generatedAt": "2026-12-07T10:21:09.505Z",
-  "totalBytes": 16688260,
+  "source": "Poly Haven (CC0) + OSCAR CREATIVO Zombie (CC BY 4.0) + apoorvdarshan Audio (MIT)",
+  "generatedAt": "2026-12-07T11:24:06.928Z",
+  "totalBytes": 25848590,
   "entries": [
     {
       "category": "hdri",
@@ -190,6 +190,241 @@
       "license": "Open-Source GLB (GGG792/realistic-fps-game)",
       "path": "weapons/rifle.glb",
       "bytes": 974848
+    },
+    {
+      "category": "hdri",
+      "id": "courtyard_night",
+      "path": "hdri/courtyard_night_1k.hdr",
+      "bytes": 1636188
+    },
+    {
+      "category": "texture",
+      "id": "old_linoleum_flooring_01",
+      "map": "diff.webp",
+      "path": "textures/old_linoleum_flooring_01/diff.webp",
+      "bytes": 68564
+    },
+    {
+      "category": "texture",
+      "id": "old_linoleum_flooring_01",
+      "map": "arm.webp",
+      "path": "textures/old_linoleum_flooring_01/arm.webp",
+      "bytes": 21400
+    },
+    {
+      "category": "texture",
+      "id": "old_linoleum_flooring_01",
+      "map": "nor_gl.webp",
+      "path": "textures/old_linoleum_flooring_01/nor_gl.webp",
+      "bytes": 16340
+    },
+    {
+      "category": "texture",
+      "id": "peeling_painted_wall",
+      "map": "diff.webp",
+      "path": "textures/peeling_painted_wall/diff.webp",
+      "bytes": 26254
+    },
+    {
+      "category": "texture",
+      "id": "peeling_painted_wall",
+      "map": "arm.webp",
+      "path": "textures/peeling_painted_wall/arm.webp",
+      "bytes": 61116
+    },
+    {
+      "category": "texture",
+      "id": "peeling_painted_wall",
+      "map": "nor_gl.webp",
+      "path": "textures/peeling_painted_wall/nor_gl.webp",
+      "bytes": 261418
+    },
+    {
+      "category": "texture",
+      "id": "dirty_tiles",
+      "map": "diff.webp",
+      "path": "textures/dirty_tiles/diff.webp",
+      "bytes": 31874
+    },
+    {
+      "category": "texture",
+      "id": "dirty_tiles",
+      "map": "arm.webp",
+      "path": "textures/dirty_tiles/arm.webp",
+      "bytes": 36314
+    },
+    {
+      "category": "texture",
+      "id": "dirty_tiles",
+      "map": "nor_gl.webp",
+      "path": "textures/dirty_tiles/nor_gl.webp",
+      "bytes": 41216
+    },
+    {
+      "category": "texture",
+      "id": "dark_brick_wall",
+      "map": "diff.webp",
+      "path": "textures/dark_brick_wall/diff.webp",
+      "bytes": 172736
+    },
+    {
+      "category": "texture",
+      "id": "dark_brick_wall",
+      "map": "arm.webp",
+      "path": "textures/dark_brick_wall/arm.webp",
+      "bytes": 123858
+    },
+    {
+      "category": "texture",
+      "id": "dark_brick_wall",
+      "map": "nor_gl.webp",
+      "path": "textures/dark_brick_wall/nor_gl.webp",
+      "bytes": 481906
+    },
+    {
+      "category": "texture",
+      "id": "mossy_cobblestone",
+      "map": "diff.webp",
+      "path": "textures/mossy_cobblestone/diff.webp",
+      "bytes": 297344
+    },
+    {
+      "category": "texture",
+      "id": "mossy_cobblestone",
+      "map": "arm.webp",
+      "path": "textures/mossy_cobblestone/arm.webp",
+      "bytes": 64956
+    },
+    {
+      "category": "texture",
+      "id": "mossy_cobblestone",
+      "map": "nor_gl.webp",
+      "path": "textures/mossy_cobblestone/nor_gl.webp",
+      "bytes": 295828
+    },
+    {
+      "category": "prop",
+      "id": "large_iron_gate",
+      "path": "props/large_iron_gate.glb",
+      "bytes": 172028
+    },
+    {
+      "category": "prop",
+      "id": "large_castle_door",
+      "path": "props/large_castle_door.glb",
+      "bytes": 189120
+    },
+    {
+      "category": "prop",
+      "id": "gothic_statue",
+      "path": "props/gothic_statue.glb",
+      "bytes": 346200
+    },
+    {
+      "category": "prop",
+      "id": "GothicBed_01",
+      "path": "props/gothic_bed.glb",
+      "bytes": 136340
+    },
+    {
+      "category": "prop",
+      "id": "GothicCabinet_01",
+      "path": "props/gothic_cabinet.glb",
+      "bytes": 146672
+    },
+    {
+      "category": "prop",
+      "id": "BarberShopChair_01",
+      "path": "props/shock_chair.glb",
+      "bytes": 221756
+    },
+    {
+      "category": "prop",
+      "id": "Rockingchair_01",
+      "path": "props/rocking_chair.glb",
+      "bytes": 98572
+    },
+    {
+      "category": "prop",
+      "id": "Lantern_01",
+      "path": "props/lantern.glb",
+      "bytes": 171804
+    },
+    {
+      "category": "prop",
+      "id": "lantern_chandelier_01",
+      "path": "props/chandelier.glb",
+      "bytes": 265576
+    },
+    {
+      "category": "prop",
+      "id": "brass_candleholders",
+      "path": "props/candleholders.glb",
+      "bytes": 582708
+    },
+    {
+      "category": "prop",
+      "id": "covered_car",
+      "path": "props/covered_car.glb",
+      "bytes": 149364
+    },
+    {
+      "category": "prop",
+      "id": "dead_tree_trunk",
+      "path": "props/dead_tree.glb",
+      "bytes": 263824
+    },
+    {
+      "category": "prop",
+      "id": "dead_quiver_trunk",
+      "path": "props/fir_tree.glb",
+      "bytes": 117612
+    },
+    {
+      "category": "prop",
+      "id": "barrel_stove",
+      "path": "props/barrel_stove.glb",
+      "bytes": 113444
+    },
+    {
+      "category": "prop",
+      "id": "handsaw_wood",
+      "path": "props/handsaw.glb",
+      "bytes": 141004
+    },
+    {
+      "category": "prop",
+      "id": "crowbar_01",
+      "path": "props/crowbar.glb",
+      "bytes": 62480
+    },
+    {
+      "category": "character",
+      "id": "zombie-walk-test",
+      "license": "CC BY 4.0 (OSCAR CREATIVO via LeoOpenBotDevelopment)",
+      "path": "characters/zombie.glb",
+      "bytes": 2089832
+    },
+    {
+      "category": "audio",
+      "id": "zombie_groan",
+      "license": "MIT (apoorvdarshan/zombie-game)",
+      "path": "audio/zombie_groan.mp3",
+      "bytes": 175872
+    },
+    {
+      "category": "audio",
+      "id": "gunshot_single",
+      "license": "MIT (apoorvdarshan/zombie-game)",
+      "path": "audio/gunshot_single.mp3",
+      "bytes": 25005
+    },
+    {
+      "category": "audio",
+      "id": "gunshot_auto",
+      "license": "MIT (apoorvdarshan/zombie-game)",
+      "path": "audio/gunshot_auto.mp3",
+      "bytes": 53805
     }
   ]
 }

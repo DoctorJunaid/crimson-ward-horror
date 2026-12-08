@@ -38,25 +38,19 @@ const FRAGMENT_SHADER = /* glsl */ `
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
   }
 
-  vec3 sampleBloom(vec2 uv) {
-    vec2 s = uTexelSize * 4.5;
-    vec3 c0 = texture2D(tDiffuse, clamp(uv, 0.002, 0.998)).rgb;
+  vec3 sampleBloom(vec2 uv, vec3 c0) {
+    vec2 s = uTexelSize * 4.2;
     vec3 c1 = texture2D(tDiffuse, clamp(uv + vec2(-s.x, -s.y), 0.002, 0.998)).rgb;
     vec3 c2 = texture2D(tDiffuse, clamp(uv + vec2( s.x, -s.y), 0.002, 0.998)).rgb;
     vec3 c3 = texture2D(tDiffuse, clamp(uv + vec2(-s.x,  s.y), 0.002, 0.998)).rgb;
     vec3 c4 = texture2D(tDiffuse, clamp(uv + vec2( s.x,  s.y), 0.002, 0.998)).rgb;
     vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
-    vec3 bloom = c0 * max(0.0, dot(c0, lumaW) - 0.92)
-               + c1 * max(0.0, dot(c1, lumaW) - 0.92)
-               + c2 * max(0.0, dot(c2, lumaW) - 0.92)
-               + c3 * max(0.0, dot(c3, lumaW) - 0.92)
-               + c4 * max(0.0, dot(c4, lumaW) - 0.92);
-
-    vec2 ana = vec2(uTexelSize.x * 26.0, 0.0);
-    vec3 aL = texture2D(tDiffuse, clamp(uv - ana, 0.002, 0.998)).rgb;
-    vec3 aR = texture2D(tDiffuse, clamp(uv + ana, 0.002, 0.998)).rgb;
-    vec3 streak = (aL * max(0.0, dot(aL, lumaW) - 1.45) + aR * max(0.0, dot(aR, lumaW) - 1.45)) * vec3(1.05, 0.88, 0.72);
-    return bloom * 0.21 + streak * 0.14;
+    vec3 bloom = c0 * max(0.0, dot(c0, lumaW) - 0.88)
+               + c1 * max(0.0, dot(c1, lumaW) - 0.88)
+               + c2 * max(0.0, dot(c2, lumaW) - 0.88)
+               + c3 * max(0.0, dot(c3, lumaW) - 0.88)
+               + c4 * max(0.0, dot(c4, lumaW) - 0.88);
+    return bloom * 0.24;
   }
 
   float screenDroplets(vec2 uv, float edgeFactor) {
@@ -107,34 +101,39 @@ const FRAGMENT_SHADER = /* glsl */ `
       hdr = mix(hdr, blurred, 0.45 * uSuppression);
     }
 
-    hdr += sampleBloom(refrUv) * 0.55;
-    hdr *= (1.00 + uExposureSpike * 0.78);
+    hdr += sampleBloom(refrUv, hdr) * 0.55;
+    hdr *= (1.28 + uExposureSpike * 0.78);
 
     vec3 mapped = acesFilm(hdr);
     mapped = pow(mapped, vec3(1.0 / 2.2));
-    mapped = smoothstep(0.015, 0.985, mapped);
+    mapped = pow(max(mapped, vec3(0.0)), vec3(0.94));
     float luma = dot(mapped, vec3(0.299, 0.587, 0.114));
-    vec3 graded = mix(mapped * vec3(0.94, 0.98, 1.03), mapped * vec3(1.03, 0.99, 0.95), smoothstep(0.2, 0.78, luma));
-    mapped = mix(mapped, graded, 0.48);
 
-    // Desaturate + heartbeat pulse under Suppression or Critical Low HP
-    float desatAmt = clamp(uLowHp * 0.58 + uSuppression * 0.35, 0.0, 0.72);
+    // Evil Within dark horror grade: cold moonlit slate shadows + sickly tungsten highlights + rich arterial crimson
+    float crimsonDom = clamp((mapped.r - max(mapped.g, mapped.b)) * 3.2, 0.0, 1.0);
+    vec3 coldShadow = mapped * vec3(0.78, 0.85, 0.96);
+    vec3 warmHighlight = mapped * vec3(1.06, 0.94, 0.80);
+    vec3 graded = mix(coldShadow, warmHighlight, smoothstep(0.18, 0.72, luma));
+    mapped = mix(mapped, graded, 0.62 * (1.0 - crimsonDom * 0.7));
+
+    // Subtle film-horror desaturation (protecting wet crimson blood tones)
+    float desatAmt = clamp(0.18 + uLowHp * 0.52 + uSuppression * 0.30, 0.0, 0.76) * (1.0 - crimsonDom * 0.75);
     mapped = mix(mapped, vec3(luma), desatAmt);
 
-    float vig = smoothstep(1.75 - uSuppression * 0.35, 0.35, r2);
-    mapped *= mix(0.64 - uLowHp * 0.16, 1.0, vig);
+    float vig = smoothstep(1.52 - uSuppression * 0.32, 0.28, r2);
+    mapped *= mix(0.68 - uLowHp * 0.22, 1.0, vig);
 
-    // Blood lens droplets tint
-    mapped = mix(mapped, vec3(0.45, 0.04, 0.04), clamp(drop * 0.78, 0.0, 0.78));
+    // Wet arterial droplets tint on lens
+    mapped = mix(mapped, vec3(0.42, 0.02, 0.02), clamp(drop * 0.86, 0.0, 0.86));
 
-    // Tunable high-ISO film grain
-    float grain = (hash12(gl_FragCoord.xy + fract(uTime * 19.37) * 512.0) - 0.5) * 0.038 * uGrain;
+    // Crisp 35mm horror grain
+    float grain = (hash12(gl_FragCoord.xy + fract(uTime * 19.37) * 512.0) - 0.5) * 0.032 * uGrain;
     mapped += grain;
 
-    // Crimson edge pulse on taking hostile fire + low-HP heartbeat
-    float pulse = uLowHp * (0.25 + 0.15 * sin(uTime * 8.5));
-    float edgeMask = smoothstep(0.35, 1.35, r2) * max(uDamageFlash, pulse);
-    mapped = mix(mapped, vec3(0.78, 0.05, 0.04), clamp(edgeMask * 0.68, 0.0, 0.78));
+    // Arterial crimson vignette pulse on claw injury / critical HP
+    float pulse = uLowHp * (0.28 + 0.18 * sin(uTime * 8.5));
+    float edgeMask = smoothstep(0.30, 1.30, r2) * max(uDamageFlash, pulse);
+    mapped = mix(mapped, vec3(0.68, 0.03, 0.03), clamp(edgeMask * 0.74, 0.0, 0.82));
 
     gl_FragColor = vec4(clamp(mapped, 0.0, 1.0), 1.0);
   }
@@ -230,6 +229,10 @@ export class BodycamPostPipeline {
 
     this.renderer.toneMapping = prevToneMapping;
     this.renderer.outputColorSpace = prevOutput;
+  }
+
+  precompile(): void {
+    this.renderer.compile(this.postScene, this.postCamera);
   }
 
   dispose(): void {

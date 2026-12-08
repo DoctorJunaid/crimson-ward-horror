@@ -1,0 +1,460 @@
+import * as THREE from 'three';
+import type { WarehouseAudioEngine } from '../engine/audio.ts';
+import { AssetStore } from '../engine/assets.ts';
+import type { SimEngineHandle } from '../engine/wasmBridge.ts';
+
+export interface TapeLogDef {
+  id: string;
+  title: string;
+  speaker: string;
+  location: string;
+  x: number;
+  y: number;
+  z: number;
+  durationSec: number;
+  transcript: string;
+  collected: boolean;
+}
+
+export interface BreakerDef {
+  key: 'A' | 'B' | 'C';
+  label: string;
+  x: number;
+  y: number;
+  z: number;
+  activated: boolean;
+}
+
+export interface PickupDef {
+  id: string;
+  kind: 'mk18' | 'mp7' | 'm870' | 'syringe' | 'battery';
+  label: string;
+  amount: number;
+  x: number;
+  y: number;
+  z: number;
+  collected: boolean;
+  mesh: THREE.Object3D;
+}
+
+export interface StoryInteractResult {
+  kind: 'none' | 'tape' | 'breaker' | 'pickup' | 'locked' | 'extract';
+  headline: string;
+  detail: string;
+  tape?: TapeLogDef;
+}
+
+export class StoryManager {
+  readonly tapes: TapeLogDef[] = [
+    {
+      id: 'log_01',
+      title: 'Tape #01 — Intake Perimeter Log',
+      speaker: 'Officer D. Miller',
+      location: 'Arrival Guard Booth',
+      x: 3.4,
+      y: 0.95,
+      z: 42.5,
+      durationSec: 12.5,
+      transcript:
+        'Perimeter containment at St. Jude failed at 02:14. Three emergency breakers isolate the wings: Ward B East, Surgery West, and the North Generator Yard. Restore A and B to unseal the Morgue bulkhead.',
+      collected: false,
+    },
+    {
+      id: 'log_02',
+      title: 'Tape #02 — Triage Directive',
+      speaker: 'Head Nurse E. Vance',
+      location: 'Main Foyer Reception',
+      x: -3.2,
+      y: 1.18,
+      z: -14.6,
+      durationSec: 12.5,
+      transcript:
+        'Do not waste brass on torso armor plating—the infected don’t feel pain like patients anymore. Break their knees to slow a charge, or take one calm cranial shot when they stagger.',
+      collected: false,
+    },
+    {
+      id: 'log_03',
+      title: 'Tape #03 — Subject 09 Observation',
+      speaker: 'Dr. K. Morrow',
+      location: 'Isolation Ward B',
+      x: 35.0,
+      y: 0.95,
+      z: -24.0,
+      durationSec: 12.0,
+      transcript:
+        'Patient Zero grew massive sub-dermal bone density overnight. Standard rifle rounds barely slow his stride—lure him near the ruptured fuel drums before you risk crossing the hall.',
+      collected: false,
+    },
+    {
+      id: 'log_04',
+      title: 'Tape #04 — Surgical Shortage',
+      speaker: 'Orderly R. Hayes',
+      location: 'Surgery Wing',
+      x: -35.5,
+      y: 0.95,
+      z: -21.0,
+      durationSec: 11.5,
+      transcript:
+        'We stashed spare epinephrine syringes and lithium cells along the examination shelves. Watch your flashlight draw—darkness draws them closer, yet a dying beam leaves you blind.',
+      collected: false,
+    },
+    {
+      id: 'log_05',
+      title: 'Tape #05 — The Signal Source',
+      speaker: 'Director V. Harlan',
+      location: 'North Morgue Slab',
+      x: 2.2,
+      y: 1.05,
+      z: -44.0,
+      durationSec: 13.0,
+      transcript:
+        'The distress signal was never meant to summon rescue... it was a feeding bell. If you threw Breaker C, get back to the South Arrival Gate before the basement lock seals for good.',
+      collected: false,
+    },
+  ];
+
+  readonly breakers: BreakerDef[] = [
+    { key: 'A', label: 'BREAKER A — WARD B', x: 49.0, y: 1.25, z: -2.0, activated: false },
+    { key: 'B', label: 'BREAKER B — SURGERY', x: -49.0, y: 1.25, z: -2.0, activated: false },
+    { key: 'C', label: 'BREAKER C — NORTH GENYARD', x: 0.0, y: 1.25, z: -67.5, activated: false },
+  ];
+
+  readonly pickups: PickupDef[] = [];
+  readonly extractionPoint = { x: 0, y: 1.2, z: 72.5 };
+
+  morgueDoorOpen = false;
+  extracted = false;
+  battery = 100.0;
+
+  activeTape: TapeLogDef | null = null;
+  tapeTimer = 0;
+
+  private readonly tapeMeshes: THREE.Group[] = [];
+  private readonly extractionBeacon: THREE.Mesh;
+  private readonly morgueDoorColliderId: number;
+
+  private constructor(
+    scene: THREE.Scene,
+    morgueDoorColliderId: number,
+    crateMeshSrc: THREE.Group
+  ) {
+    this.morgueDoorColliderId = morgueDoorColliderId;
+
+    const tapeBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x1a1918,
+      roughness: 0.55,
+      metalness: 0.25,
+    });
+    const tapeLabelMat = new THREE.MeshStandardMaterial({
+      color: 0xc98a3b,
+      emissive: 0x6b4312,
+      emissiveIntensity: 0.75,
+      roughness: 0.6,
+    });
+    const tapeGeo = new THREE.BoxGeometry(0.19, 0.045, 0.13);
+    const labelGeo = new THREE.BoxGeometry(0.13, 0.048, 0.075);
+
+    for (const t of this.tapes) {
+      const g = new THREE.Group();
+      g.add(new THREE.Mesh(tapeGeo, tapeBodyMat));
+      g.add(new THREE.Mesh(labelGeo, tapeLabelMat));
+      g.position.set(t.x, t.y, t.z);
+      scene.add(g);
+      this.tapeMeshes.push(g);
+    }
+
+    const pickupSpecs: Omit<PickupDef, 'collected' | 'mesh'>[] = [
+      { id: 'p_01', kind: 'battery', label: 'Lithium Cell (+45% Battery)', amount: 45, x: 5.8, y: 0.35, z: 42.0 },
+      { id: 'p_02', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: -7.0, y: 0.35, z: 16.2 },
+      { id: 'p_03', kind: 'mk18', label: '5.56mm Case (+14 rds)', amount: 14, x: 9.8, y: 0.35, z: -4.2 },
+      { id: 'p_04', kind: 'm870', label: '12G Buckshot Box (+4 shells)', amount: 4, x: -9.8, y: 0.35, z: -4.2 },
+      { id: 'p_05', kind: 'mp7', label: '4.6mm Mag Pouch (+18 rds)', amount: 18, x: 25.0, y: 0.35, z: -24.2 },
+      { id: 'p_06', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: 49.0, y: 0.35, z: -24.5 },
+      { id: 'p_07', kind: 'battery', label: 'Lithium Cell (+45% Battery)', amount: 45, x: 52.5, y: 0.35, z: -13.0 },
+      { id: 'p_08', kind: 'm870', label: '12G Buckshot Box (+5 shells)', amount: 5, x: 30.0, y: 0.35, z: -2.0 },
+      { id: 'p_09', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: -31.8, y: 0.35, z: -23.0 },
+      { id: 'p_10', kind: 'mk18', label: '5.56mm Case (+16 rds)', amount: 16, x: -48.0, y: 0.35, z: -23.5 },
+      { id: 'p_11', kind: 'battery', label: 'Lithium Cell (+45% Battery)', amount: 45, x: -51.5, y: 0.35, z: -12.0 },
+      { id: 'p_12', kind: 'mp7', label: '4.6mm Mag Pouch (+20 rds)', amount: 20, x: -24.0, y: 0.35, z: -2.0 },
+      { id: 'p_13', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: -8.5, y: 0.35, z: -46.0 },
+      { id: 'p_14', kind: 'm870', label: '12G Buckshot Box (+6 shells)', amount: 6, x: 8.5, y: 0.35, z: -46.0 },
+    ];
+
+    const syrMat = new THREE.MeshStandardMaterial({
+      color: 0x8c1419,
+      emissive: 0x42090c,
+      emissiveIntensity: 0.8,
+      roughness: 0.3,
+    });
+    const batMat = new THREE.MeshStandardMaterial({
+      color: 0xc98a3b,
+      emissive: 0x543812,
+      emissiveIntensity: 0.7,
+      roughness: 0.4,
+    });
+    const syrGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.24, 10);
+    const batGeo = new THREE.BoxGeometry(0.16, 0.09, 0.11);
+
+    for (const p of pickupSpecs) {
+      let mesh: THREE.Object3D;
+      if (p.kind === 'syringe') {
+        const m = new THREE.Mesh(syrGeo, syrMat);
+        m.rotation.z = 0.55;
+        mesh = m;
+      } else if (p.kind === 'battery') {
+        mesh = new THREE.Mesh(batGeo, batMat);
+      } else {
+        const clone = crateMeshSrc.clone();
+        const box = new THREE.Box3().setFromObject(clone);
+        const size = new THREE.Vector3();
+        box.getSize(size);
+        const s = 0.46 / Math.max(size.x, size.y, size.z, 0.01);
+        clone.scale.multiplyScalar(s);
+        mesh = clone;
+      }
+      mesh.position.set(p.x, p.y, p.z);
+      scene.add(mesh);
+      this.pickups.push({ ...p, collected: false, mesh });
+    }
+
+    // Extraction flare beacon at South Gate
+    this.extractionBeacon = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.24, 0.5, 12),
+      new THREE.MeshBasicMaterial({ color: 0x3b8f5e })
+    );
+    this.extractionBeacon.position.set(this.extractionPoint.x, 0.25, this.extractionPoint.z);
+    this.extractionBeacon.visible = false;
+    scene.add(this.extractionBeacon);
+  }
+
+  static async create(
+    scene: THREE.Scene,
+    assets: AssetStore,
+    morgueDoorColliderId: number
+  ): Promise<StoryManager> {
+    const ammoCrate = await assets.loadProp('ammo_box.glb');
+    return new StoryManager(scene, morgueDoorColliderId, ammoCrate);
+  }
+
+  setWarmupVisible(visible: boolean): void {
+    this.extractionBeacon.visible = visible || this.breakers[2].activated;
+  }
+
+  reset(sim: SimEngineHandle, audio: WarehouseAudioEngine): void {
+    audio.stopTapeAudio();
+    this.activeTape = null;
+    this.tapeTimer = 0;
+    this.morgueDoorOpen = false;
+    this.extracted = false;
+    this.battery = 100.0;
+    this.extractionBeacon.visible = false;
+
+    sim.set_collider_enabled(this.morgueDoorColliderId, true);
+
+    for (let i = 0; i < this.tapes.length; i++) {
+      this.tapes[i].collected = false;
+      this.tapeMeshes[i].visible = true;
+    }
+    for (const b of this.breakers) {
+      b.activated = false;
+    }
+    for (const p of this.pickups) {
+      p.collected = false;
+      p.mesh.visible = true;
+    }
+  }
+
+  update(dt: number, elapsed: number, flashlightOn: boolean): number {
+    // Animate uncollected cassette & pickup hover
+    for (let i = 0; i < this.tapes.length; i++) {
+      if (!this.tapes[i].collected) {
+        this.tapeMeshes[i].rotation.y = elapsed * 1.1 + i;
+        this.tapeMeshes[i].position.y = this.tapes[i].y + Math.sin(elapsed * 2.2 + i) * 0.04;
+      }
+    }
+    for (let i = 0; i < this.pickups.length; i++) {
+      const p = this.pickups[i];
+      if (!p.collected) {
+        p.mesh.rotation.y = elapsed * 0.8 + i * 0.4;
+      }
+    }
+
+    if (this.tapeTimer > 0) {
+      this.tapeTimer = Math.max(0, this.tapeTimer - dt);
+      if (this.tapeTimer <= 0) {
+        this.activeTape = null;
+      }
+    }
+
+    // Flashlight battery drain & emergency low-flicker curve
+    if (flashlightOn) {
+      this.battery = Math.max(8.0, this.battery - dt * 0.42);
+    } else {
+      this.battery = Math.min(100.0, this.battery + dt * 2.0);
+    }
+
+    if (this.battery < 16.0) {
+      const sputter = Math.sin(elapsed * 23.0) * Math.sin(elapsed * 11.7);
+      return sputter > 0.25 ? 0.22 : 0.62;
+    }
+    return 0.55 + (this.battery / 100.0) * 0.45;
+  }
+
+  getPrompt(px: number, pz: number): string {
+    for (const b of this.breakers) {
+      if (!b.activated && Math.hypot(px - b.x, pz - b.z) < 2.8) {
+        return `[E] THROW ${b.label}`;
+      }
+    }
+    if (
+      !this.morgueDoorOpen &&
+      Math.hypot(px - 0, pz - -28.0) < 3.4
+    ) {
+      return this.breakers[0].activated && this.breakers[1].activated
+        ? '[E] UNSEAL NORTH MORGUE'
+        : 'SEALED — POWER BREAKERS A & B FIRST';
+    }
+    if (this.breakers[2].activated && Math.hypot(px - this.extractionPoint.x, pz - this.extractionPoint.z) < 4.0) {
+      return '[E] BREACH SOUTH GATE & EXTRACT';
+    }
+    for (const t of this.tapes) {
+      if (!t.collected && Math.hypot(px - t.x, pz - t.z) < 2.5) {
+        return `[E] PLAY ${t.title.toUpperCase()}`;
+      }
+    }
+    for (const p of this.pickups) {
+      if (!p.collected && Math.hypot(px - p.x, pz - p.z) < 2.3) {
+        return `[E] TAKE ${p.label.toUpperCase()}`;
+      }
+    }
+    return '';
+  }
+
+  tryInteract(
+    px: number,
+    pz: number,
+    sim: SimEngineHandle,
+    audio: WarehouseAudioEngine,
+    enableSynthVoice: boolean
+  ): StoryInteractResult {
+    // 1. Check Breakers
+    for (const b of this.breakers) {
+      if (!b.activated && Math.hypot(px - b.x, pz - b.z) < 2.8) {
+        b.activated = true;
+        audio.playBreakerSwitch();
+        sim.alert_enemies_in_radius(px, 0, pz, 28.0);
+
+        // Auto-unseal North Morgue when A & B are both active
+        if (this.breakers[0].activated && this.breakers[1].activated && !this.morgueDoorOpen) {
+          this.morgueDoorOpen = true;
+          sim.set_collider_enabled(this.morgueDoorColliderId, false);
+          audio.playGateUnlock();
+          return {
+            kind: 'breaker',
+            headline: `${b.label} ONLINE`,
+            detail: 'Morgue bulkhead unsealed. Breach North Wing and restore Breaker C.',
+          };
+        }
+
+        if (b.key === 'C') {
+          this.extractionBeacon.visible = true;
+          audio.playGateUnlock();
+          return {
+            kind: 'breaker',
+            headline: 'NORTH GENERATOR RESTORED',
+            detail: 'Extraction floodlight lit at South Arrival Gate. Escape now!',
+          };
+        }
+
+        return {
+          kind: 'breaker',
+          headline: `${b.label} ONLINE`,
+          detail: 'Emergency circuit restored. Flip the remaining wing breaker.',
+        };
+      }
+    }
+
+    // 2. Check Locked Morgue Door prompt
+    if (!this.morgueDoorOpen && Math.hypot(px - 0, pz - -28.0) < 3.4) {
+      return {
+        kind: 'locked',
+        headline: 'MORGUE BULKHEAD SEALED',
+        detail: 'Power Breaker A (Ward B) and Breaker B (Surgery) to release electromagnetic locks.',
+      };
+    }
+
+    // 3. Check Extraction
+    if (this.breakers[2].activated && Math.hypot(px - this.extractionPoint.x, pz - this.extractionPoint.z) < 4.0) {
+      this.extracted = true;
+      audio.playGateUnlock();
+      return {
+        kind: 'extract',
+        headline: 'PERIMETER ESCAPED',
+        detail: 'Chapter I Complete — You escaped St. Jude Quarantine.',
+      };
+    }
+
+    // 4. Check Cassette Tapes
+    for (let i = 0; i < this.tapes.length; i++) {
+      const t = this.tapes[i];
+      if (!t.collected && Math.hypot(px - t.x, pz - t.z) < 2.5) {
+        t.collected = true;
+        this.tapeMeshes[i].visible = false;
+        this.activeTape = t;
+        this.tapeTimer = t.durationSec;
+        void audio.playTapeAudio(t.id, t.transcript, enableSynthVoice);
+        return {
+          kind: 'tape',
+          headline: t.title,
+          detail: `${t.speaker} — ${t.location}`,
+          tape: t,
+        };
+      }
+    }
+
+    // 5. Check Scarce Pickups
+    for (const p of this.pickups) {
+      if (!p.collected && Math.hypot(px - p.x, pz - p.z) < 2.3) {
+        p.collected = true;
+        p.mesh.visible = false;
+        if (p.kind === 'mk18') sim.add_weapon_ammo(0, p.amount);
+        else if (p.kind === 'mp7') sim.add_weapon_ammo(1, p.amount);
+        else if (p.kind === 'm870') sim.add_weapon_ammo(2, p.amount);
+        else if (p.kind === 'syringe') sim.set_armor_plates(Math.min(6, sim.armor_plates() + p.amount));
+        else if (p.kind === 'battery') this.battery = Math.min(100, this.battery + p.amount);
+        audio.playPickup();
+        return {
+          kind: 'pickup',
+          headline: p.label,
+          detail: 'Added to tactical kit.',
+        };
+      }
+    }
+
+    return { kind: 'none', headline: '', detail: '' };
+  }
+
+  getObjectiveText(): string {
+    if (this.extracted) return 'ESCAPED ST. JUDE PERIMETER';
+    if (this.breakers[2].activated) {
+      return 'EXTRACT AT SOUTH ARRIVAL GATE (FOLLOW GREEN BEACON)';
+    }
+    const a = this.breakers[0].activated;
+    const b = this.breakers[1].activated;
+    if (a && b) {
+      return 'ENTER NORTH MORGUE BULKHEAD -> RESTORE BREAKER C';
+    }
+    const need: string[] = [];
+    if (!a) need.push('WARD B [A]');
+    if (!b) need.push('SURGERY [B]');
+    return `RESTORE POWER BREAKERS: ${need.join(' + ')}`;
+  }
+
+  collectedTapeCount(): number {
+    return this.tapes.filter((t) => t.collected).length;
+  }
+
+  activatedBreakerCount(): number {
+    return this.breakers.filter((b) => b.activated).length;
+  }
+}

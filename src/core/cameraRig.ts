@@ -95,9 +95,10 @@ export class CameraRig {
       camera.lookAt(kf.px, kf.py - 0.15, kf.pz);
       showViewmodel = false;
     } else if (!isLocked && !matchEnded && !isCountdown) {
-      const orbitA = elapsedSec * 0.18;
-      camera.position.set(Math.cos(orbitA) * 11.5, 2.75, Math.sin(orbitA) * 8.5);
-      camera.lookAt(0, 1.35, 0);
+      const swayX = Math.sin(elapsedSec * 0.25) * 1.15;
+      const swayY = Math.sin(elapsedSec * 0.42) * 0.12;
+      camera.position.set(-1.2 + swayX, 2.2 + swayY, 57.5 + Math.cos(elapsedSec * 0.2) * 0.9);
+      camera.lookAt(0.2, 2.5, 22.0);
       showViewmodel = false;
     } else {
       const speed = snap.playerSpeed;
@@ -113,6 +114,7 @@ export class CameraRig {
       const shakeYaw = shake > 0.01 ? (Math.random() - 0.5) * 0.055 * shake : 0;
       const shakeRoll = shake > 0.01 ? (Math.random() - 0.5) * 0.075 * shake : 0;
 
+      camera.rotation.order = 'YXZ';
       camera.position.set(snap.camX, snap.camY, snap.camZ);
       camera.rotation.set(
         snap.camPitch + snap.aimPunchPitch + shakePitch + snap.stridePitchNod - snap.vaultBlend * 0.09,

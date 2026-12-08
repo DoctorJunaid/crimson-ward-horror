@@ -3,17 +3,16 @@ import type { GraphicsPreset } from '../engine/presets.ts';
 export interface InputCallbacks {
   onFire(): void;
   onReload(): void;
+  onInteract(): void;
   onToggleFlashlight(): void;
-  onToggleHeRounds(): void;
-  onToggleHellMode(): void;
   onToggleMapExpand(): void;
+  onToggleJournal(): void;
   onArmorPlate(): void;
   onThrowGrenade(): void;
   onMelee(): void;
   onInspect(): void;
   onSwitchWeapon(kind: 0 | 1 | 2): void;
   onCycleWeapon(delta: 1 | -1): void;
-  onScoreboardToggle(visible: boolean): void;
   onRestart(): void;
   onPreset(preset: GraphicsPreset): void;
   onLockChange(locked: boolean): void;
@@ -35,6 +34,8 @@ export class TacticalInput {
   private adsToggled = false;
   private crouchToggled = false;
   private lastWheelMs = 0;
+  private lockedAtMs = 0;
+  private suppressLeanRightUntil = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -86,6 +87,10 @@ export class TacticalInput {
     }
   }
 
+  suppressRightLean(durationMs = 260): void {
+    this.suppressLeanRightUntil = performance.now() + durationMs;
+  }
+
   isLocked(): boolean {
     return this.locked;
   }
@@ -116,8 +121,9 @@ export class TacticalInput {
       this.keys.has('ControlRight');
     const crouch = this.crouchToggleMode ? this.crouchToggled : crouchHeld;
     const jump = this.keys.has('Space');
+    const allowRightLean = performance.now() >= this.suppressLeanRightUntil;
     const lean =
-      (this.keys.has('KeyE') ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0);
+      (this.keys.has('KeyE') && allowRightLean ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0);
 
     if (sprint && forward > 0.1 && !crouch) {
       this.adsToggled = false;
@@ -150,7 +156,7 @@ export class TacticalInput {
     }
     if (e.code === 'Tab') {
       e.preventDefault();
-      if (!e.repeat) this.callbacks.onScoreboardToggle(true);
+      if (!e.repeat) this.callbacks.onToggleJournal();
       return;
     }
 
@@ -167,10 +173,10 @@ export class TacticalInput {
     }
 
     if (e.code === 'KeyR') this.callbacks.onReload();
+    else if (e.code === 'KeyE') this.callbacks.onInteract();
     else if (e.code === 'KeyF') this.callbacks.onToggleFlashlight();
-    else if (e.code === 'KeyX') this.callbacks.onToggleHeRounds();
-    else if (e.code === 'KeyH') this.callbacks.onToggleHellMode();
     else if (e.code === 'KeyM') this.callbacks.onToggleMapExpand();
+    else if (e.code === 'KeyJ') this.callbacks.onToggleJournal();
     else if (e.code === 'KeyV') this.callbacks.onArmorPlate();
     else if (e.code === 'KeyG') this.callbacks.onThrowGrenade();
     else if (e.code === 'KeyT') this.callbacks.onMelee();
@@ -194,14 +200,13 @@ export class TacticalInput {
   private handleKeyUp = (e: KeyboardEvent) => {
     if (e.code === 'Tab') {
       e.preventDefault();
-      this.callbacks.onScoreboardToggle(false);
       return;
     }
     this.keys.delete(e.code);
   };
 
   private handleMouseMove = (e: MouseEvent) => {
-    if (!this.locked) return;
+    if (!this.locked || performance.now() - this.lockedAtMs < 70) return;
     this.accumDx += Math.max(-180, Math.min(180, e.movementX));
     this.accumDy += Math.max(-180, Math.min(180, e.movementY));
   };
@@ -244,13 +249,16 @@ export class TacticalInput {
 
   private handlePointerLockChange = () => {
     this.locked = document.pointerLockElement === this.canvas;
-    if (!this.locked) {
+    if (this.locked) {
+      this.lockedAtMs = performance.now();
+      this.accumDx = 0;
+      this.accumDy = 0;
+    } else {
       this.mouseLeftDown = false;
       this.mouseRightDown = false;
       this.adsToggled = false;
       this.crouchToggled = false;
       this.keys.clear();
-      this.callbacks.onScoreboardToggle(false);
     }
     this.callbacks.onLockChange(this.locked);
   };

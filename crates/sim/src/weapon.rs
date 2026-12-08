@@ -1,17 +1,17 @@
-pub const MAG_CAPACITY: u16 = 60;
-pub const RESERVE_CAPACITY: u16 = 600;
-pub const RELOAD_DURATION: f32 = 0.85;
-pub const FIRE_INTERVAL: f32 = 60.0 / 1050.0; // 1050 RPM tactical machine gun
+pub const MAG_CAPACITY: u16 = 18;
+pub const RESERVE_CAPACITY: u16 = 36;
+pub const RELOAD_DURATION: f32 = 1.55;
+pub const FIRE_INTERVAL: f32 = 60.0 / 480.0; // Scarce survival carbine
 
 pub const HELL_MAG_CAPACITY: u16 = 120;
 pub const HELL_RESERVE_CAPACITY: u16 = 9999;
 pub const HELL_RELOAD_DURATION: f32 = 0.50;
-pub const HELL_FIRE_INTERVAL: f32 = 60.0 / 1250.0; // 1250 RPM rampage machine gun
+pub const HELL_FIRE_INTERVAL: f32 = 60.0 / 1250.0;
 
 pub const PVP_MAG_CAPACITY: u16 = 40;
 pub const PVP_RESERVE_CAPACITY: u16 = 400;
 pub const PVP_RELOAD_DURATION: f32 = 1.05;
-pub const PVP_FIRE_INTERVAL: f32 = 60.0 / 780.0; // 780 RPM balanced LAN 1v1 carbine
+pub const PVP_FIRE_INTERVAL: f32 = 60.0 / 780.0;
 
 pub const DRAW_DURATION: f32 = 0.26;
 pub const DEADZONE_MAX_YAW: f32 = 0.095;
@@ -69,8 +69,8 @@ impl Default for WeaponState {
             kind: WeaponKind::Mk18,
             ammo: MAG_CAPACITY,
             reserve_ammo: RESERVE_CAPACITY,
-            slot_ammo: [MAG_CAPACITY, 65, 10],
-            slot_reserve: [RESERVE_CAPACITY, 650, 160],
+            slot_ammo: [MAG_CAPACITY, 20, 5],
+            slot_reserve: [RESERVE_CAPACITY, 40, 10],
             reload_timer: 0.0,
             draw_timer: 0.0,
             sprint_to_fire_timer: 0.0,
@@ -108,7 +108,7 @@ impl WeaponState {
                 } else if hell_mode {
                     (110, 9999, 0.44, 60.0 / 1500.0)
                 } else {
-                    (65, 650, 0.72, 60.0 / 1320.0)
+                    (20, 40, 1.35, 60.0 / 680.0)
                 }
             }
             WeaponKind::M870 => {
@@ -117,7 +117,7 @@ impl WeaponState {
                 } else if hell_mode {
                     (16, 9999, 0.75, 0.42)
                 } else {
-                    (10, 160, 1.15, 0.58)
+                    (5, 10, 1.85, 0.72)
                 }
             }
         }
@@ -147,6 +147,30 @@ impl WeaponState {
             WeaponKind::M870 => 2.6,
             WeaponKind::Mp7 => 0.85,
             WeaponKind::Mk18 => 1.0,
+        }
+    }
+
+    pub fn base_damage(&self) -> f32 {
+        match self.kind {
+            WeaponKind::Mk18 => 28.0,
+            WeaponKind::Mp7 => 18.0,
+            WeaponKind::M870 => 14.0,
+        }
+    }
+
+    pub fn stagger_impulse(&self) -> f32 {
+        match self.kind {
+            WeaponKind::Mk18 => 1.6,
+            WeaponKind::Mp7 => 0.9,
+            WeaponKind::M870 => 4.8,
+        }
+    }
+
+    pub fn add_ammo(&mut self, kind: WeaponKind, amount: u16) {
+        let idx = kind.idx();
+        self.slot_reserve[idx] = self.slot_reserve[idx].saturating_add(amount).min(999);
+        if self.kind == kind {
+            self.reserve_ammo = self.slot_reserve[idx];
         }
     }
 

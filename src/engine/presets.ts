@@ -15,8 +15,8 @@ export interface PresetConfig {
 export const PRESET_CONFIGS: Record<GraphicsPreset, PresetConfig> = {
   Photoreal: {
     id: 'Photoreal',
-    dprCap: 2.0,
-    shadowMapSize: 2048,
+    dprCap: 1.5,
+    shadowMapSize: 1024,
     flashlightShadows: true,
     overheadShadows: true,
     envIntensity: 0.78,
@@ -26,22 +26,22 @@ export const PRESET_CONFIGS: Record<GraphicsPreset, PresetConfig> = {
   },
   High: {
     id: 'High',
-    dprCap: 1.5,
-    shadowMapSize: 1024,
+    dprCap: 1.0,
+    shadowMapSize: 512,
     flashlightShadows: true,
     overheadShadows: true,
-    envIntensity: 0.75,
+    envIntensity: 0.92,
     dustCount: 220,
     postFx: true,
     antialias: true,
   },
   Fast: {
     id: 'Fast',
-    dprCap: 0.9,
+    dprCap: 0.85,
     shadowMapSize: 512,
     flashlightShadows: false,
     overheadShadows: false,
-    envIntensity: 0.85,
+    envIntensity: 0.95,
     dustCount: 80,
     postFx: false,
     antialias: false,
@@ -49,6 +49,5 @@ export const PRESET_CONFIGS: Record<GraphicsPreset, PresetConfig> = {
 };
 
 export function detectInitialPreset(): GraphicsPreset {
-  const hasWebGpu = typeof navigator !== 'undefined' && 'gpu' in navigator;
-  return hasWebGpu ? 'High' : 'Fast';
+  return 'High';
 }

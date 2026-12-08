@@ -1,7 +1,6 @@
 node_modules
 dist
 target
-src/wasm/pkg
 .tmp-assets
 .DS_Store
 *.log

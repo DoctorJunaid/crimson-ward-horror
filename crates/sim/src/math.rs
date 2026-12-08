@@ -1,7 +1,7 @@
-pub const ARENA_HALF_X: f32 = 24.0;
-pub const ARENA_HALF_Z: f32 = 18.0;
-pub const ARENA_HEIGHT: f32 = 6.0;
-pub const PLAYER_SPAWN_Z: f32 = 15.2;
+pub const ARENA_HALF_X: f32 = 80.0;
+pub const ARENA_HALF_Z: f32 = 80.0;
+pub const ARENA_HEIGHT: f32 = 12.0;
+pub const PLAYER_SPAWN_Z: f32 = 68.0;
 
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 pub struct Vec3 {

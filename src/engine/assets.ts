@@ -120,8 +120,17 @@ export class AssetStore {
   }
 
   async loadHdri(path: string): Promise<THREE.DataTexture> {
-    const tex = await this.hdrLoader.loadAsync(path);
+    const url = path.startsWith('/') || path.startsWith('http') ? path : `/assets/hdri/${path}`;
+    const tex = await this.hdrLoader.loadAsync(url);
     tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  async loadTexture(path: string, srgb = true): Promise<THREE.Texture> {
+    const tex = await this.texLoader.loadAsync(path);
+    tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+    tex.anisotropy = this.maxAnisotropy;
     tex.needsUpdate = true;
     return tex;
   }
@@ -175,7 +184,7 @@ export class AssetStore {
       roughnessMap: arm,
       metalnessMap: arm,
       roughness: options?.roughness ?? 1.0,
-      metalness: options?.metalness ?? 1.0,
+      metalness: options?.metalness ?? 0.0,
       normalMap: nor,
       normalScale: new THREE.Vector2(
         options?.normalScale ?? 1.0,
@@ -208,6 +217,35 @@ export class AssetStore {
     });
   }
 
+  async createWetCobbleMaterial(repeatX = 28, repeatY = 28): Promise<THREE.MeshStandardMaterial> {
+    const { diff, arm, nor } = await this.loadTextureSet('mossy_cobblestone', repeatX, repeatY);
+    const { diffTex, armTex } = bakeWetConcreteMaps(
+      diff.image as CanvasImageSource,
+      arm.image as CanvasImageSource,
+      this.maxAnisotropy
+    );
+    diff.dispose();
+    arm.dispose();
+
+    for (const tex of [diffTex, armTex, nor]) {
+      tex.repeat.set(repeatX, repeatY);
+      tex.needsUpdate = true;
+    }
+
+    return new THREE.MeshStandardMaterial({
+      color: 0xd4d2cc,
+      map: diffTex,
+      aoMap: armTex,
+      aoMapIntensity: 0.85,
+      roughnessMap: armTex,
+      metalnessMap: armTex,
+      roughness: 1.0,
+      metalness: 0.0,
+      normalMap: nor,
+      normalScale: new THREE.Vector2(1.35, 1.35),
+    });
+  }
+
   async loadProp(filename: string): Promise<THREE.Group> {
     await this.ensureReady();
     const gltf = await this.gltfLoader.loadAsync(`/assets/props/${filename}`);
@@ -218,6 +256,22 @@ export class AssetStore {
         obj.receiveShadow = true;
         if (obj.geometry && !obj.geometry.attributes.uv2 && obj.geometry.attributes.uv) {
           obj.geometry.setAttribute('uv2', obj.geometry.attributes.uv);
+        }
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (mat instanceof THREE.MeshPhysicalMaterial && mat.transmission > 0) {
+            mat.transmission = 0;
+            mat.transparent = true;
+            mat.opacity = 0.38;
+            mat.roughness = 0.08;
+            mat.depthWrite = false;
+            if (filename.includes('lantern') || filename.includes('chandelier')) {
+              mat.emissive.setHex(0xffa042);
+              mat.emissiveIntensity = 1.65;
+              mat.opacity = 0.72;
+            }
+            mat.needsUpdate = true;
+          }
         }
       }
     });

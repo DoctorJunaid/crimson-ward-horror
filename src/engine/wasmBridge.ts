@@ -9,7 +9,8 @@ export interface SimEngineHandle {
     maxX: number,
     maxY: number,
     maxZ: number
-  ): void;
+  ): number;
+  set_collider_enabled(index: number, enabled: boolean): void;
   clear_destructibles(): void;
   add_destructible(
     kind: number,
@@ -24,6 +25,8 @@ export interface SimEngineHandle {
   ): void;
   clear_bots(): void;
   add_bot(x: number, y: number, z: number, peekX: number, peekZ: number, yaw: number): void;
+  add_enemy(kind: number, x: number, y: number, z: number, yaw: number): void;
+  alert_enemies_in_radius(x: number, y: number, z: number, radius: number): void;
   clear_barrels(): void;
   add_barrel(x: number, y: number, z: number): void;
   clear_props(): void;
@@ -76,6 +79,7 @@ export interface SimEngineHandle {
   has_los(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean;
   fill_frame_snapshot(out: Float32Array): void;
   add_ammo_and_bombs(extraReserve: number, extraBombs: number): void;
+  add_weapon_ammo(kind: number, amount: number): void;
   force_breach_destructible(id: number, ix: number, iy: number, iz: number): boolean;
   restore_all_destructibles(): void;
   force_detonate_barrel(id: number): void;
@@ -176,6 +180,9 @@ export interface SimEngineHandle {
   last_hit_ny(): number;
   last_hit_nz(): number;
   last_hit_is_world(): boolean;
+  last_hit_zone(): number;
+  last_hit_killed(): boolean;
+  last_hit_crippled(): boolean;
   prop_count(): number;
   prop_x(index: number): number;
   prop_y(index: number): number;
@@ -209,6 +216,11 @@ export interface SimEngineHandle {
   bot_move_speed(index: number): number;
   bot_flinch(index: number): number;
   bot_death_progress(index: number): number;
+  bot_kind(index: number): number;
+  bot_max_hp(index: number): number;
+  bot_crippled(index: number): boolean;
+  bot_last_hit_zone(index: number): number;
+  bot_attack_windup(index: number): number;
 }
 
 interface WasmPackageModule {
