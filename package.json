@@ -9,6 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "build:wasm": "wasm-pack build crates/sim --target web --release --out-dir ../../src/wasm/pkg",
+    "build:vercel": "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y && export PATH=\"$HOME/.cargo/bin:${CARGO_HOME:-$HOME/.cargo}/bin:$PATH\" && rustup target add wasm32-unknown-unknown && curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh && npm run build:wasm && npm run build",
     "fetch-assets": "node scripts/fetch-assets.mjs",
     "optimize-rifle": "node scripts/optimize-rifle.mjs",
     "check:budget": "node scripts/check-budget.mjs",
