@@ -18,9 +18,31 @@ All third-party visual and audio assets bundled in `public/assets/` are used und
   - Props: `large_iron_gate`, `large_castle_door`, `gothic_statue`, `GothicBed_01`, `GothicCabinet_01`, `BarberShopChair_01`, `Rockingchair_01`, `Lantern_01`, `lantern_chandelier_01`, `brass_candleholders`, `covered_car`, `dead_tree_trunk`, `dead_quiver_trunk`, `barrel_stove`, `handsaw_wood`, `crowbar_01`, `Barrel_01`, `ammo_box`, `caged_hanging_light`, `concrete_road_barrier`, `portable_generator`, `modular_industrial_pipes_01`, `industrial_shelf`, `old_military_crate`, `metal_jerrycan`, `old_tyre`, `cardboard_box_01`
 - **License**: **CC0 1.0 Universal (Public Domain)** — https://polyhaven.com/license
 
-## 3. Horror Audio Effects (`public/assets/audio/`)
-- **Source**: `apoorvdarshan/zombie-game` (`assets/zombie.mp3`, `assets/single gun shot.mp3`, `assets/machine gun (rapid fire).mp3`)
-- **License**: **MIT License**
+## 3. Horror Audio & Combat Foley Effects (`public/assets/audio/`)
+- **Gunfire & Initial Groan** (`public/assets/audio/zombie_groan.mp3`, `gunshot_single.mp3`, `gunshot_auto.mp3`):
+  - **Source**: `apoorvdarshan/zombie-game`
+  - **License**: **MIT License**
+- **Surface Footsteps** (`public/assets/audio/sfx/Fantozzi-*.ogg`):
+  - **Title**: Fantozzi's Footsteps (Grass/Sand & Stone)
+  - **Author**: Fantozzi (`https://opengameart.org/content/fantozzis-footsteps-grasssand-stone`)
+  - **License**: **CC0 1.0 Universal (Public Domain)**
+- **Zombie Groans, Snarls & Pain** (`public/assets/audio/sfx/zombie_groan_*.ogg`, `zombie_attack_*.ogg`, `zombie_pain_*.ogg`):
+  - **Title**: Zombies Sound Pack
+  - **Author**: artisticdude (`https://opengameart.org/content/zombies-sound-pack`)
+  - **License**: **CC0 1.0 Universal (Public Domain)**
+  - **Modifications**: Selected clips encoded to Ogg Vorbis (`q3`, mono) for fast browser streaming.
+- **Weapon Reloads & Shotgun Pump** (`public/assets/audio/sfx/reload_rifle.ogg`, `reload_smg.ogg`, `shotgun_pump.ogg`):
+  - **Title**: Gun Reload Sounds
+  - **Author**: SpringySpringo (`https://opengameart.org/content/gun-reload-sounds`)
+  - **License**: **CC0 1.0 Universal (Public Domain)**
+- **Player Hurt Grunts** (`public/assets/audio/sfx/player_hurt_*.ogg`):
+  - **Title**: Male Grunt/Yelling sounds
+  - **Author**: HaelDB (`https://opengameart.org/content/male-gruntyelling-sounds`)
+  - **License**: **CC0 1.0 Universal (Public Domain)**
+- **Melee & Flesh Impact Thuds** (`public/assets/audio/sfx/flesh_hit_*.ogg`):
+  - **Title**: Punch, slap, n' kick
+  - **Author**: CGEffex / congusbongus (`https://opengameart.org/content/punch-slap-n-kick`)
+  - **License**: **CC BY 3.0** — https://creativecommons.org/licenses/by/3.0/
 
 ## 4. Player Weapon Viewmodel (`public/assets/weapons/rifle.glb`) — **PLACEHOLDER / NOT SHIPPABLE**
 - **Status**: **PLACEHOLDER ONLY — NOT SHIPPABLE FOR PUBLIC RELEASE.** Node naming (`*_carbinerifle`) lacks an explicit upstream open license in `GGG792/realistic-fps-game` and must be replaced with verified CC0 / CC-BY carbine, PDW, and shotgun models in Phase 2.

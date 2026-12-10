@@ -38,6 +38,30 @@ pub const HELL_HE_RADIUS: f32 = 3.35;
 pub const HELL_GRENADE_RADIUS: f32 = 8.2;
 pub const CLUSTER_RADIUS: f32 = 4.8;
 
+pub const EVENT_STRIDE: usize = 10;
+const MAX_EVENT_FLOATS: usize = 256 * EVENT_STRIDE;
+
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum EvKind {
+    PlayerHurt = 1,
+    BotHit = 2,
+    BotKilled = 3,
+    BotCrippled = 4,
+    BotAttackStart = 5,
+    BotAttackHit = 6,
+    Footstep = 7,
+    Land = 8,
+    Vault = 9,
+    Shot = 10,
+    Reload = 11,
+    DryFire = 12,
+    Explosion = 13,
+    PickUp = 14,
+    DoorOpen = 15,
+    Breaker = 16,
+}
+
 #[wasm_bindgen]
 pub struct SimEngine {
     accumulator: f32,
@@ -101,6 +125,7 @@ pub struct SimEngine {
     last_hit_zone: u8,
     last_hit_killed: bool,
     last_hit_crippled: bool,
+    event_buf: Vec<f32>,
 }
 
 #[wasm_bindgen]
@@ -138,6 +163,7 @@ impl SimEngine {
             armor_plates: STARTING_PLATES,
             plate_timer: 0.0,
             plate_completed_flag: false,
+            event_buf: Vec::with_capacity(64 * EVENT_STRIDE),
             aim_punch_pitch: 0.0,
             aim_punch_yaw: 0.0,
             fov_impulse: 0.0,
@@ -712,7 +738,95 @@ impl SimEngine {
         self.colliders_dirty = true;
     }
 
+    fn push_event(
+        &mut self,
+        kind: EvKind,
+        id: i32,
+        x: f32,
+        y: f32,
+        z: f32,
+        dx: f32,
+        dy: f32,
+        dz: f32,
+        mag: f32,
+        zone: u8,
+    ) {
+        self.push_event_raw(kind as u8, id, x, y, z, dx, dy, dz, mag, zone);
+    }
+
+    fn push_event_raw(
+        &mut self,
+        kind: u8,
+        id: i32,
+        x: f32,
+        y: f32,
+        z: f32,
+        dx: f32,
+        dy: f32,
+        dz: f32,
+        mag: f32,
+        zone: u8,
+    ) {
+        if self.event_buf.len() >= MAX_EVENT_FLOATS {
+            return;
+        }
+        self.event_buf.push(kind as f32);
+        self.event_buf.push(id as f32);
+        self.event_buf.push(x);
+        self.event_buf.push(y);
+        self.event_buf.push(z);
+        self.event_buf.push(dx);
+        self.event_buf.push(dy);
+        self.event_buf.push(dz);
+        self.event_buf.push(mag);
+        self.event_buf.push(zone as f32);
+    }
+
+    pub fn events_ptr(&self) -> *const f32 {
+        self.event_buf.as_ptr()
+    }
+
+    pub fn events_len(&self) -> usize {
+        self.event_buf.len() / EVENT_STRIDE
+    }
+
+    pub fn event_stride(&self) -> usize {
+        EVENT_STRIDE
+    }
+
+    pub fn clear_events(&mut self) {
+        self.event_buf.clear();
+    }
+
+    pub fn emit_world_event(
+        &mut self,
+        kind: u8,
+        id: i32,
+        x: f32,
+        y: f32,
+        z: f32,
+        dx: f32,
+        dy: f32,
+        dz: f32,
+        mag: f32,
+        zone: u8,
+    ) {
+        self.push_event_raw(kind, id, x, y, z, dx, dy, dz, mag, zone);
+    }
+
     fn detonate_at(&mut self, center: Vec3, radius: f32, is_micro: bool, spawn_clusters: bool) {
+        self.push_event(
+            EvKind::Explosion,
+            if is_micro { 1 } else { 0 },
+            center.x,
+            center.y,
+            center.z,
+            0.0,
+            1.0,
+            0.0,
+            radius,
+            0,
+        );
         self.pending_explosions.push_back(ExplosionEvent {
             x: center.x,
             y: center.y,
@@ -849,6 +963,52 @@ impl SimEngine {
                 let speed_mult = hell_mult * self.weapon.move_speed_mult();
                 self.player
                     .step(self.input, &self.effective_colliders, FIXED_DT, speed_mult);
+                let p_pos = self.player.position;
+                let horiz_spd =
+                    (self.player.velocity.x * self.player.velocity.x + self.player.velocity.z * self.player.velocity.z)
+                        .sqrt();
+                if self.player.footstep_triggered {
+                    self.push_event(
+                        EvKind::Footstep,
+                        if self.input.crouch { 1 } else { 0 },
+                        p_pos.x,
+                        p_pos.y,
+                        p_pos.z,
+                        0.0,
+                        1.0,
+                        0.0,
+                        (horiz_spd / 5.45).clamp(0.15, 1.0),
+                        0,
+                    );
+                }
+                if self.player.landed_mag > 0.0 {
+                    self.push_event(
+                        EvKind::Land,
+                        0,
+                        p_pos.x,
+                        p_pos.y,
+                        p_pos.z,
+                        0.0,
+                        -1.0,
+                        0.0,
+                        self.player.landed_mag,
+                        0,
+                    );
+                }
+                if self.player.vault_triggered {
+                    self.push_event(
+                        EvKind::Vault,
+                        0,
+                        p_pos.x,
+                        p_pos.y,
+                        p_pos.z,
+                        0.0,
+                        1.0,
+                        0.0,
+                        1.0,
+                        0,
+                    );
+                }
                 self.mission_time += FIXED_DT;
 
                 if !self.pvp_mode {
@@ -877,6 +1037,21 @@ impl SimEngine {
             }
             self.weapon
                 .step(FIXED_DT, self.hell_mode, self.pvp_mode, self.player.tac_sprint_blend > 0.45);
+            if self.weapon.auto_reload_triggered {
+                let p_pos = self.player.eye_position();
+                self.push_event(
+                    EvKind::Reload,
+                    self.weapon.kind.idx() as i32,
+                    p_pos.x,
+                    p_pos.y,
+                    p_pos.z,
+                    0.0,
+                    0.0,
+                    0.0,
+                    1.0,
+                    0,
+                );
+            }
             let (origin, dir) = self.current_aim_ray();
             let (front_dist, _, _) = self.nearest_world_hit(origin, dir);
             let obs_target = ((0.78 - front_dist) / 0.35).clamp(0.0, 1.0);
@@ -945,9 +1120,48 @@ impl SimEngine {
                 let player_pos = self.player.position;
                 let player_eye = self.player.eye_position();
                 let mut total_dmg = 0.0;
+                let mut strongest_attacker: Option<(i32, Vec3, f32)> = None;
+                let mut bot_events: Vec<(EvKind, i32, Vec3, Vec3, f32)> = Vec::new();
                 for bot in &mut self.bots {
-                    total_dmg +=
+                    let step_out =
                         bot.step(player_pos, player_eye, &self.effective_colliders, FIXED_DT);
+                    if step_out.attack_started || step_out.attacked {
+                        let to_p = player_pos.sub(bot.position);
+                        let d_xz = (to_p.x * to_p.x + to_p.z * to_p.z).sqrt();
+                        let dir = if d_xz > 1e-4 {
+                            Vec3::new(to_p.x / d_xz, 0.0, to_p.z / d_xz)
+                        } else {
+                            Vec3::new(-self.yaw.sin(), 0.0, -self.yaw.cos())
+                        };
+                        if step_out.attack_started {
+                            bot_events.push((
+                                EvKind::BotAttackStart,
+                                bot.id as i32,
+                                Vec3::new(bot.position.x, bot.position.y + 1.4, bot.position.z),
+                                dir,
+                                1.0,
+                            ));
+                        }
+                        if step_out.attacked {
+                            bot_events.push((
+                                EvKind::BotAttackHit,
+                                bot.id as i32,
+                                Vec3::new(bot.position.x, bot.position.y + 1.4, bot.position.z),
+                                dir,
+                                step_out.dealt,
+                            ));
+                        }
+                    }
+                    if step_out.dealt > 0.0 {
+                        total_dmg += step_out.dealt;
+                        if strongest_attacker.map_or(true, |(_, _, d)| step_out.dealt > d) {
+                            strongest_attacker =
+                                Some((bot.id as i32, bot.position, step_out.dealt));
+                        }
+                    }
+                }
+                for (kind, id, pos, dir, mag) in bot_events {
+                    self.push_event(kind, id, pos.x, pos.y, pos.z, dir.x, dir.y, dir.z, mag, 0);
                 }
                 if total_dmg > 0.0 {
                     let dmg_scale = if self.hell_mode { 0.25 } else { 1.0 };
@@ -965,8 +1179,45 @@ impl SimEngine {
                     self.damage_flash = if self.hell_mode { 0.45 } else { 1.0 };
                     self.camera_shake = (self.camera_shake + 0.34 * dmg_scale).min(1.4);
                     self.suppression = (self.suppression + 0.48 * dmg_scale).min(1.0);
-                    self.hurt_roll = if (self.tick_count & 1) == 0 { 0.16 } else { -0.16 };
-                    self.apply_aim_punch(0.045, 0.022, 0.0, 0.0, 0.0, armored);
+
+                    let (attacker_id, attacker_pos, _) =
+                        strongest_attacker.unwrap_or((-1, player_pos, scaled));
+                    let away_raw = Vec3::new(
+                        player_pos.x - attacker_pos.x,
+                        0.0,
+                        player_pos.z - attacker_pos.z,
+                    );
+                    let away_len = (away_raw.x * away_raw.x + away_raw.z * away_raw.z).sqrt();
+                    let away = if away_len > 1e-4 {
+                        Vec3::new(away_raw.x / away_len, 0.0, away_raw.z / away_len)
+                    } else {
+                        Vec3::new(self.yaw.sin(), 0.0, self.yaw.cos())
+                    };
+                    let right_dir = Vec3::new(self.yaw.cos(), 0.0, -self.yaw.sin());
+                    let side_dot = away.x * right_dir.x + away.z * right_dir.z;
+                    let mag = (scaled / 28.0).clamp(0.3, 1.5);
+                    self.hurt_roll = (-side_dot * 0.14 * mag).clamp(-0.18, 0.18);
+                    let kb_speed = (0.9 + mag * 0.45).clamp(0.85, 1.5);
+                    self.apply_aim_punch(
+                        0.048 * mag,
+                        -side_dot * 0.032 * mag,
+                        away.x * kb_speed,
+                        0.0,
+                        away.z * kb_speed,
+                        armored,
+                    );
+                    self.push_event(
+                        EvKind::PlayerHurt,
+                        attacker_id,
+                        attacker_pos.x,
+                        attacker_pos.y + 1.3,
+                        attacker_pos.z,
+                        away.x,
+                        0.0,
+                        away.z,
+                        mag,
+                        0,
+                    );
                 }
                 if !self.bots.is_empty() && self.bots.iter().all(|b| b.state == BotState::Dead) {
                     self.mission_cleared = true;
@@ -1163,6 +1414,19 @@ impl SimEngine {
         if !self.weapon.is_reloading() && self.weapon.fire_cooldown <= 0.0 && self.weapon.ammo == 0
         {
             self.weapon.fire_cooldown = 0.15;
+            let p_pos = self.player.eye_position();
+            self.push_event(
+                EvKind::DryFire,
+                self.weapon.kind.idx() as i32,
+                p_pos.x,
+                p_pos.y,
+                p_pos.z,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0,
+            );
             return 3;
         }
 
@@ -1171,6 +1435,18 @@ impl SimEngine {
         if !self.weapon.try_fire(self.player.ads_blend, self.hell_mode, self.pvp_mode) {
             return 0;
         }
+        self.push_event(
+            EvKind::Shot,
+            self.weapon.kind.idx() as i32,
+            origin.x,
+            origin.y,
+            origin.z,
+            dir.x,
+            dir.y,
+            dir.z,
+            if self.weapon.kind == WeaponKind::M870 { 1.3 } else { 1.0 },
+            0,
+        );
         let alert_radius = match self.weapon.kind {
             WeaponKind::Mp7 => 9.0,
             WeaponKind::M870 => 26.0,
@@ -1277,15 +1553,52 @@ impl SimEngine {
                 let base_dmg = self.weapon.base_damage();
                 let stagger = self.weapon.stagger_impulse();
                 self.bots[idx].apply_damage_scaled(zone, base_dmg, p_dir, stagger);
+                let bot_id = self.bots[idx].id as i32;
+                self.push_event(
+                    EvKind::BotHit,
+                    bot_id,
+                    hit_pt.x,
+                    hit_pt.y,
+                    hit_pt.z,
+                    p_dir.x,
+                    p_dir.y,
+                    p_dir.z,
+                    base_dmg,
+                    zone as u8,
+                );
                 if was_alive && self.bots[idx].state == BotState::Dead {
                     self.kills += 1;
                     self.last_hit_killed = true;
+                    self.push_event(
+                        EvKind::BotKilled,
+                        bot_id,
+                        hit_pt.x,
+                        hit_pt.y,
+                        hit_pt.z,
+                        p_dir.x,
+                        p_dir.y,
+                        p_dir.z,
+                        base_dmg,
+                        zone as u8,
+                    );
                     if self.hell_mode && self.player_hp > 0.0 {
                         self.player_hp = (self.player_hp + 35.0).min(MAX_HELL_HP);
                     }
                 }
                 if !was_crippled && self.bots[idx].crippled {
                     self.last_hit_crippled = true;
+                    self.push_event(
+                        EvKind::BotCrippled,
+                        bot_id,
+                        hit_pt.x,
+                        hit_pt.y,
+                        hit_pt.z,
+                        p_dir.x,
+                        p_dir.y,
+                        p_dir.z,
+                        base_dmg,
+                        zone as u8,
+                    );
                 }
                 if (zone as u8) > 0 {
                     self.last_hit_zone = zone as u8;
@@ -1461,7 +1774,23 @@ impl SimEngine {
     }
 
     pub fn reload(&mut self) -> bool {
-        self.weapon.start_reload(self.hell_mode, self.pvp_mode)
+        let started = self.weapon.start_reload(self.hell_mode, self.pvp_mode);
+        if started {
+            let p_pos = self.player.eye_position();
+            self.push_event(
+                EvKind::Reload,
+                self.weapon.kind.idx() as i32,
+                p_pos.x,
+                p_pos.y,
+                p_pos.z,
+                0.0,
+                0.0,
+                0.0,
+                1.0,
+                0,
+            );
+        }
+        started
     }
 
     pub fn take_auto_reload(&mut self) -> bool {
@@ -2717,5 +3046,64 @@ mod tests {
             sim.step(0.016);
         }
         assert!(sim.cam_z() < PLAYER_SPAWN_Z - 4.0);
+    }
+
+    #[test]
+    fn directional_hurt_roll_and_event_queue() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        // Spawn attacker directly to the player's left (-X at PLAYER_SPAWN_Z)
+        sim.add_enemy(0, -1.0, 0.0, PLAYER_SPAWN_Z, 0.0);
+        sim.start_mission();
+        sim.clear_events();
+
+        let mut saw_hurt = false;
+        for _ in 0..140 {
+            sim.step(0.016);
+            let len = sim.events_len();
+            if len > 0 {
+                let slice = unsafe {
+                    std::slice::from_raw_parts(sim.events_ptr(), len * sim.event_stride())
+                };
+                for chunk in slice.chunks_exact(EVENT_STRIDE) {
+                    if chunk[0] as u8 == EvKind::PlayerHurt as u8 {
+                        saw_hurt = true;
+                        // Attacker on left (-X) -> away direction (+X) -> negative roll (tilt right)
+                        assert!(chunk[5] > 0.5, "away.x should push player right: {}", chunk[5]);
+                        assert!(sim.hurt_roll() < 0.0, "hurt_roll should tilt away from left attacker: {}", sim.hurt_roll());
+                    }
+                }
+                sim.clear_events();
+            }
+            if saw_hurt {
+                sim.step(0.016);
+                assert!(sim.cam_x() > 0.01, "knockback should shove player right: {}", sim.cam_x());
+                break;
+            }
+        }
+        assert!(saw_hurt, "expected PlayerHurt event from left attacker");
+        assert_eq!(sim.events_len(), 0);
+    }
+
+    #[test]
+    fn dry_fire_and_shot_events_drain() {
+        let mut sim = SimEngine::new();
+        sim.clear_bots();
+        sim.start_mission();
+        sim.clear_events();
+
+        assert_eq!(sim.fire(), 0);
+        assert!(sim.events_len() >= 1);
+        let first_kind = unsafe { *sim.events_ptr() } as u8;
+        assert_eq!(first_kind, EvKind::Shot as u8);
+        sim.clear_events();
+        assert_eq!(sim.events_len(), 0);
+
+        // Drain magazine and trigger dry-fire
+        sim.weapon.ammo = 0;
+        sim.weapon.fire_cooldown = 0.0;
+        assert_eq!(sim.fire(), 3);
+        let dry_kind = unsafe { *sim.events_ptr() } as u8;
+        assert_eq!(dry_kind, EvKind::DryFire as u8);
     }
 }

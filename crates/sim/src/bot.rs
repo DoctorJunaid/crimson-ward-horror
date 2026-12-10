@@ -122,6 +122,13 @@ pub struct Bot {
     rng_state: u32,
 }
 
+#[derive(Copy, Clone, Debug, Default)]
+pub struct BotStepOut {
+    pub dealt: f32,
+    pub attack_started: bool,
+    pub attacked: bool,
+}
+
 impl Bot {
     pub fn new(id: u32, position: Vec3, peek_offset: Vec3, yaw: f32) -> Self {
         let mut bot = Self::new_kind(id, EnemyKind::Afflicted, position, yaw);
@@ -366,7 +373,7 @@ impl Bot {
         player_eye: Vec3,
         colliders: &[Aabb],
         dt: f32,
-    ) -> f32 {
+    ) -> BotStepOut {
         let st = self.kind.stats();
         if self.state == BotState::Dead {
             self.death_timer = (self.death_timer + dt * 2.2).min(1.0);
@@ -386,7 +393,7 @@ impl Bot {
                     self.blast_vel.z *= 0.72;
                 }
             }
-            return 0.0;
+            return BotStepOut::default();
         }
 
         // Apply residual bullet/shove stagger velocity
@@ -406,7 +413,7 @@ impl Bot {
             if self.flinch_timer == 0.0 {
                 self.state = BotState::MovingToCover;
             }
-            return 0.0;
+            return BotStepOut::default();
         }
 
         self.attack_cooldown = (self.attack_cooldown - dt).max(0.0);
@@ -420,6 +427,8 @@ impl Bot {
 
         let prev_pos = self.position;
         let mut dealt = 0.0;
+        let mut attack_started = false;
+        let mut attacked = false;
 
         if self.alerted {
             // Smooth turn toward victim
@@ -444,10 +453,12 @@ impl Bot {
                     self.attacked_flag = true;
                     self.attack_cooldown = st.cooldown;
                     dealt = st.damage;
+                    attacked = true;
                 }
             } else if dist_player <= st.reach && self.attack_cooldown <= 0.0 {
                 self.state = BotState::Peeking;
                 self.attack_windup = st.windup;
+                attack_started = true;
             } else if dist_player > st.reach * 0.78 {
                 self.state = BotState::MovingToCover;
                 let chase_spd = st.chase_speed * if self.crippled { 0.42 } else { 1.0 };
@@ -516,6 +527,10 @@ impl Bot {
         } else {
             0.0
         };
-        dealt
+        BotStepOut {
+            dealt,
+            attack_started,
+            attacked,
+        }
     }
 }

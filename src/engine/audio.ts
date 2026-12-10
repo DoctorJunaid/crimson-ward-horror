@@ -26,6 +26,18 @@ export class WarehouseAudioEngine {
   private casingBuffer: AudioBuffer | null = null;
   private zombieGroanBuffer: AudioBuffer | null = null;
   private gunshotSampleBuffer: AudioBuffer | null = null;
+  private stoneStepPool: AudioBuffer[] = [];
+  private sandStepPool: AudioBuffer[] = [];
+  private zombieGroanPool: AudioBuffer[] = [];
+  private zombieAttackPool: AudioBuffer[] = [];
+  private zombiePainPool: AudioBuffer[] = [];
+  private fleshHitPool: AudioBuffer[] = [];
+  private playerHurtPool: AudioBuffer[] = [];
+  private reloadRifleBuffer: AudioBuffer | null = null;
+  private reloadSmgBuffer: AudioBuffer | null = null;
+  private shotgunPumpBuffer: AudioBuffer | null = null;
+  private readonly lastPoolIdx = new Map<string, number>();
+  private earRingTimer = 0;
   private horrorAudioLoading = false;
   private lastGroanMs = 0;
   private activeTapeSource: AudioBufferSourceNode | null = null;
@@ -174,17 +186,120 @@ export class WarehouseAudioEngine {
         return null;
       }
     };
-    const [groan, gun] = await Promise.all([
+    const [
+      groan,
+      gun,
+      reloadRifle,
+      reloadSmg,
+      shotgunPump,
+      stoneSteps,
+      sandSteps,
+      groans,
+      attacks,
+      pains,
+      fleshHits,
+      playerHurts,
+    ] = await Promise.all([
       tryDecode('/assets/audio/zombie_groan.mp3'),
       tryDecode('/assets/audio/gunshot_single.mp3'),
+      tryDecode('/assets/audio/sfx/reload_rifle.ogg'),
+      tryDecode('/assets/audio/sfx/reload_smg.ogg'),
+      tryDecode('/assets/audio/sfx/shotgun_pump.ogg'),
+      Promise.all([
+        tryDecode('/assets/audio/sfx/Fantozzi-StoneL1.ogg'),
+        tryDecode('/assets/audio/sfx/Fantozzi-StoneR1.ogg'),
+        tryDecode('/assets/audio/sfx/Fantozzi-StoneL2.ogg'),
+        tryDecode('/assets/audio/sfx/Fantozzi-StoneR2.ogg'),
+        tryDecode('/assets/audio/sfx/Fantozzi-StoneL3.ogg'),
+        tryDecode('/assets/audio/sfx/Fantozzi-StoneR3.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/sfx/Fantozzi-SandL1.ogg'),
+        tryDecode('/assets/audio/sfx/Fantozzi-SandR1.ogg'),
+        tryDecode('/assets/audio/sfx/Fantozzi-SandL2.ogg'),
+        tryDecode('/assets/audio/sfx/Fantozzi-SandR2.ogg'),
+        tryDecode('/assets/audio/sfx/Fantozzi-SandL3.ogg'),
+        tryDecode('/assets/audio/sfx/Fantozzi-SandR3.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/sfx/zombie_groan_1.ogg'),
+        tryDecode('/assets/audio/sfx/zombie_groan_2.ogg'),
+        tryDecode('/assets/audio/sfx/zombie_groan_3.ogg'),
+        tryDecode('/assets/audio/sfx/zombie_groan_4.ogg'),
+        tryDecode('/assets/audio/sfx/zombie_groan_5.ogg'),
+        tryDecode('/assets/audio/sfx/zombie_groan_6.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/sfx/zombie_attack_10.ogg'),
+        tryDecode('/assets/audio/sfx/zombie_attack_12.ogg'),
+        tryDecode('/assets/audio/sfx/zombie_attack_15.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/sfx/zombie_pain_1.ogg'),
+        tryDecode('/assets/audio/sfx/zombie_pain_2.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/sfx/flesh_hit_1.ogg'),
+        tryDecode('/assets/audio/sfx/flesh_hit_2.ogg'),
+        tryDecode('/assets/audio/sfx/flesh_hit_3.ogg'),
+        tryDecode('/assets/audio/sfx/flesh_hit_4.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/sfx/player_hurt_1.ogg'),
+        tryDecode('/assets/audio/sfx/player_hurt_2.ogg'),
+        tryDecode('/assets/audio/sfx/player_hurt_3.ogg'),
+        tryDecode('/assets/audio/sfx/player_hurt_4.ogg'),
+      ]),
     ]);
     if (groan) this.zombieGroanBuffer = groan;
     if (gun) this.gunshotSampleBuffer = gun;
+    if (reloadRifle) this.reloadRifleBuffer = reloadRifle;
+    if (reloadSmg) this.reloadSmgBuffer = reloadSmg;
+    if (shotgunPump) this.shotgunPumpBuffer = shotgunPump;
+    this.stoneStepPool = stoneSteps.filter((b): b is AudioBuffer => b !== null);
+    this.sandStepPool = sandSteps.filter((b): b is AudioBuffer => b !== null);
+    this.zombieGroanPool = groans.filter((b): b is AudioBuffer => b !== null);
+    this.zombieAttackPool = attacks.filter((b): b is AudioBuffer => b !== null);
+    this.zombiePainPool = pains.filter((b): b is AudioBuffer => b !== null);
+    this.fleshHitPool = fleshHits.filter((b): b is AudioBuffer => b !== null);
+    this.playerHurtPool = playerHurts.filter((b): b is AudioBuffer => b !== null);
+  }
+
+  private pickFromPool(key: string, pool: AudioBuffer[]): AudioBuffer | null {
+    if (pool.length === 0) return null;
+    if (pool.length === 1) return pool[0];
+    const prev = this.lastPoolIdx.get(key) ?? -1;
+    let idx = Math.floor(Math.random() * pool.length);
+    if (idx === prev) idx = (idx + 1) % pool.length;
+    this.lastPoolIdx.set(key, idx);
+    return pool[idx];
+  }
+
+  private playDecodedSample(
+    buf: AudioBuffer,
+    gainVal: number,
+    rate = 1.0,
+    x?: number,
+    y?: number,
+    z?: number,
+    occluded = false
+  ): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    src.playbackRate.value = rate;
+    const g = this.ctx.createGain();
+    g.gain.value = gainVal;
+    src.connect(g);
+    this.connectSpatialOrMaster(g, x, y, z, occluded);
+    src.start(this.ctx.currentTime);
   }
 
   updateSuppressionFilter(suppression: number, shockwave: number, dt: number): void {
     if (!this.ctx || !this.suppressionFilter) return;
-    const stress = THREE.MathUtils.clamp(suppression * 0.85 + shockwave * 0.9, 0, 1);
+    if (this.earRingTimer > 0) this.earRingTimer = Math.max(0, this.earRingTimer - dt);
+    const ringFactor = this.earRingTimer > 0 ? Math.min(1, this.earRingTimer / 2.0) : 0;
+    const stress = THREE.MathUtils.clamp(suppression * 0.85 + shockwave * 0.9 + ringFactor * 0.75, 0, 1);
     const targetCutoff = THREE.MathUtils.lerp(18000, 950, stress * stress);
     const rate = targetCutoff < this.currentCutoff ? 14.0 : 3.2;
     this.currentCutoff += (targetCutoff - this.currentCutoff) * (1 - Math.exp(-rate * dt));
@@ -766,8 +881,18 @@ export class WarehouseAudioEngine {
     src.stop(now + 0.08);
   }
 
-  playReload(): void {
+  playReload(weaponKind = 0): void {
     if (!this.ctx || !this.masterGain || !this.reverbSend || !this.noiseBuffer) return;
+    const sample =
+      weaponKind === 2
+        ? this.shotgunPumpBuffer
+        : weaponKind === 1
+          ? this.reloadSmgBuffer
+          : this.reloadRifleBuffer;
+    if (sample) {
+      this.playDecodedSample(sample, 0.58, 0.97 + Math.random() * 0.06);
+      return;
+    }
     const now = this.ctx.currentTime;
 
     const clickAt = (offset: number, freq: number, dur: number, vol: number) => {
@@ -1236,12 +1361,20 @@ export class WarehouseAudioEngine {
     }
   }
 
-  playFootstep(speed = 3.5, crouched = false): void {
+  playFootstep(speed = 3.5, crouched = false, surface: 'stone' | 'sand' = 'stone'): void {
     if (!this.ctx || !this.sfxGain || !this.reverbSend || !this.noiseBuffer) return;
-    const now = this.ctx.currentTime;
     const stepGain = crouched
-      ? 0.08
-      : THREE.MathUtils.clamp(0.11 + speed * 0.02, 0.11, 0.24);
+      ? 0.09
+      : THREE.MathUtils.clamp(0.14 + speed * 0.025, 0.14, 0.34);
+
+    const pool = surface === 'sand' ? this.sandStepPool : this.stoneStepPool;
+    const sample = this.pickFromPool(`step_${surface}`, pool);
+    if (sample) {
+      this.playDecodedSample(sample, stepGain, 0.94 + Math.random() * 0.12);
+      return;
+    }
+
+    const now = this.ctx.currentTime;
 
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -1332,6 +1465,17 @@ export class WarehouseAudioEngine {
     this.lastGroanMs = nowMs;
 
     const now = this.ctx.currentTime;
+    const poolSample = this.pickFromPool('groan', this.zombieGroanPool);
+    if (poolSample) {
+      const rate =
+        kind === 2
+          ? 0.72 + Math.random() * 0.08
+          : kind === 1
+            ? 1.12 + Math.random() * 0.12
+            : 0.94 + Math.random() * 0.12;
+      this.playDecodedSample(poolSample, kind === 2 ? 0.68 : 0.48, rate, x, y, z, occluded);
+      return;
+    }
     if (this.zombieGroanBuffer) {
       const dur = Math.max(0.5, this.zombieGroanBuffer.duration);
       const sliceLen = Math.min(1.5, dur * 0.45);
@@ -1376,6 +1520,31 @@ export class WarehouseAudioEngine {
     }
   }
 
+  playZombieAttack(x: number, y: number, z: number, kind = 0, occluded = false): void {
+    const sample = this.pickFromPool('attack', this.zombieAttackPool);
+    if (sample) {
+      const rate = kind === 2 ? 0.75 : kind === 1 ? 1.12 : 0.96 + Math.random() * 0.08;
+      this.playDecodedSample(sample, 0.64, rate, x, y, z, occluded);
+    }
+  }
+
+  playShotgunPump(): void {
+    if (this.shotgunPumpBuffer) {
+      this.playDecodedSample(this.shotgunPumpBuffer, 0.52, 0.96 + Math.random() * 0.08);
+    }
+  }
+
+  playPlayerHurt(mag = 1.0): void {
+    this.playZombieClawHit();
+    const grunt = this.pickFromPool('playerHurt', this.playerHurtPool);
+    if (grunt) {
+      this.playDecodedSample(grunt, Math.min(0.75, 0.44 + mag * 0.2), 0.95 + Math.random() * 0.1);
+    }
+    if (mag >= 0.85) {
+      this.earRingTimer = 2.0;
+    }
+  }
+
   playFleshImpact(
     zone: 'head' | 'body' | 'legs',
     crippled: boolean,
@@ -1386,20 +1555,39 @@ export class WarehouseAudioEngine {
     if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
 
-    const slap = this.ctx.createBufferSource();
-    slap.buffer = this.noiseBuffer;
-    const bp = this.ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = zone === 'head' ? 1450 : 680;
-    bp.Q.value = 1.2;
-    const sg = this.ctx.createGain();
-    sg.gain.setValueAtTime(0.38, now);
-    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
-    slap.connect(bp);
-    bp.connect(sg);
-    this.connectSpatialOrMaster(sg, x, y, z, false);
-    slap.start(now);
-    slap.stop(now + 0.095);
+    const fleshSample = this.pickFromPool('flesh', this.fleshHitPool);
+    if (fleshSample) {
+      this.playDecodedSample(
+        fleshSample,
+        zone === 'head' ? 0.55 : 0.42,
+        0.94 + Math.random() * 0.12,
+        x,
+        y,
+        z,
+        false
+      );
+      if (Math.random() < 0.55) {
+        const pain = this.pickFromPool('zpain', this.zombiePainPool);
+        if (pain) {
+          this.playDecodedSample(pain, 0.44, 0.92 + Math.random() * 0.16, x, y, z, false);
+        }
+      }
+    } else {
+      const slap = this.ctx.createBufferSource();
+      slap.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = zone === 'head' ? 1450 : 680;
+      bp.Q.value = 1.2;
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.38, now);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.085);
+      slap.connect(bp);
+      bp.connect(sg);
+      this.connectSpatialOrMaster(sg, x, y, z, false);
+      slap.start(now);
+      slap.stop(now + 0.095);
+    }
 
     if (zone === 'head' || crippled) {
       // Skull crunch or leg bone snap transient

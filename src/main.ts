@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { CameraRig } from './core/cameraRig.ts';
+import { FeelDirector } from './core/feelDirector.ts';
 import {
   formatBestTime,
   loadCareerStats,
@@ -101,6 +102,8 @@ async function boot(): Promise<void> {
     return;
   }
   const sim = wasmRes.engine;
+  const wasmMemory = wasmRes.memory;
+  const feelDirector = new FeelDirector();
 
   setBootProgress(2, 46, 'BUILDING 160M ST. JUDE ASYLUM COMPOUND...');
   const assets = new AssetStore(unified.maxAnisotropy);
@@ -236,8 +239,6 @@ async function boot(): Promise<void> {
   let journalOpen = false;
   let toastTimer = 0;
   let bloodDropsOverlay = 0;
-  let prevHp = 100;
-  let prevStepPhase = 0;
   let prevGrenadeCount = sim.grenade_count();
   let lastCrouch = false;
   let runElapsed = 0;
@@ -308,7 +309,6 @@ async function boot(): Promise<void> {
     viewmodel.setWeaponKind(settings.weaponKind);
     viewmodel.toggleFlashlight(true);
 
-    prevHp = sim.player_hp();
     prevGrenadeCount = sim.grenade_count();
     sim.start_mission();
 
@@ -348,7 +348,6 @@ async function boot(): Promise<void> {
     const prevShots = sim.shots_fired();
     const fireCode = sim.fire();
     if (fireCode === 3) {
-      audio.playDryFire();
       return;
     }
     if (sim.shots_fired() === prevShots) {
@@ -411,7 +410,7 @@ async function boot(): Promise<void> {
   const input = new TacticalInput(canvas, {
     onFire: fireShot,
     onReload: () => {
-      if (sim.reload()) audio.playReload();
+      sim.reload();
     },
     onInteract: () => {
       if (chapterOver || !input.isLocked()) return;
@@ -570,6 +569,13 @@ async function boot(): Promise<void> {
   bindRange('set-sens', 'val-sens', (v) => v.toFixed(2), 'sensitivity', settings.sensitivity);
   bindRange('set-ads', 'val-ads', (v) => v.toFixed(2), 'adsMult', settings.adsMult);
   bindRange('set-fov', 'val-fov', (v) => `${Math.round(v)}°`, 'baseFov', settings.baseFov);
+  bindRange(
+    'set-motion',
+    'val-motion',
+    (v) => `${Math.round(v * 100)}%`,
+    'cameraMotion',
+    settings.cameraMotion
+  );
   bindRange('set-distort', 'val-distort', (v) => `${Math.round(v * 100)}%`, 'distortion', settings.distortion);
   bindRange('set-master', 'val-master', (v) => `${Math.round(v * 100)}%`, 'masterVol', settings.masterVol);
   bindRange('set-amb', 'val-amb', (v) => `${Math.round(v * 100)}%`, 'ambienceVol', settings.ambienceVol);
@@ -716,42 +722,61 @@ async function boot(): Promise<void> {
       showToast('EPINEPHRINE INJECTED (+45 VITALS)', 1.8);
     }
 
-    // Hurt / Claw Slash detection + directional edge flash
-    if (snap.playerHp < prevHp - 0.5) {
-      audio.playZombieClawHit();
-      bloodDropsOverlay = Math.min(1.0, bloodDropsOverlay + 0.65);
+    // Consume deterministic Rust/WASM events via FeelDirector (no JS nearest-bot guessing)
+    feelDirector.processFrame(
+      sim,
+      wasmMemory,
+      snap.camYaw,
+      snap.camX,
+      snap.camY,
+      snap.camZ,
+      snap.adsBlend,
+      {
+        addCameraTrauma: (amt) => camRig.addTrauma(amt),
+        addLandingDip: (mag) => camRig.addLandingDip(mag),
+        triggerViewmodelShot: (kind, ads) => viewmodel.triggerShotImpulse(kind, ads),
+        triggerViewmodelDryFire: () => viewmodel.triggerDryFire(),
+        triggerViewmodelHurtShove: (sideDot, mag) => viewmodel.triggerHurtShove(sideDot, mag),
+        onDryFire: () => audio.playDryFire(),
+        onReload: (ev) => audio.playReload(ev.id),
+        onShot: (ev) => {
+          if (ev.id === 2) audio.playShotgunPump();
+        },
+        onFootstep: (ev) => {
+          if (!playingActive) return;
+          const outdoor = snap.camZ > 22 || Math.abs(snap.camX) > 26;
+          audio.playFootstep(ev.mag * 5.45, ev.id === 1, outdoor ? 'sand' : 'stone');
+        },
+        onLand: (ev) => {
+          if (!playingActive) return;
+          const outdoor = snap.camZ > 22 || Math.abs(snap.camX) > 26;
+          audio.playFootstep(4.6 + ev.mag * 2.0, false, outdoor ? 'sand' : 'stone');
+        },
+        onPlayerHurt: (ev) => {
+          audio.playPlayerHurt(ev.mag);
+          bloodDropsOverlay = Math.min(1.0, bloodDropsOverlay + 0.55 * ev.mag);
+          // ev.dx/ev.dz point away from attacker; negate to point toward attacker
+          const toAtkX = -ev.dx;
+          const toAtkZ = -ev.dz;
+          const dotFwd = toAtkX * -Math.sin(snap.camYaw) + toAtkZ * -Math.cos(snap.camYaw);
+          const dotRight = toAtkX * Math.cos(snap.camYaw) + toAtkZ * -Math.sin(snap.camYaw);
+          const dirCls =
+            Math.abs(dotRight) >= Math.abs(dotFwd)
+              ? dotRight > 0
+                ? 'dir-right'
+                : 'dir-left'
+              : dotFwd > 0
+                ? 'dir-top'
+                : 'dir-bottom';
+          dirHitEl.className = `dir-hit ${dirCls}`;
+          dirHitTimer = 0.38;
+        },
+        onBotAttackStart: (ev) => {
+          if (playingActive) audio.playZombieAttack(ev.x, ev.y, ev.z, 0, false);
+        },
+      }
+    );
 
-      let bestDistSq = Infinity;
-      let hitDx = 0;
-      let hitDz = 0;
-      const bCount = sim.bot_count();
-      for (let i = 0; i < bCount; i++) {
-        if (sim.bot_state(i) === 4) continue;
-        const dx = sim.bot_x(i) - snap.camX;
-        const dz = sim.bot_z(i) - snap.camZ;
-        const dSq = dx * dx + dz * dz;
-        if (dSq < bestDistSq) {
-          bestDistSq = dSq;
-          hitDx = dx;
-          hitDz = dz;
-        }
-      }
-      if (bestDistSq < 12 * 12) {
-        const dotFwd = hitDx * -Math.sin(snap.camYaw) + hitDz * -Math.cos(snap.camYaw);
-        const dotRight = hitDx * Math.cos(snap.camYaw) + hitDz * -Math.sin(snap.camYaw);
-        const dirCls =
-          Math.abs(dotRight) >= Math.abs(dotFwd)
-            ? dotRight > 0
-              ? 'dir-right'
-              : 'dir-left'
-            : dotFwd > 0
-              ? 'dir-top'
-              : 'dir-bottom';
-        dirHitEl.className = `dir-hit ${dirCls}`;
-        dirHitTimer = 0.38;
-      }
-    }
-    prevHp = snap.playerHp;
     bloodDropsOverlay = Math.max(0, bloodDropsOverlay - dt * 0.28);
     if (hitConfirmTimer > 0) {
       hitConfirmTimer = Math.max(0, hitConfirmTimer - dt);
@@ -764,13 +789,6 @@ async function boot(): Promise<void> {
       if (dirHitTimer <= 0) {
         dirHitEl.className = 'dir-hit';
       }
-    }
-
-    // Footstep cadence from stride phase
-    const stepCycle = Math.floor(snap.walkPhase / Math.PI);
-    if (stepCycle !== prevStepPhase && snap.playerSpeed > 0.7 && playingActive) {
-      prevStepPhase = stepCycle;
-      audio.playFootstep(snap.playerSpeed, lastCrouch);
     }
 
     // Death check
@@ -796,6 +814,7 @@ async function boot(): Promise<void> {
       dt,
       elapsedSec,
       baseFov: settings.baseFov,
+      cameraMotion: settings.cameraMotion,
       isLocked: playingActive,
       matchEnded: chapterOver,
       isCountdown: false,
@@ -838,6 +857,7 @@ async function boot(): Promise<void> {
 
     viewmodel.setVisible(showViewmodel);
     if (showViewmodel) {
+      viewmodel.setAmmoLockState(snap.ammo, snap.isReloading);
       viewmodel.update({
         camera,
         dt,

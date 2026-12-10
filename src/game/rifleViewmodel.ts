@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FEEL_CONFIG } from '../core/feelConfig.ts';
 import { AssetStore } from '../engine/assets.ts';
 
 const VOLUMETRIC_VERT = /* glsl */ `
@@ -362,6 +363,21 @@ export class RifleViewmodel {
   private swayVelYaw = 0;
   private swayVelPitch = 0;
 
+  // Second-order recoil & hurt-shove spring state
+  private recZ = 0;
+  private recZVel = 0;
+  private recPitch = 0;
+  private recPitchVel = 0;
+  private recRoll = 0;
+  private recRollVel = 0;
+  private dryFireTimer = 0;
+  private shoveX = 0;
+  private shoveXVel = 0;
+  private shoveRoll = 0;
+  private shoveRollVel = 0;
+  private shotParity = 0;
+  private boltLocked = false;
+
   private constructor(
     scene: THREE.Scene,
     mk18Mesh: THREE.Group,
@@ -684,6 +700,31 @@ export class RifleViewmodel {
     return this.flashlightEnabled;
   }
 
+  triggerShotImpulse(weaponKind: number, adsBlend: number): void {
+    const k = Math.max(0, Math.min(2, weaponKind | 0));
+    const adsScale = THREE.MathUtils.lerp(1.0, 0.62, adsBlend);
+    this.recZVel += FEEL_CONFIG.viewmodel.kickBackZ[k] * 14.0 * adsScale;
+    this.recPitchVel += FEEL_CONFIG.viewmodel.kickPitchRad[k] * 14.0 * adsScale;
+    this.shotParity = (this.shotParity + 1) & 1;
+    const rollSign = this.shotParity === 0 ? 1 : -1;
+    this.recRollVel += rollSign * FEEL_CONFIG.viewmodel.kickRollRad * 14.0 * adsScale;
+  }
+
+  triggerDryFire(): void {
+    this.dryFireTimer = 0.14;
+  }
+
+  triggerHurtShove(sideDot: number, mag: number): void {
+    const dir = sideDot >= 0 ? 1 : -1;
+    const s = FEEL_CONFIG.viewmodel.hurtShoveScale * Math.min(1.5, mag);
+    this.shoveXVel += dir * s * 16.0;
+    this.shoveRollVel -= dir * 0.42 * 14.0 * Math.min(1.4, mag);
+  }
+
+  setAmmoLockState(ammo: number, isReloading: boolean): void {
+    this.boltLocked = ammo === 0 && !isReloading;
+  }
+
   setFlashlightBatteryFactor(scale: number): void {
     this.batteryScale = Math.max(0, Math.min(1.2, scale));
     if (this.flashlightEnabled) {
@@ -777,6 +818,22 @@ export class RifleViewmodel {
 
     const subDt = Math.min(params.dt, 0.033);
     if (this.grenadeAnimTimer > 0) this.grenadeAnimTimer = Math.max(0, this.grenadeAnimTimer - subDt);
+    if (this.dryFireTimer > 0) this.dryFireTimer = Math.max(0, this.dryFireTimer - subDt);
+
+    // 2nd-order viewmodel recoil & hurt-shove springs
+    const rK = FEEL_CONFIG.viewmodel.recoilStiffness;
+    const rD = FEEL_CONFIG.viewmodel.recoilDamping;
+    this.recZVel += (-this.recZ * rK - this.recZVel * rD) * subDt;
+    this.recZ += this.recZVel * subDt;
+    this.recPitchVel += (-this.recPitch * rK - this.recPitchVel * rD) * subDt;
+    this.recPitch += this.recPitchVel * subDt;
+    this.recRollVel += (-this.recRoll * rK - this.recRollVel * rD) * subDt;
+    this.recRoll += this.recRollVel * subDt;
+
+    this.shoveXVel += (-this.shoveX * 190 - this.shoveXVel * 18) * subDt;
+    this.shoveX += this.shoveXVel * subDt;
+    this.shoveRollVel += (-this.shoveRoll * 190 - this.shoveRollVel * 18) * subDt;
+    this.shoveRoll += this.shoveRollVel * subDt;
     if (this.inspectTimer > 0) {
       if (params.adsBlend > 0.25 || params.isReloading || params.kickback > 0.015) {
         this.inspectTimer = 0;
@@ -817,9 +874,15 @@ export class RifleViewmodel {
     const adsY = -this.sightYs[this.activeKind];
     const adsZ = -0.32;
 
-    let px = THREE.MathUtils.lerp(hipX, adsX, params.adsBlend) + bobX;
+    let px = THREE.MathUtils.lerp(hipX, adsX, params.adsBlend) + bobX + this.shoveX;
     let py = THREE.MathUtils.lerp(hipY, adsY, params.adsBlend) + bobY + breathY - params.landingImpulse * 0.45;
-    let pz = THREE.MathUtils.lerp(hipZ, adsZ, params.adsBlend) + params.kickback;
+    let pz = THREE.MathUtils.lerp(hipZ, adsZ, params.adsBlend) + params.kickback + this.recZ;
+
+    if (this.dryFireTimer > 0) {
+      const df = Math.sin((this.dryFireTimer / 0.14) * Math.PI);
+      py -= df * 0.012;
+      pz += df * 0.008;
+    }
 
     // Draw/equip curve
     if (params.drawProgress < 1.0) {
@@ -834,9 +897,14 @@ export class RifleViewmodel {
     py += sprintAmt * 0.04;
     pz += sprintAmt * 0.05;
 
-    let rx = this.swayPitch + params.kickback * 1.1 + sprintAmt * 0.38;
+    let rx = this.swayPitch + params.kickback * 1.1 + this.recPitch + sprintAmt * 0.38;
     let ry = this.swayYaw + sprintAmt * 0.52;
-    let rz = -this.swayYaw * 0.45 + params.recoilRoll + sprintAmt * 0.22;
+    let rz = -this.swayYaw * 0.45 + params.recoilRoll + this.recRoll + this.shoveRoll + sprintAmt * 0.22;
+
+    if (this.boltLocked && params.adsBlend < 0.4) {
+      // Subtle empty-mag bolt-lock cant cue
+      rz -= 0.085;
+    }
 
     // CQB Wall-Obstruction High-Ready Compression (prevents muzzle clipping into cover)
     if (params.wallObstruction > 0.01) {

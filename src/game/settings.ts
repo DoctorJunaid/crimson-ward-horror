@@ -5,6 +5,7 @@ export interface PlayerSettings {
   sensitivity: number; // multiplier around default (1.0 = 0.0021)
   adsMult: number;
   baseFov: number;
+  cameraMotion: number; // 0..1 accessibility scale for bob/shake/roll
   distortion: number; // 0..1
   grain: boolean;
   masterVol: number; // 0..1
@@ -26,6 +27,7 @@ export function getDefaultSettings(): PlayerSettings {
     sensitivity: 1.0,
     adsMult: 0.65,
     baseFov: 74,
+    cameraMotion: 1.0,
     distortion: 0.78,
     grain: true,
     masterVol: 0.88,
@@ -51,6 +53,10 @@ export function loadSettings(): PlayerSettings {
       ...def,
       ...parsed,
       weaponKind: parsed.weaponKind === 1 || parsed.weaponKind === 2 ? parsed.weaponKind : 0,
+      cameraMotion:
+        typeof parsed.cameraMotion === 'number'
+          ? Math.max(0, Math.min(1, parsed.cameraMotion))
+          : def.cameraMotion,
       adsToggle: Boolean(parsed.adsToggle),
       crouchToggle: Boolean(parsed.crouchToggle),
       invertY: Boolean(parsed.invertY),

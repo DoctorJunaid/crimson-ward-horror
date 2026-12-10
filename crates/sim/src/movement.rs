@@ -53,6 +53,7 @@ pub struct PlayerMovement {
     pub lean_world_offset: Vec3,
     pub landing_impulse: f32,
     pub landing_vel: f32,
+    pub landed_mag: f32,
     pub step_offset_y: f32,
     pub footstep_triggered: bool,
     pub slide_timer: f32,
@@ -85,6 +86,7 @@ impl Default for PlayerMovement {
             lean_world_offset: Vec3::default(),
             landing_impulse: 0.0,
             landing_vel: 0.0,
+            landed_mag: 0.0,
             step_offset_y: 0.0,
             footstep_triggered: false,
             slide_timer: 0.0,
@@ -118,6 +120,7 @@ impl PlayerMovement {
         self.lean_world_offset = Vec3::default();
         self.landing_impulse = 0.0;
         self.landing_vel = 0.0;
+        self.landed_mag = 0.0;
         self.step_offset_y = 0.0;
         self.footstep_triggered = false;
         self.slide_timer = 0.0;
@@ -139,6 +142,7 @@ impl PlayerMovement {
         self.grounded = true;
         self.landing_impulse = 0.0;
         self.landing_vel = 0.0;
+        self.landed_mag = 0.0;
         self.step_offset_y = 0.0;
         self.slide_timer = 0.0;
         self.slide_cooldown = 0.0;
@@ -401,9 +405,11 @@ impl PlayerMovement {
             .add(disp_vel.scale(dt))
             .clamp(self.bounds_min, self.bounds_max);
 
+        self.landed_mag = 0.0;
         if next_pos.y <= 0.0 {
             if !self.grounded && self.vel_y < -2.2 {
                 self.landing_vel += (-self.vel_y * 0.24).min(1.65);
+                self.landed_mag = ((-self.vel_y - 2.2) / 9.0).clamp(0.15, 1.0);
                 self.footstep_triggered = true;
             }
             next_pos.y = 0.0;

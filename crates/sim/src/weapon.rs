@@ -277,7 +277,7 @@ impl WeaponState {
         self.muzzle_flash_timer = 0.042;
         self.exposure_spike = if self.kind == WeaponKind::M870 { 1.15 } else { 0.85 };
 
-        let n = self.shot_index as f32;
+        let n = self.shot_index as usize;
         self.shot_index = self.shot_index.wrapping_add(1);
         let hell_recoil = if hell_mode && !pvp_mode { 0.62 } else { 1.0 };
         let kind_recoil = match self.kind {
@@ -286,9 +286,48 @@ impl WeaponState {
             WeaponKind::M870 => 1.48,
         };
         let ads_mult = (1.0 - ads_blend * 0.52) * hell_recoil * kind_recoil;
-        let climb = (0.011 + 0.004 * (n * 0.4).sin().abs()) * ads_mult;
-        let sway = (n * 1.25).sin() * 0.007 * ads_mult;
-        let roll_kick = (n * 1.8).cos() * 0.022 * ads_mult;
+
+        // Deterministic per-weapon recoil pattern table: (pitch, yaw, roll)
+        const MK18_PATTERN: [(f32, f32, f32); 12] = [
+            (0.013, 0.0012, -0.016),
+            (0.014, -0.0020, 0.018),
+            (0.015, 0.0032, -0.020),
+            (0.015, 0.0040, 0.021),
+            (0.014, -0.0035, -0.019),
+            (0.013, -0.0048, 0.022),
+            (0.014, 0.0028, -0.018),
+            (0.015, 0.0052, 0.020),
+            (0.013, -0.0030, -0.021),
+            (0.014, -0.0054, 0.019),
+            (0.015, 0.0042, -0.022),
+            (0.014, 0.0018, 0.017),
+        ];
+        const MP7_PATTERN: [(f32, f32, f32); 10] = [
+            (0.009, 0.0015, -0.012),
+            (0.010, -0.0024, 0.014),
+            (0.011, 0.0030, -0.015),
+            (0.011, 0.0022, 0.016),
+            (0.010, -0.0036, -0.014),
+            (0.011, -0.0028, 0.015),
+            (0.012, 0.0038, -0.017),
+            (0.011, 0.0014, 0.013),
+            (0.012, -0.0040, -0.016),
+            (0.010, 0.0025, 0.014),
+        ];
+        const M870_PATTERN: [(f32, f32, f32); 4] = [
+            (0.024, 0.0030, -0.028),
+            (0.026, -0.0042, 0.030),
+            (0.025, 0.0036, -0.026),
+            (0.027, -0.0032, 0.032),
+        ];
+        let (p_step, y_step, r_step) = match self.kind {
+            WeaponKind::Mk18 => MK18_PATTERN[n % MK18_PATTERN.len()],
+            WeaponKind::Mp7 => MP7_PATTERN[n % MP7_PATTERN.len()],
+            WeaponKind::M870 => M870_PATTERN[n % M870_PATTERN.len()],
+        };
+        let climb = p_step * ads_mult;
+        let sway = y_step * ads_mult;
+        let roll_kick = r_step * ads_mult;
 
         self.recoil_pitch = (self.recoil_pitch + climb).min(0.14);
         self.recoil_yaw = (self.recoil_yaw + sway).clamp(-0.07, 0.07);

@@ -4,3 +4,4 @@ target
 .tmp-assets
 .DS_Store
 *.log
+raw_assets/

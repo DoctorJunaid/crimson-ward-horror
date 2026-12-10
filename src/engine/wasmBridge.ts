@@ -221,16 +221,65 @@ export interface SimEngineHandle {
   bot_crippled(index: number): boolean;
   bot_last_hit_zone(index: number): number;
   bot_attack_windup(index: number): number;
+  events_ptr(): number;
+  events_len(): number;
+  event_stride(): number;
+  clear_events(): void;
+  emit_world_event(
+    kind: number,
+    id: number,
+    x: number,
+    y: number,
+    z: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    mag: number,
+    zone: number
+  ): void;
+}
+
+export const enum SimEvKind {
+  PlayerHurt = 1,
+  BotHit = 2,
+  BotKilled = 3,
+  BotCrippled = 4,
+  BotAttackStart = 5,
+  BotAttackHit = 6,
+  Footstep = 7,
+  Land = 8,
+  Vault = 9,
+  Shot = 10,
+  Reload = 11,
+  DryFire = 12,
+  Explosion = 13,
+  PickUp = 14,
+  DoorOpen = 15,
+  Breaker = 16,
+}
+
+export interface SimEvent {
+  kind: SimEvKind;
+  id: number;
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dy: number;
+  dz: number;
+  mag: number;
+  zone: number;
 }
 
 interface WasmPackageModule {
-  default: () => Promise<unknown>;
+  default: () => Promise<{ memory?: WebAssembly.Memory } | unknown>;
   SimEngine: new () => SimEngineHandle;
 }
 
 export interface WasmBridgeResult {
   status: WasmStatus;
   engine: SimEngineHandle | null;
+  memory: WebAssembly.Memory | null;
 }
 
 const wasmModules = import.meta.glob<WasmPackageModule>('../wasm/pkg/bodycam_sim.js');
@@ -238,16 +287,48 @@ const wasmModules = import.meta.glob<WasmPackageModule>('../wasm/pkg/bodycam_sim
 export async function initWasmSimulation(): Promise<WasmBridgeResult> {
   const loader = wasmModules['../wasm/pkg/bodycam_sim.js'];
   if (!loader) {
-    return { status: 'pending-wasm-build', engine: null };
+    return { status: 'pending-wasm-build', engine: null, memory: null };
   }
 
   try {
     const mod = await loader();
-    await mod.default();
+    const exportsObj = (await mod.default()) as { memory?: WebAssembly.Memory } | undefined;
+    const memory = exportsObj?.memory instanceof WebAssembly.Memory ? exportsObj.memory : null;
     const engine = new mod.SimEngine();
-    return { status: 'ready', engine };
+    return { status: 'ready', engine, memory };
   } catch (err) {
     console.error('Failed to initialize WASM simulation:', err);
-    return { status: 'error', engine: null };
+    return { status: 'error', engine: null, memory: null };
   }
+}
+
+export function drainSimEvents(
+  engine: SimEngineHandle,
+  memory: WebAssembly.Memory | null,
+  out: SimEvent[]
+): SimEvent[] {
+  out.length = 0;
+  if (!memory) return out;
+  const count = engine.events_len();
+  if (count <= 0) return out;
+  const stride = engine.event_stride();
+  const ptr = engine.events_ptr();
+  const view = new Float32Array(memory.buffer, ptr, count * stride);
+  for (let i = 0; i < count; i++) {
+    const base = i * stride;
+    out.push({
+      kind: view[base] as SimEvKind,
+      id: view[base + 1],
+      x: view[base + 2],
+      y: view[base + 3],
+      z: view[base + 4],
+      dx: view[base + 5],
+      dy: view[base + 6],
+      dz: view[base + 7],
+      mag: view[base + 8],
+      zone: view[base + 9],
+    });
+  }
+  engine.clear_events();
+  return out;
 }
