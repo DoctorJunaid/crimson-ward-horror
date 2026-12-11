@@ -8,6 +8,9 @@
     />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" content="#070809" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <title>CRIMSON WARD — Chapter I: The Signal at St. Jude's</title>
     <meta
       name="description"
@@ -249,6 +252,17 @@
         </div>
       </div>
 
+      <!-- Diegetic Evil Within Stealth Eye Indicator (visible when crouched or sensing danger) -->
+      <div id="hud-stealth-eye" class="stealth-eye state-hidden hidden mono" aria-live="polite">
+        <svg class="se-svg" viewBox="0 0 44 22" width="38" height="19" aria-hidden="true">
+          <path class="se-lid" d="M3 11 Q22 2 41 11 Q22 20 3 11 Z" fill="none" stroke="currentColor" stroke-width="1.6" />
+          <line class="se-closed-bar" x1="6" y1="11" x2="38" y2="11" stroke="currentColor" stroke-width="1.6" />
+          <circle class="se-iris" cx="22" cy="11" r="4.8" fill="none" stroke="currentColor" stroke-width="1.5" />
+          <circle class="se-pupil" cx="22" cy="11" r="2.1" fill="currentColor" />
+        </svg>
+        <span id="stealth-eye-label" class="se-label">HIDDEN</span>
+      </div>
+
       <!-- Center: AAA Dynamic Weapon-Specific Reticle + Contextual Interact + Cinema Subtitles -->
       <div id="crosshair" class="crosshair mode-carbine focused" data-mode="carbine" data-gap="7">
         <svg id="crosshair-svg" viewBox="-70 -70 140 140" width="140" height="140" aria-hidden="true">
@@ -288,6 +302,9 @@
         </svg>
         <span class="gw-tag">[!] FRAG</span>
         <span id="grenade-warn-dist" class="gw-dist">4.2M</span>
+      </div>
+      <div id="hud-takedown" class="takedown-prompt hidden mono" role="status" aria-live="polite">
+        [T] / [E] SILENT TAKEDOWN
       </div>
       <div id="hud-interact" class="interact-prompt hidden">[E] INTERACT</div>
       <div id="hud-toast" class="toast-banner hidden"></div>
@@ -341,7 +358,7 @@
       </div>
 
       <div id="hud-keyhints" class="hud-keyhints mono">
-        1-3 Weapon &middot; G Frag &middot; F Lamp &middot; V Syringe &middot; E Interact &middot; M Map &middot; J Archive &middot; U Unstuck
+        1-3 Weapon &middot; C Stealth &middot; T Takedown &middot; G Frag &middot; F Lamp &middot; V Syringe &middot; E Interact &middot; M Map
       </div>
 
       <!-- PUBG Mobile-Style Ergonomic Multi-Touch Control Overlay -->
@@ -361,8 +378,13 @@
 
         <div id="touch-look-pad" class="touch-look-pad"></div>
 
-        <!-- Top-Right Compact Utility Buttons (Map / Archive / Pause) -->
+        <!-- Top-Right Compact Utility Buttons (Fullscreen / Map / Lamp / Pause) -->
         <div class="mob-top-tools">
+          <button id="mob-fs-btn" class="mob-mini-btn mob-fs-btn mono" type="button" aria-label="Toggle Fullscreen" title="Fullscreen">
+            <svg viewBox="0 0 20 20" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" />
+            </svg>
+          </button>
           <button id="mob-map-btn" class="mob-mini-btn mono" type="button" aria-label="Blueprint Map">MAP</button>
           <button id="mob-lamp-btn" class="mob-mini-btn active mono" type="button" aria-label="Flashlight">LAMP</button>
           <button id="mob-pause-btn" class="mob-mini-btn mono" type="button" aria-label="Pause Menu">II</button>
@@ -528,6 +550,31 @@
             <span>MAIN MENU</span>
           </button>
         </div>
+      </div>
+    </div>
+
+    <!-- Mobile Landscape & Fullscreen Immersion Gate (shown in portrait on touch devices) -->
+    <div id="mobile-rotate-gate" class="rotate-gate hidden" role="dialog" aria-label="Rotate to Landscape">
+      <div class="rotate-card">
+        <div class="rotate-icon" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="54" height="54" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="10" y="18" width="44" height="28" rx="3" stroke="rgba(207,200,186,0.75)" />
+            <circle cx="49" cy="32" r="1.6" fill="#b82424" stroke="none" />
+            <path d="M22 10a22 22 0 0 1 20 0M42 10l-4-2M42 10l-2 4" stroke="#c98a3b" />
+          </svg>
+        </div>
+        <div class="kicker crimson">IMMERSIVE WIDESCREEN PROTOCOL</div>
+        <h2 class="rotate-title">ROTATE TO LANDSCAPE</h2>
+        <p class="rotate-desc">
+          Turn your phone sideways or tap below to launch edge-to-edge 16:9 fullscreen mode with zero browser bars.
+        </p>
+        <button id="rotate-enter-btn" class="ew-nav-item ew-primary rotate-cta" type="button">
+          <span class="ew-slash" aria-hidden="true"></span>
+          <span>ENTER FULLSCREEN LANDSCAPE</span>
+        </button>
+        <button id="rotate-dismiss-btn" class="rotate-skip mono" type="button">
+          CONTINUE WITHOUT ROTATING
+        </button>
       </div>
     </div>
 

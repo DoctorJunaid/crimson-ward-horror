@@ -1,3 +1,4 @@
+import { computeMobileTouchLookDelta } from '../core/mobileViewport.ts';
 import type { GraphicsPreset } from '../engine/presets.ts';
 
 export interface InputCallbacks {
@@ -31,7 +32,7 @@ export class TacticalInput {
   private baseSens = 0.0021;
   private adsMult = 0.65;
   private adsToggleMode = false;
-  private crouchToggleMode = false;
+  private crouchToggleMode = true;
   private invertY = false;
   private adsToggled = false;
   private crouchToggled = false;
@@ -121,10 +122,9 @@ export class TacticalInput {
 
   addTouchLook(dx: number, dy: number): void {
     if (!this.locked && !this.virtualLocked) return;
-    // Slightly higher angular responsiveness for thumb swipes (PUBG Mobile camera feel)
-    const touchGain = 1.48;
-    this.accumDx += Math.max(-160, Math.min(160, dx * touchGain));
-    this.accumDy += Math.max(-160, Math.min(160, dy * touchGain));
+    const { outDx, outDy } = computeMobileTouchLookDelta(dx, dy, window.innerWidth || 844);
+    this.accumDx += outDx;
+    this.accumDy += outDy;
   }
 
   setTouchFire(channel: 'left' | 'right', down: boolean): void {

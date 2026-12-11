@@ -13,7 +13,7 @@
     "pack-zombies": "node scripts/pack-zombie-clips.mjs",
     "check:budget": "node scripts/check-budget.mjs",
     "test:sim": "cargo test --manifest-path crates/sim/Cargo.toml",
-    "test": "node --test src/core/careerStats.test.mjs src/horror/zombieAnimatorState.test.mjs src/game/viewmodelAnimatorState.test.mjs src/core/playerCollision.test.mjs src/core/dynamicAim.test.mjs src/core/staminaSystem.test.mjs src/core/zombieNavigation.test.mjs src/core/grenadePhysics.test.mjs",
+    "test": "node --test src/core/careerStats.test.mjs src/horror/zombieAnimatorState.test.mjs src/game/viewmodelAnimatorState.test.mjs src/core/playerCollision.test.mjs src/core/dynamicAim.test.mjs src/core/staminaSystem.test.mjs src/core/zombieNavigation.test.mjs src/core/grenadePhysics.test.mjs src/core/stealthAndArchetypes.test.mjs src/core/mobileViewport.test.mjs",
     "verify": "npm run test && npm run test:sim && npm run build && npm run check:budget"
   },
   "dependencies": {

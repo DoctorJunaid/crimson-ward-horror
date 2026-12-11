@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WebGPURenderer } from 'three/webgpu';
+import { computeViewportMetrics } from '../core/mobileViewport.ts';
 import { PRESET_CONFIGS, type GraphicsPreset, type PresetConfig } from './presets.ts';
 
 export type RenderBackendName = 'WebGPU' | 'WebGL2';
@@ -7,6 +8,7 @@ export type RenderBackendName = 'WebGPU' | 'WebGL2';
 export interface UnifiedRenderer {
   backendName: RenderBackendName;
   isSoftwareGl: boolean;
+  isMobileGpu: boolean;
   maxAnisotropy: number;
   webglRenderer: THREE.WebGLRenderer | null;
   webgpuRenderer: WebGPURenderer | null;
@@ -17,6 +19,16 @@ export interface UnifiedRenderer {
   render(scene: THREE.Scene, camera: THREE.Camera): void;
   setExposure(exposure: number): void;
   dispose(): void;
+}
+
+function detectMobileHardware(): boolean {
+  if (typeof window === 'undefined') return false;
+  const coarse = window.matchMedia?.('(pointer: coarse)')?.matches ?? false;
+  const touchPts = navigator.maxTouchPoints ?? 0;
+  const ua = navigator.userAgent || '';
+  const mobileUa = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(ua);
+  const shortSide = Math.min(window.screen?.width || window.innerWidth, window.screen?.height || window.innerHeight);
+  return mobileUa || (coarse && touchPts > 0 && shortSide <= 960);
 }
 
 function detectSoftwareGl(): boolean {
@@ -39,6 +51,7 @@ export async function createUnifiedRenderer(
 ): Promise<UnifiedRenderer> {
   const cfg = PRESET_CONFIGS[initialPreset];
   const isSoftwareGl = detectSoftwareGl();
+  const isMobileGpu = detectMobileHardware();
 
   const navGpu = (
     navigator as Navigator & {
@@ -46,7 +59,10 @@ export async function createUnifiedRenderer(
     }
   ).gpu;
 
-  if (navGpu && !isSoftwareGl) {
+  // On desktop GPUs use WebGPU when available; on mobile phones (Snapdragon Adreno / Dimensity Mali)
+  // prefer direct hardware-accelerated WebGL2 (ANGLE/Vulkan ES3) to avoid mobile WebGPU multi-pass
+  // render-target stalls & shader pipeline hitching.
+  if (navGpu && !isSoftwareGl && !isMobileGpu) {
     try {
       const adapter = await navGpu.requestAdapter({
         powerPreference: 'high-performance',
@@ -62,33 +78,48 @@ export async function createUnifiedRenderer(
 
         webgpu.toneMapping = THREE.ACESFilmicToneMapping;
         webgpu.toneMappingExposure = 0.86;
-        webgpu.shadowMap.enabled = true;
+        webgpu.shadowMap.enabled = cfg.flashlightShadows || cfg.overheadShadows;
         webgpu.shadowMap.type = THREE.PCFShadowMap;
 
         const isGpu =
           'isWebGPUBackend' in webgpu.backend &&
           Boolean((webgpu.backend as { isWebGPUBackend?: boolean }).isWebGPUBackend);
         const backendName: RenderBackendName = isGpu ? 'WebGPU' : 'WebGL2';
+        let activePresetCfg: PresetConfig = cfg;
         let currentDpr = Math.min(window.devicePixelRatio || 1, cfg.dprCap);
 
-        const apply = (preset: GraphicsPreset): PresetConfig => {
-          const next = PRESET_CONFIGS[preset];
-          currentDpr = Math.min(window.devicePixelRatio || 1, next.dprCap);
+        const syncSize = (w: number, h: number) => {
+          const metrics = computeViewportMetrics(
+            w,
+            h,
+            window.devicePixelRatio || 1,
+            activePresetCfg.dprCap,
+            false
+          );
+          currentDpr = metrics.effectiveDpr;
           webgpu.setPixelRatio(currentDpr);
-          webgpu.setSize(window.innerWidth, window.innerHeight, false);
-          return next;
+          webgpu.setSize(metrics.cssWidth, metrics.cssHeight, false);
+        };
+
+        const apply = (preset: GraphicsPreset): PresetConfig => {
+          activePresetCfg = PRESET_CONFIGS[preset];
+          webgpu.shadowMap.enabled =
+            activePresetCfg.flashlightShadows || activePresetCfg.overheadShadows;
+          syncSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
+          return activePresetCfg;
         };
         apply(initialPreset);
 
         return {
           backendName,
           isSoftwareGl: false,
+          isMobileGpu: false,
           maxAnisotropy: 8,
           webglRenderer: null,
           webgpuRenderer: webgpu,
           getPixelRatio: () => currentDpr,
           resize(w: number, h: number) {
-            webgpu.setSize(w, h, false);
+            syncSize(w, h);
           },
           applyPreset: apply,
           async precompile(scene: THREE.Scene, camera: THREE.Camera) {
@@ -112,37 +143,61 @@ export async function createUnifiedRenderer(
 
   const webgl = new THREE.WebGLRenderer({
     canvas,
-    antialias: !isSoftwareGl && cfg.antialias,
+    antialias: !isSoftwareGl && !isMobileGpu && cfg.antialias,
     powerPreference: 'high-performance',
+    stencil: false,
+    depth: true,
+    alpha: false,
+    preserveDrawingBuffer: false,
   });
   webgl.toneMapping = THREE.ACESFilmicToneMapping;
   webgl.toneMappingExposure = 0.86;
   webgl.outputColorSpace = THREE.SRGBColorSpace;
-  webgl.shadowMap.enabled = !isSoftwareGl;
+  webgl.shadowMap.enabled = !isSoftwareGl && (cfg.flashlightShadows || cfg.overheadShadows);
   webgl.shadowMap.type = THREE.PCFShadowMap;
 
+  let activePresetCfg: PresetConfig = cfg;
   let currentDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, cfg.dprCap);
-  const apply = (preset: GraphicsPreset): PresetConfig => {
-    const next = PRESET_CONFIGS[preset];
-    currentDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, next.dprCap);
-    webgl.shadowMap.enabled = !isSoftwareGl && (next.flashlightShadows || next.overheadShadows);
+
+  const syncSize = (w: number, h: number) => {
+    const mobileFast = isMobileGpu && activePresetCfg.id === 'Fast';
+    const metrics = computeViewportMetrics(
+      w,
+      h,
+      isSoftwareGl ? 1 : window.devicePixelRatio || 1,
+      isSoftwareGl ? 1 : activePresetCfg.dprCap,
+      mobileFast
+    );
+    currentDpr = metrics.effectiveDpr;
     webgl.setPixelRatio(currentDpr);
-    webgl.setSize(window.innerWidth, window.innerHeight, false);
+    webgl.setSize(metrics.cssWidth, metrics.cssHeight, false);
+  };
+
+  const apply = (preset: GraphicsPreset): PresetConfig => {
+    activePresetCfg = PRESET_CONFIGS[preset];
+    webgl.shadowMap.enabled =
+      !isSoftwareGl && (activePresetCfg.flashlightShadows || activePresetCfg.overheadShadows);
+    syncSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight);
     return isSoftwareGl
-      ? { ...next, postFx: false, flashlightShadows: false, overheadShadows: false }
-      : next;
+      ? { ...activePresetCfg, postFx: false, flashlightShadows: false, overheadShadows: false }
+      : activePresetCfg;
   };
   apply(initialPreset);
 
   return {
     backendName: 'WebGL2',
     isSoftwareGl,
-    maxAnisotropy: isSoftwareGl ? 1 : Math.min(8, webgl.capabilities.getMaxAnisotropy()),
+    isMobileGpu,
+    maxAnisotropy: isSoftwareGl
+      ? 1
+      : isMobileGpu
+        ? Math.min(2, webgl.capabilities.getMaxAnisotropy())
+        : Math.min(8, webgl.capabilities.getMaxAnisotropy()),
     webglRenderer: webgl,
     webgpuRenderer: null,
     getPixelRatio: () => currentDpr,
     resize(w: number, h: number) {
-      webgl.setSize(w, h, false);
+      syncSize(w, h);
     },
     applyPreset: apply,
     async precompile(scene: THREE.Scene, camera: THREE.Camera) {

@@ -235,6 +235,17 @@ export interface SimEngineHandle {
   bot_crippled(index: number): boolean;
   bot_last_hit_zone(index: number): number;
   bot_attack_windup(index: number): number;
+  bot_special_phase?(index: number): number;
+  bot_suspicion?(index: number): number;
+  set_flashlight_on?(on: boolean): void;
+  stealth_suspicion?(): number;
+  stealth_state?(): number;
+  stealth_takedown_target_kind?(): number;
+  try_stealth_takedown?(): number;
+  pop_special_cue?(): number;
+  last_cue_x?(): number;
+  last_cue_y?(): number;
+  last_cue_z?(): number;
   events_ptr(): number;
   events_len(): number;
   event_stride(): number;

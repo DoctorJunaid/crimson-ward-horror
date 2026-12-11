@@ -50,7 +50,7 @@ export function getDefaultSettings(): PlayerSettings {
     weaponKind: 0,
     difficulty: 'survival',
     adsToggle: false,
-    crouchToggle: false,
+    crouchToggle: true,
     invertY: false,
     voiceSynth: true,
     letterbox: !isTouch,
@@ -63,10 +63,13 @@ export function loadSettings(): PlayerSettings {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return def;
-    const parsed = JSON.parse(raw) as Partial<PlayerSettings>;
+    const parsed = JSON.parse(raw) as Partial<PlayerSettings> & { mobileOptV2?: boolean };
+    const isTouch = def.touchControls;
+    const needsMobileUpgrade = isTouch && !parsed.mobileOptV2;
     return {
       ...def,
       ...parsed,
+      preset: needsMobileUpgrade ? 'Fast' : parsed.preset ?? def.preset,
       weaponKind: parsed.weaponKind === 1 || parsed.weaponKind === 2 ? parsed.weaponKind : 0,
       difficulty: parsed.difficulty === 'nightmare' ? 'nightmare' : 'survival',
       cameraMotion:
@@ -74,10 +77,12 @@ export function loadSettings(): PlayerSettings {
           ? Math.max(0, Math.min(1, parsed.cameraMotion))
           : def.cameraMotion,
       adsToggle: Boolean(parsed.adsToggle),
-      crouchToggle: Boolean(parsed.crouchToggle),
+      crouchToggle:
+        typeof parsed.crouchToggle === 'boolean' ? parsed.crouchToggle : def.crouchToggle,
       invertY: Boolean(parsed.invertY),
       voiceSynth: parsed.voiceSynth !== false,
-      letterbox: parsed.letterbox !== false,
+      letterbox: needsMobileUpgrade ? false : parsed.letterbox !== false,
+      grain: needsMobileUpgrade ? false : Boolean(parsed.grain),
       touchControls:
         typeof parsed.touchControls === 'boolean' ? parsed.touchControls : def.touchControls,
     };
@@ -88,7 +93,7 @@ export function loadSettings(): PlayerSettings {
 
 export function saveSettings(s: PlayerSettings): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(s));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...s, mobileOptV2: true }));
   } catch {
     // Ignore storage quota errors
   }

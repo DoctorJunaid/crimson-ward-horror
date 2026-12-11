@@ -25,6 +25,7 @@ body {
   padding: 0;
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
   background: var(--soot);
   color: var(--bone);
@@ -33,9 +34,11 @@ body {
 }
 
 #viewport {
+  position: fixed;
+  inset: 0;
   display: block;
-  width: 100vw;
-  height: 100vh;
+  width: 100%;
+  height: 100%;
 }
 
 .hidden {
@@ -919,6 +922,88 @@ body {
   color: var(--bone-bright);
 }
 
+.stealth-eye {
+  position: fixed;
+  left: 50%;
+  top: calc(50% - 66px);
+  transform: translateX(-50%);
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  pointer-events: none;
+  color: var(--ash);
+  transition: color 0.16s ease, opacity 0.16s ease;
+  filter: drop-shadow(0 1px 6px rgba(0, 0, 0, 0.92));
+}
+
+.stealth-eye .se-label {
+  font-size: 9.5px;
+  letter-spacing: 0.24em;
+}
+
+.stealth-eye.state-hidden {
+  color: var(--ash);
+}
+
+.stealth-eye.state-hidden .se-lid,
+.stealth-eye.state-hidden .se-iris,
+.stealth-eye.state-hidden .se-pupil {
+  opacity: 0;
+}
+
+.stealth-eye.state-hidden .se-closed-bar {
+  opacity: 0.85;
+}
+
+.stealth-eye.state-caution {
+  color: var(--amber);
+}
+
+.stealth-eye.state-caution .se-closed-bar {
+  opacity: 0;
+}
+
+.stealth-eye.state-caution .se-lid {
+  opacity: 0.92;
+  transform-origin: center;
+  transform: scaleY(0.62);
+}
+
+.stealth-eye.state-caution .se-iris,
+.stealth-eye.state-caution .se-pupil {
+  opacity: 0.95;
+}
+
+.stealth-eye.state-spotted {
+  color: #dc2b2e;
+}
+
+.stealth-eye.state-spotted .se-closed-bar {
+  opacity: 0;
+}
+
+.stealth-eye.state-spotted .se-lid,
+.stealth-eye.state-spotted .se-iris,
+.stealth-eye.state-spotted .se-pupil {
+  opacity: 1;
+}
+
+.takedown-prompt {
+  position: fixed;
+  left: 50%;
+  top: 63%;
+  transform: translateX(-50%);
+  padding: 6px 16px;
+  background: rgba(14, 6, 7, 0.92);
+  border: 1px solid rgba(184, 36, 36, 0.88);
+  border-left: 3px solid var(--crimson-bright);
+  font-size: 11px;
+  letter-spacing: 0.18em;
+  color: var(--bone-bright);
+  box-shadow: 0 2px 16px rgba(140, 20, 25, 0.45);
+}
+
 .interact-prompt {
   position: fixed;
   left: 50%;
@@ -1306,7 +1391,7 @@ body {
 }
 
 /* ============================================================================
-   PUBG MOBILE-STYLE ERGONOMIC MULTI-TOUCH CONTROLS & MOBILE HUD LAYOUT
+   PUBG MOBILE-STYLE ERGONOMIC MULTI-TOUCH CONTROLS & ULTRA-CLEAN 16:9 HUD
    ============================================================================ */
 body.touch-mode,
 body.touch-mode #viewport {
@@ -1320,60 +1405,134 @@ body.touch-mode #viewport {
 body.touch-mode .hud-keyhints,
 body.touch-mode .title-controls-strip,
 body.touch-mode .hud-bottom-right .weapon-slots,
-body.touch-mode .hud-bottom-left .kit-row {
-  display: none;
+body.touch-mode .hud-bottom-left .kit-row,
+body.touch-mode .hud-top-right,
+body.touch-mode .hud-bottom-right .weapon-header,
+body.touch-mode .hud-bottom-right .battery-row,
+body.touch-mode .letterbox-bar {
+  display: none !important;
 }
 
-/* Reposition Vitals & Ammo cleanly out of thumb zones in PUBG Mobile mode */
+/* Top-Left: Ultra-compact single-row Zone + Objective + Breaker pips (never collides with Top-Center Vitals) */
+body.touch-mode .hud-top-left {
+  top: max(6px, env(safe-area-inset-top));
+  left: max(10px, calc(env(safe-area-inset-left) + 8px));
+  max-width: 31vw;
+  gap: 2px;
+}
+
+body.touch-mode .hud-zone {
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  line-height: 1.1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+body.touch-mode .hud-objective {
+  display: block;
+  max-width: 100%;
+  font-size: 8px;
+  letter-spacing: 0.08em;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  opacity: 0.85;
+}
+
+body.touch-mode .hud-breakers {
+  gap: 6px;
+  margin-top: 1px;
+  font-size: 8.5px;
+}
+
+/* Top-Center: Razor-slim Vitals & Stamina strip (<26px tall, zero screen clutter) */
 body.touch-mode .hud-bottom-left {
-  top: max(12px, env(safe-area-inset-top));
+  top: max(6px, env(safe-area-inset-top));
   bottom: auto;
   left: 50%;
   transform: translateX(-50%);
-  width: 176px;
+  width: 132px;
+  gap: 3px;
   align-items: center;
 }
 
 body.touch-mode .hud-bottom-left .vitals-row {
   width: 100%;
   justify-content: space-between;
+  align-items: baseline;
+  margin-bottom: 0;
+}
+
+body.touch-mode .hud-bottom-left .vitals-label,
+body.touch-mode .hud-bottom-left .stance-tag {
+  font-size: 8px;
+  letter-spacing: 0.12em;
 }
 
 body.touch-mode .hud-bottom-left .vitals-num {
-  font-size: 16px;
-}
-
-body.touch-mode .hud-bottom-right {
-  bottom: max(14px, env(safe-area-inset-bottom));
-  right: 50%;
-  transform: translateX(50%) translateY(-56px);
-  align-items: center;
-  text-align: center;
-}
-
-body.touch-mode .hud-bottom-right .weapon-header,
-body.touch-mode .hud-bottom-right .battery-row {
-  display: none;
-}
-
-body.touch-mode .hud-bottom-right .ammo-readout {
-  font-size: 18px;
+  font-size: 13px;
   line-height: 1;
 }
 
-body.touch-mode .hud-top-right {
-  display: none;
+body.touch-mode .hp-bar {
+  height: 4px;
 }
 
+body.touch-mode .stamina-bar {
+  height: 2px;
+}
+
+/* Bottom-Center: Compact Ammo Readout sitting cleanly above bottom-edge Weapon Tray */
+body.touch-mode .hud-bottom-right {
+  bottom: max(42px, calc(env(safe-area-inset-bottom) + 40px));
+  right: 50%;
+  transform: translateX(50%);
+  align-items: center;
+  text-align: center;
+  gap: 0;
+}
+
+body.touch-mode .hud-bottom-right .ammo-readout {
+  font-size: 13px;
+  line-height: 1;
+  padding: 2px 8px;
+  background: rgba(7, 8, 10, 0.48);
+  border: 1px solid rgba(214, 207, 192, 0.14);
+}
+
+/* Compact Translucent Radio/Subtitle Ticker tucked at top below Vitals — NEVER covers center crosshair! */
 body.touch-mode .subtitle-box {
   bottom: auto;
-  top: 66px;
-  max-width: min(420px, 72vw);
-  padding: 8px 14px;
+  top: max(36px, calc(env(safe-area-inset-top) + 34px));
+  max-width: min(380px, 50vw);
+  padding: 4px 10px;
+  background: rgba(7, 8, 10, 0.62);
+  border-color: rgba(207, 200, 186, 0.16);
+  pointer-events: none;
+}
+
+body.touch-mode .subtitle-box .sub-speaker {
+  font-size: 7.5px;
+  letter-spacing: 0.14em;
+  margin-bottom: 1px;
 }
 
 body.touch-mode .subtitle-box .sub-text {
-  font-size: 13.5px;
+  font-size: 11px;
+  line-height: 1.24;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+body.touch-mode .hud-toast {
+  top: max(36px, calc(env(safe-area-inset-top) + 34px));
+  padding: 4px 12px;
+  font-size: 9px;
 }
 
 .mobile-controls {
@@ -1390,7 +1549,7 @@ body.touch-mode .subtitle-box .sub-text {
 .touch-move-pad {
   position: fixed;
   left: 0;
-  top: 24%;
+  top: 22%;
   width: 44%;
   bottom: 0;
   pointer-events: auto;
@@ -1409,55 +1568,55 @@ body.touch-mode .subtitle-box .sub-text {
 
 .touch-joy-ring {
   position: fixed;
-  left: max(26px, calc(env(safe-area-inset-left) + 22px));
-  bottom: max(28px, calc(env(safe-area-inset-bottom) + 22px));
-  width: 118px;
-  height: 118px;
+  left: max(18px, calc(env(safe-area-inset-left) + 14px));
+  bottom: max(16px, calc(env(safe-area-inset-bottom) + 12px));
+  width: 92px;
+  height: 92px;
   border-radius: 50%;
-  border: 1.5px solid rgba(214, 207, 192, 0.34);
-  background: radial-gradient(circle, rgba(12, 14, 17, 0.32) 0%, rgba(12, 14, 17, 0.14) 100%);
+  border: 1.5px solid rgba(214, 207, 192, 0.30);
+  background: radial-gradient(circle, rgba(12, 14, 17, 0.24) 0%, rgba(12, 14, 17, 0.08) 100%);
   pointer-events: none;
-  transition: opacity 0.15s ease;
-  opacity: 0.72;
+  transition: opacity 0.14s ease;
+  opacity: 0.58;
 }
 
 .touch-joy-ring.active {
-  opacity: 0.96;
-  border-color: rgba(214, 207, 192, 0.58);
+  opacity: 0.92;
+  border-color: rgba(214, 207, 192, 0.56);
 }
 
 .touch-joy-knob {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 46px;
-  height: 46px;
-  margin-left: -23px;
-  margin-top: -23px;
+  width: 36px;
+  height: 36px;
+  margin-left: -18px;
+  margin-top: -18px;
   border-radius: 50%;
-  background: radial-gradient(circle at 38% 35%, rgba(235, 229, 218, 0.82), rgba(140, 132, 120, 0.56));
-  border: 1.5px solid rgba(255, 250, 240, 0.65);
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+  background: radial-gradient(circle at 38% 35%, rgba(235, 229, 218, 0.78), rgba(140, 132, 120, 0.52));
+  border: 1.5px solid rgba(255, 250, 240, 0.62);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.55);
   transform: translate(0px, 0px);
 }
 
 .touch-sprint-lock {
   position: fixed;
-  left: max(54px, calc(env(safe-area-inset-left) + 50px));
-  bottom: max(160px, calc(env(safe-area-inset-bottom) + 154px));
+  left: max(36px, calc(env(safe-area-inset-left) + 32px));
+  bottom: max(116px, calc(env(safe-area-inset-bottom) + 112px));
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 4px 8px;
-  border-radius: 20px;
+  gap: 3px;
+  padding: 3px 7px;
+  border-radius: 14px;
   border: 1px solid rgba(214, 207, 192, 0.28);
-  background: rgba(11, 13, 16, 0.64);
-  color: rgba(214, 207, 192, 0.62);
-  font-size: 9px;
-  letter-spacing: 0.14em;
+  background: rgba(11, 13, 16, 0.62);
+  color: rgba(214, 207, 192, 0.66);
+  font-size: 8.5px;
+  letter-spacing: 0.12em;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  transition: opacity 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .touch-sprint-lock.visible {
@@ -1468,47 +1627,52 @@ body.touch-mode .subtitle-box .sub-text {
   opacity: 1;
   border-color: var(--amber);
   color: var(--amber);
-  background: rgba(201, 138, 59, 0.22);
+  background: rgba(201, 138, 59, 0.24);
 }
 
-/* Shared Tactile PUBG Circular Buttons */
+/* Shared Tactile PUBG Translucent Circular Buttons */
 .mob-btn {
   position: fixed;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: rgba(11, 13, 16, 0.56);
-  border: 1.5px solid rgba(214, 207, 192, 0.34);
+  background: rgba(11, 13, 16, 0.42);
+  border: 1.5px solid rgba(214, 207, 192, 0.30);
   color: var(--bone-bright);
   pointer-events: auto;
   touch-action: none;
   cursor: pointer;
   padding: 0;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.52);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.45);
   transition: transform 0.08s ease, background 0.12s ease, border-color 0.12s ease;
+}
+
+.mob-btn svg {
+  width: 46%;
+  height: 46%;
 }
 
 .mob-btn:active,
 .mob-btn.pressed {
   transform: scale(0.92);
-  background: rgba(214, 207, 192, 0.22);
+  background: rgba(214, 207, 192, 0.24);
 }
 
 .mob-btn.active {
   border-color: var(--amber);
   color: var(--amber);
-  background: rgba(201, 138, 59, 0.22);
+  background: rgba(201, 138, 59, 0.24);
 }
 
 /* PUBG Left-Side Secondary Fire Trigger */
 .mob-fire-secondary {
-  left: max(22px, calc(env(safe-area-inset-left) + 18px));
-  bottom: max(188px, calc(env(safe-area-inset-bottom) + 182px));
-  width: 54px;
-  height: 54px;
-  border-color: rgba(184, 36, 36, 0.72);
-  background: rgba(140, 20, 25, 0.32);
+  left: max(18px, calc(env(safe-area-inset-left) + 14px));
+  bottom: max(124px, calc(env(safe-area-inset-bottom) + 120px));
+  width: 42px;
+  height: 42px;
+  border-color: rgba(184, 36, 36, 0.68);
+  background: rgba(140, 20, 25, 0.28);
   color: #f3e4dc;
 }
 
@@ -1516,17 +1680,17 @@ body.touch-mode .subtitle-box .sub-text {
   background: rgba(184, 36, 36, 0.68);
 }
 
-/* Right-Thumb PUBG Ergonomic Arc */
+/* Right-Thumb PUBG Ergonomic Arc (Compact Landscape Proportions) */
 .mob-fire-primary {
-  right: max(30px, calc(env(safe-area-inset-right) + 24px));
-  bottom: max(34px, calc(env(safe-area-inset-bottom) + 28px));
-  width: 76px;
-  height: 76px;
+  right: max(20px, calc(env(safe-area-inset-right) + 16px));
+  bottom: max(18px, calc(env(safe-area-inset-bottom) + 14px));
+  width: 64px;
+  height: 64px;
   border-width: 2px;
-  border-color: rgba(205, 42, 42, 0.9);
-  background: radial-gradient(circle, rgba(168, 24, 30, 0.52) 0%, rgba(92, 12, 16, 0.72) 100%);
+  border-color: rgba(205, 42, 42, 0.85);
+  background: radial-gradient(circle, rgba(168, 24, 30, 0.44) 0%, rgba(92, 12, 16, 0.62) 100%);
   color: #fff6f0;
-  box-shadow: 0 0 22px rgba(140, 20, 25, 0.45), 0 6px 18px rgba(0, 0, 0, 0.62);
+  box-shadow: 0 0 18px rgba(140, 20, 25, 0.36), 0 4px 14px rgba(0, 0, 0, 0.55);
 }
 
 .mob-fire-primary.pressed {
@@ -1534,59 +1698,62 @@ body.touch-mode .subtitle-box .sub-text {
 }
 
 .mob-ads {
-  right: max(120px, calc(env(safe-area-inset-right) + 114px));
-  bottom: max(76px, calc(env(safe-area-inset-bottom) + 70px));
-  width: 56px;
-  height: 56px;
-}
-
-.mob-jump {
-  right: max(24px, calc(env(safe-area-inset-right) + 18px));
-  bottom: max(132px, calc(env(safe-area-inset-bottom) + 126px));
-  width: 50px;
-  height: 50px;
-}
-
-.mob-crouch {
-  right: max(88px, calc(env(safe-area-inset-right) + 82px));
-  bottom: max(142px, calc(env(safe-area-inset-bottom) + 136px));
-  width: 48px;
-  height: 48px;
-}
-
-.mob-reload {
-  right: max(124px, calc(env(safe-area-inset-right) + 118px));
-  bottom: max(18px, calc(env(safe-area-inset-bottom) + 14px));
-  width: 48px;
-  height: 48px;
-}
-
-.mob-melee {
-  right: max(148px, calc(env(safe-area-inset-right) + 142px));
-  bottom: max(144px, calc(env(safe-area-inset-bottom) + 138px));
+  right: max(96px, calc(env(safe-area-inset-right) + 92px));
+  bottom: max(54px, calc(env(safe-area-inset-bottom) + 50px));
   width: 44px;
   height: 44px;
 }
 
-/* Top-Right Compact Utility Strip (MAP / LAMP / PAUSE) */
+.mob-reload {
+  right: max(96px, calc(env(safe-area-inset-right) + 92px));
+  bottom: max(8px, calc(env(safe-area-inset-bottom) + 6px));
+  width: 40px;
+  height: 40px;
+}
+
+.mob-jump {
+  right: max(16px, calc(env(safe-area-inset-right) + 12px));
+  bottom: max(92px, calc(env(safe-area-inset-bottom) + 88px));
+  width: 40px;
+  height: 40px;
+}
+
+.mob-crouch {
+  right: max(64px, calc(env(safe-area-inset-right) + 60px));
+  bottom: max(106px, calc(env(safe-area-inset-bottom) + 102px));
+  width: 40px;
+  height: 40px;
+}
+
+.mob-melee {
+  right: max(112px, calc(env(safe-area-inset-right) + 108px));
+  bottom: max(106px, calc(env(safe-area-inset-bottom) + 102px));
+  width: 38px;
+  height: 38px;
+}
+
+/* Top-Right Compact Utility Strip (FULLSCREEN / MAP / LAMP / PAUSE) */
 .mob-top-tools {
   position: fixed;
-  top: max(12px, env(safe-area-inset-top));
-  right: max(14px, calc(env(safe-area-inset-right) + 10px));
+  top: max(6px, env(safe-area-inset-top));
+  right: max(10px, calc(env(safe-area-inset-right) + 8px));
   display: flex;
-  gap: 8px;
+  gap: 5px;
   pointer-events: auto;
 }
 
 .mob-mini-btn {
-  min-width: 44px;
-  height: 36px;
-  padding: 0 10px;
-  background: rgba(11, 13, 16, 0.66);
-  border: 1px solid rgba(214, 207, 192, 0.28);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 32px;
+  height: 28px;
+  padding: 0 7px;
+  background: rgba(11, 13, 16, 0.56);
+  border: 1px solid rgba(214, 207, 192, 0.24);
   color: var(--bone);
-  font-size: 10px;
-  letter-spacing: 0.14em;
+  font-size: 9px;
+  letter-spacing: 0.12em;
   cursor: pointer;
   touch-action: none;
 }
@@ -1596,14 +1763,14 @@ body.touch-mode .subtitle-box .sub-text {
   color: var(--amber);
 }
 
-/* Quick Consumables (HEAL & FRAG) */
+/* Quick Consumables (HEAL & FRAG) — Horizontal micro-chips beside joystick */
 .mob-consumables {
   position: fixed;
-  left: max(158px, calc(env(safe-area-inset-left) + 152px));
-  bottom: max(22px, calc(env(safe-area-inset-bottom) + 16px));
+  left: max(120px, calc(env(safe-area-inset-left) + 114px));
+  bottom: max(10px, calc(env(safe-area-inset-bottom) + 8px));
   display: flex;
-  flex-direction: column;
-  gap: 8px;
+  flex-direction: row;
+  gap: 5px;
   pointer-events: auto;
 }
 
@@ -1611,14 +1778,14 @@ body.touch-mode .subtitle-box .sub-text {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-width: 74px;
-  padding: 7px 10px;
-  background: rgba(11, 13, 16, 0.64);
-  border: 1px solid rgba(214, 207, 192, 0.26);
+  gap: 6px;
+  min-width: 54px;
+  padding: 5px 8px;
+  background: rgba(11, 13, 16, 0.54);
+  border: 1px solid rgba(214, 207, 192, 0.22);
   color: var(--bone);
-  font-size: 10px;
-  letter-spacing: 0.12em;
+  font-size: 9px;
+  letter-spacing: 0.1em;
   cursor: pointer;
   touch-action: none;
 }
@@ -1633,46 +1800,47 @@ body.touch-mode .subtitle-box .sub-text {
   border-color: var(--crimson-bright);
 }
 
-/* Contextual USE / INTERACT Button (PUBG Door/Loot Pickup Style) */
+/* Contextual USE / INTERACT / SILENT TAKEDOWN Button */
 .mob-use-btn {
   position: fixed;
   left: 50%;
-  top: 62%;
+  top: 63%;
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 18px;
-  background: rgba(14, 15, 18, 0.88);
+  gap: 8px;
+  padding: 7px 14px;
+  background: rgba(14, 15, 18, 0.86);
   border: 1.5px solid var(--amber);
   color: var(--bone-bright);
-  font-size: 11px;
-  letter-spacing: 0.16em;
+  font-size: 10px;
+  letter-spacing: 0.14em;
   pointer-events: auto;
   touch-action: none;
   cursor: pointer;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.62);
 }
 
 .mob-use-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 22px;
-  height: 22px;
+  width: 19px;
+  height: 19px;
   background: var(--amber);
   color: #070809;
   font-weight: 600;
+  font-size: 10px;
 }
 
-/* PUBG Bottom-Center Tap Weapon Tray */
+/* PUBG Bottom-Center Compact Tap Weapon Tray */
 .mob-weapon-tray {
   position: fixed;
   left: 50%;
-  bottom: max(12px, calc(env(safe-area-inset-bottom) + 8px));
+  bottom: max(5px, env(safe-area-inset-bottom));
   transform: translateX(-50%);
   display: flex;
-  gap: 6px;
+  gap: 4px;
   pointer-events: auto;
 }
 
@@ -1680,10 +1848,10 @@ body.touch-mode .subtitle-box .sub-text {
   display: flex;
   flex-direction: column;
   align-items: center;
-  min-width: 62px;
-  padding: 6px 10px;
-  background: rgba(10, 12, 15, 0.66);
-  border: 1px solid rgba(214, 207, 192, 0.22);
+  min-width: 50px;
+  padding: 3px 8px;
+  background: rgba(10, 12, 15, 0.58);
+  border: 1px solid rgba(214, 207, 192, 0.20);
   border-bottom-width: 2px;
   color: var(--ash);
   cursor: pointer;
@@ -1692,225 +1860,189 @@ body.touch-mode .subtitle-box .sub-text {
 
 .mob-wslot.active {
   color: var(--bone-bright);
-  border-color: rgba(214, 207, 192, 0.44);
+  border-color: rgba(214, 207, 192, 0.42);
   border-bottom-color: var(--crimson-bright);
-  background: rgba(140, 20, 25, 0.26);
+  background: rgba(140, 20, 25, 0.28);
 }
 
 .mob-wname {
-  font-size: 11px;
-  letter-spacing: 0.12em;
+  font-size: 10px;
+  letter-spacing: 0.1em;
   font-weight: 500;
+  line-height: 1.15;
 }
 
 .mob-wtype {
-  font-size: 8.5px;
-  letter-spacing: 0.1em;
+  font-size: 7.5px;
+  letter-spacing: 0.08em;
   opacity: 0.72;
+  line-height: 1.1;
 }
 
-/* Compact Mobile Screen Adaptations (Landscape & Portrait Phones) */
-@media (max-width: 920px) {
+/* Mobile Portrait -> Fullscreen Landscape Gate */
+.rotate-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  background: radial-gradient(ellipse at 50% 42%, rgba(20, 11, 12, 0.96) 0%, rgba(5, 6, 8, 0.98) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+}
+
+.rotate-card {
+  width: min(360px, 100%);
+  background: rgba(12, 14, 17, 0.94);
+  border: 1px solid rgba(207, 200, 186, 0.18);
+  padding: 28px 24px 22px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.rotate-icon {
+  margin-bottom: 12px;
+  animation: rotatePulse 2.4s ease-in-out infinite;
+}
+
+@keyframes rotatePulse {
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(8deg); }
+}
+
+.rotate-title {
+  margin: 8px 0 8px;
+  font-family: var(--display);
+  font-size: 22px;
+  letter-spacing: 0.16em;
+  color: var(--bone-bright);
+}
+
+.rotate-desc {
+  margin: 0 0 20px;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--ash);
+}
+
+.rotate-cta {
+  width: 100%;
+  justify-content: center;
+  border: 1px solid rgba(184, 36, 36, 0.78);
+  background: rgba(140, 20, 25, 0.30);
+  padding: 12px 14px;
+  font-size: 11.5px;
+  letter-spacing: 0.14em;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+}
+
+.rotate-cta .ew-slash {
+  display: none;
+}
+
+.rotate-skip {
+  margin-top: 14px;
+  background: transparent;
+  border: none;
+  color: var(--ash);
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  padding: 6px 10px;
+}
+
+/* Compact Mobile Title & Modal Adaptations */
+@media (max-width: 960px) {
   .title-column {
-    padding: 36px 24px 28px;
+    padding: 24px 22px 20px;
   }
   .main-title {
-    font-size: clamp(32px, 8.5vw, 52px);
+    font-size: clamp(28px, 6.5vw, 46px);
   }
   .title-controls-strip {
     display: none;
   }
-  .hud-top-left {
-    top: max(12px, env(safe-area-inset-top));
-    left: max(14px, calc(env(safe-area-inset-left) + 10px));
-    max-width: 42vw;
+}
+
+@media (max-height: 460px) {
+  /* Ultra-compact Landscape Phone Title & Settings Drawers */
+  .title-column {
+    padding: 14px 24px;
   }
-  .hud-zone {
+  .title-lockup {
+    margin-bottom: 10px;
+  }
+  .main-title {
+    font-size: 28px;
+  }
+  .chapter-sub {
+    font-size: 14px;
+  }
+  .ew-menu {
+    gap: 2px;
+    margin-bottom: 6px;
+  }
+  .ew-nav-item {
+    padding: 5px 10px 5px 0;
     font-size: 12px;
   }
-  .hud-objective {
-    font-size: 9.5px;
+  .title-briefing {
+    display: none;
+  }
+  .ew-drawer {
+    padding: 16px 20px;
   }
 }
 
-@media (max-width: 520px) {
+/* Portrait Fallback Spacing (only if user explicitly skips rotate gate) */
+@media (max-width: 520px) and (orientation: portrait) {
   .set-row {
-    grid-template-columns: 118px minmax(84px, 1fr) 42px;
-    font-size: 14px;
-    gap: 8px;
+    grid-template-columns: 112px minmax(80px, 1fr) 40px;
+    font-size: 13px;
+    gap: 6px;
   }
   .check-grid {
     grid-template-columns: 1fr;
   }
   body.touch-mode .hud-top-left {
-    top: max(10px, env(safe-area-inset-top));
-    left: max(12px, env(safe-area-inset-left));
-    max-width: 50vw;
-  }
-  body.touch-mode .mob-top-tools {
-    top: max(10px, env(safe-area-inset-top));
-    right: max(12px, env(safe-area-inset-right));
-    gap: 5px;
-  }
-  body.touch-mode .mob-mini-btn {
-    min-width: 36px;
-    height: 32px;
-    padding: 0 7px;
-    font-size: 9px;
+    max-width: 44vw;
   }
   body.touch-mode .hud-bottom-left {
-    top: max(90px, calc(env(safe-area-inset-top) + 86px));
-    width: 176px;
+    top: max(54px, calc(env(safe-area-inset-top) + 50px));
+    width: 152px;
   }
   body.touch-mode .subtitle-box {
-    top: max(140px, calc(env(safe-area-inset-top) + 136px));
-    max-width: 88vw;
-    padding: 7px 12px;
-  }
-  body.touch-mode .hud-bottom-right {
-    bottom: max(56px, calc(env(safe-area-inset-bottom) + 54px));
-    transform: translateX(50%);
-  }
-  .touch-joy-ring {
-    left: max(14px, env(safe-area-inset-left));
-    bottom: max(92px, calc(env(safe-area-inset-bottom) + 86px));
-    width: 104px;
-    height: 104px;
-  }
-  .touch-sprint-lock {
-    left: max(38px, calc(env(safe-area-inset-left) + 24px));
-    bottom: max(204px, calc(env(safe-area-inset-bottom) + 198px));
-  }
-  .mob-fire-secondary {
-    left: max(16px, env(safe-area-inset-left));
-    bottom: max(216px, calc(env(safe-area-inset-bottom) + 210px));
-    width: 48px;
-    height: 48px;
+    top: max(88px, calc(env(safe-area-inset-top) + 84px));
+    max-width: 84vw;
   }
   .mob-consumables {
     left: max(14px, env(safe-area-inset-left));
-    bottom: max(276px, calc(env(safe-area-inset-bottom) + 270px));
-    flex-direction: row;
-    gap: 6px;
-  }
-  .mob-fire-primary {
-    right: max(16px, env(safe-area-inset-right));
-    bottom: max(92px, calc(env(safe-area-inset-bottom) + 86px));
-    width: 68px;
-    height: 68px;
-  }
-  .mob-ads {
-    right: max(96px, calc(env(safe-area-inset-right) + 86px));
-    bottom: max(118px, calc(env(safe-area-inset-bottom) + 112px));
-    width: 48px;
-    height: 48px;
-  }
-  .mob-reload {
-    right: max(88px, calc(env(safe-area-inset-right) + 78px));
-    bottom: max(58px, calc(env(safe-area-inset-bottom) + 52px));
-    width: 44px;
-    height: 44px;
-  }
-  .mob-jump {
-    right: max(16px, env(safe-area-inset-right));
-    bottom: max(172px, calc(env(safe-area-inset-bottom) + 166px));
-    width: 46px;
-    height: 46px;
-  }
-  .mob-crouch {
-    right: max(74px, calc(env(safe-area-inset-right) + 64px));
-    bottom: max(178px, calc(env(safe-area-inset-bottom) + 172px));
-    width: 44px;
-    height: 44px;
-  }
-  .mob-melee {
-    right: max(130px, calc(env(safe-area-inset-right) + 120px));
-    bottom: max(172px, calc(env(safe-area-inset-bottom) + 166px));
-    width: 42px;
-    height: 42px;
-  }
-  .mob-weapon-tray {
-    bottom: max(10px, env(safe-area-inset-bottom));
-  }
-  .mob-wslot {
-    min-width: 52px;
-    padding: 5px 7px;
-  }
-}
-
-@media (max-height: 460px) {
-  /* Compact Landscape Phone (e.g. iPhone/Android 844x390) */
-  .title-column {
-    padding: 18px 28px;
-  }
-  .title-lockup {
-    margin-bottom: 12px;
-  }
-  .main-title {
-    font-size: 32px;
-  }
-  .ew-menu {
-    gap: 2px;
-    margin-bottom: 10px;
-  }
-  .ew-nav-item {
-    padding: 6px 10px 6px 0;
-    font-size: 13px;
-  }
-  .title-briefing {
-    display: none;
+    bottom: max(186px, calc(env(safe-area-inset-bottom) + 180px));
   }
   .touch-joy-ring {
-    width: 102px;
-    height: 102px;
-    bottom: 18px;
-  }
-  .touch-sprint-lock {
-    bottom: 132px;
+    bottom: max(72px, calc(env(safe-area-inset-bottom) + 68px));
   }
   .mob-fire-secondary {
-    bottom: 146px;
-    width: 48px;
-    height: 48px;
+    bottom: max(172px, calc(env(safe-area-inset-bottom) + 168px));
   }
   .mob-fire-primary {
-    width: 68px;
-    height: 68px;
-    bottom: 22px;
-    right: 24px;
+    bottom: max(72px, calc(env(safe-area-inset-bottom) + 68px));
   }
   .mob-ads {
-    width: 48px;
-    height: 48px;
-    right: 104px;
-    bottom: 62px;
-  }
-  .mob-jump {
-    width: 44px;
-    height: 44px;
-    right: 20px;
-    bottom: 104px;
-  }
-  .mob-crouch {
-    width: 44px;
-    height: 44px;
-    right: 76px;
-    bottom: 116px;
+    bottom: max(108px, calc(env(safe-area-inset-bottom) + 104px));
   }
   .mob-reload {
-    width: 44px;
-    height: 44px;
-    right: 108px;
-    bottom: 12px;
+    bottom: max(58px, calc(env(safe-area-inset-bottom) + 54px));
   }
+  .mob-jump {
+    bottom: max(150px, calc(env(safe-area-inset-bottom) + 146px));
+  }
+  .mob-crouch,
   .mob-melee {
-    width: 40px;
-    height: 40px;
-    right: 132px;
-    bottom: 116px;
-  }
-  .mob-consumables {
-    left: 142px;
-    bottom: 16px;
+    bottom: max(162px, calc(env(safe-area-inset-bottom) + 158px));
   }
 }

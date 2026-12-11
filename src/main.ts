@@ -12,6 +12,8 @@ import {
 import { HudTelemetry } from './core/hudTelemetry.ts';
 import { buildBuckshotSpreadRays } from './core/shotgunBallistics.ts';
 import { SimSnapshot } from './core/simSnapshot.ts';
+import { getEnemyArchetype } from './core/enemyArchetypes.ts';
+import { shouldShowRotatePrompt } from './core/mobileViewport.ts';
 import { getWeaponProfile, type WeaponId } from './core/weaponProfiles.ts';
 import { AssetStore } from './engine/assets.ts';
 import { WarehouseAudioEngine } from './engine/audio.ts';
@@ -197,10 +199,13 @@ async function boot(): Promise<void> {
   const tapesEl = document.getElementById('hud-tapes')!;
   const clockEl = document.getElementById('hud-clock')!;
   const fpsEl = document.getElementById('hud-fps')!;
+  const stealthEyeEl = document.getElementById('hud-stealth-eye')!;
+  const stealthEyeLabel = document.getElementById('stealth-eye-label')!;
   const crosshair = document.getElementById('crosshair')!;
   const grenadeWarnEl = document.getElementById('hud-grenade-warn')!;
   const grenadeWarnArrow = document.getElementById('grenade-warn-arrow')!;
   const grenadeWarnDist = document.getElementById('grenade-warn-dist')!;
+  const takedownEl = document.getElementById('hud-takedown')!;
   const interactEl = document.getElementById('hud-interact')!;
   const toastEl = document.getElementById('hud-toast')!;
   const subtitleBox = document.getElementById('hud-subtitle')!;
@@ -334,9 +339,10 @@ async function boot(): Promise<void> {
   const urlParams = new URLSearchParams(window.location.search);
   const forcePostFx = urlParams.get('forcepost') === '1';
   const forceBootPreview = urlParams.get('view') === 'boot';
-  const forceMobileParam = urlParams.get('mobile') === '1';
+  const forceMobileParam = urlParams.get('mobile') === '1' || urlParams.get('touch') === '1';
   if (forceMobileParam) {
     settings.touchControls = true;
+    settings.letterbox = false;
   }
   let virtualPlaying = !forceBootPreview && urlParams.get('autostart') === '1';
   let hasEnteredOnce = virtualPlaying;
@@ -476,8 +482,8 @@ async function boot(): Promise<void> {
     if (forcePostFx && preset !== 'Fast') {
       activePreset = { ...activePreset, postFx: true };
     }
-    const w = window.innerWidth;
-    const h = Math.max(1, window.innerHeight);
+    const w = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth));
+    const h = Math.max(1, Math.round(canvas.clientHeight || window.innerHeight));
     const dpr = unified.getPixelRatio();
     glPost?.resize(w, h, dpr);
     gpuPost?.resize(w, h, dpr);
@@ -592,6 +598,35 @@ async function boot(): Promise<void> {
     }
   };
 
+  const tryExecuteStealthTakedown = (): boolean => {
+    const tdCode = sim.try_stealth_takedown?.() ?? 0;
+    if (tdCode <= 0) return false;
+    audio.playStealthTakedown();
+    const hx = sim.last_hit_x();
+    const hy = sim.last_hit_y();
+    const hz = sim.last_hit_z();
+    triggerHitMarker(tdCode === 1, 'head');
+    audio.playFleshImpact('head', false, hx, hy, hz);
+    bloodFx.spawnArterialBurst(
+      hx,
+      hy,
+      hz,
+      sim.aim_dir_x(),
+      sim.aim_dir_y(),
+      sim.aim_dir_z(),
+      'head',
+      false
+    );
+    camRig.addTrauma(0.28);
+    showToast(
+      tdCode === 1
+        ? 'SILENT TAKEDOWN — ZERO NOISE'
+        : 'BRUTE AMBUSH STRIKE — HEAVY STAGGER!',
+      2.1
+    );
+    return true;
+  };
+
   const inputCallbacks: InputCallbacks = {
     onFire: fireShot,
     onReload: () => {
@@ -599,6 +634,13 @@ async function boot(): Promise<void> {
     },
     onInteract: () => {
       if (chapterOver || !input.isLocked()) return;
+      // Allow [E] (and mobile contextual button) to execute silent stealth takedowns seamlessly
+      if ((sim.stealth_takedown_target_kind?.() ?? -1) >= 0) {
+        if (tryExecuteStealthTakedown()) {
+          input.suppressRightLean(260);
+          return;
+        }
+      }
       const res = story.tryInteract(
         snap.camX,
         snap.camZ,
@@ -661,6 +703,7 @@ async function boot(): Promise<void> {
       }
     },
     onMelee: () => {
+      if (tryExecuteStealthTakedown()) return;
       const mCode = sim.trigger_melee();
       if (mCode === 3) return;
       audio.playMeleeSwing();
@@ -744,6 +787,95 @@ async function boot(): Promise<void> {
     document.body.dataset.state = hasEnteredOnce ? 'paused' : 'title';
   };
 
+  // Mobile Auto-Fullscreen + Landscape Orientation Lock (Video-Mode Immersion)
+  const rotateGateEl = document.getElementById('mobile-rotate-gate');
+  const rotateEnterBtn = document.getElementById('rotate-enter-btn');
+  const rotateDismissBtn = document.getElementById('rotate-dismiss-btn');
+  let rotateGateDismissed = false;
+  let lastViewportW = 0;
+  let lastViewportH = 0;
+
+  const enterMobileFullscreenAndLandscape = async (): Promise<void> => {
+    try {
+      const rootEl = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (!document.fullscreenElement) {
+        if (typeof rootEl.requestFullscreen === 'function') {
+          await rootEl.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+        } else if (typeof rootEl.webkitRequestFullscreen === 'function') {
+          await rootEl.webkitRequestFullscreen();
+        }
+      }
+    } catch {
+      // Browsers without Fullscreen API (e.g. iOS Safari) degrade gracefully
+    }
+    try {
+      const orient = screen.orientation as ScreenOrientation & {
+        lock?: (o: string) => Promise<void>;
+      };
+      if (orient && typeof orient.lock === 'function') {
+        await orient.lock('landscape');
+      }
+    } catch {
+      // Orientation lock requires fullscreen on Android Chrome; ignore if unsupported
+    }
+  };
+
+  const toggleMobileFullscreen = async (): Promise<void> => {
+    if (document.fullscreenElement) {
+      try {
+        await document.exitFullscreen();
+      } catch {
+        // Ignore
+      }
+    } else {
+      await enterMobileFullscreenAndLandscape();
+    }
+  };
+
+  const syncViewportSize = (force = false) => {
+    const vv = window.visualViewport;
+    const rawW = canvas.clientWidth || (vv ? vv.width : window.innerWidth);
+    const rawH = canvas.clientHeight || (vv ? vv.height : window.innerHeight);
+    const w = Math.max(1, Math.round(rawW));
+    const h = Math.max(1, Math.round(rawH));
+
+    // Update Portrait-to-Landscape gate visibility cleanly
+    if (rotateGateEl) {
+      const showRotate = shouldShowRotatePrompt(
+        settings.touchControls,
+        w,
+        h,
+        rotateGateDismissed
+      );
+      rotateGateEl.classList.toggle('hidden', !showRotate);
+    }
+
+    if (!force && Math.abs(w - lastViewportW) < 2 && Math.abs(h - lastViewportH) < 2) {
+      return;
+    }
+    lastViewportW = w;
+    lastViewportH = h;
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    unified.resize(w, h);
+    const dpr = unified.getPixelRatio();
+    glPost?.resize(w, h, dpr);
+    gpuPost?.resize(w, h, dpr);
+  };
+
+  rotateEnterBtn?.addEventListener('click', () => {
+    void enterMobileFullscreenAndLandscape().finally(() => {
+      syncViewportSize(true);
+    });
+  });
+  rotateDismissBtn?.addEventListener('click', () => {
+    rotateGateDismissed = true;
+    rotateGateEl?.classList.add('hidden');
+    void enterMobileFullscreenAndLandscape();
+  });
+
   const mobileControls = new MobileTouchControls(input, {
     onReload: () => inputCallbacks.onReload(),
     onInteract: () => inputCallbacks.onInteract(),
@@ -754,9 +886,13 @@ async function boot(): Promise<void> {
     onMelee: () => inputCallbacks.onMelee(),
     onSwitchWeapon: (kind) => inputCallbacks.onSwitchWeapon(kind),
     onPause: pauseToMenu,
+    onToggleFullscreen: () => {
+      void toggleMobileFullscreen();
+    },
   });
 
   applySettings(settings);
+  syncViewportSize(true);
 
   // Evil Within Theatrical Vertical Menu & Slide-In Drawers
   let activeDrawer: string | null = null;
@@ -836,6 +972,9 @@ async function boot(): Promise<void> {
   const startOrResumeGame = async () => {
     setActiveDrawer(null);
     deployBtn.blur();
+    if (settings.touchControls) {
+      void enterMobileFullscreenAndLandscape();
+    }
     await audio.unlockAndPrewarm();
     if (!hasEnteredOnce) {
       hasEnteredOnce = true;
@@ -848,6 +987,7 @@ async function boot(): Promise<void> {
     if (settings.touchControls) {
       virtualPlaying = true;
       input.setVirtualLock(true);
+      syncViewportSize(true);
     } else {
       input.requestLock();
     }
@@ -904,16 +1044,31 @@ async function boot(): Promise<void> {
     }
   });
 
-  window.addEventListener('resize', () => {
-    const w = window.innerWidth;
-    const h = Math.max(1, window.innerHeight);
-    camera.aspect = w / h;
-    camera.updateProjectionMatrix();
-    unified.resize(w, h);
-    const dpr = unified.getPixelRatio();
-    glPost?.resize(w, h, dpr);
-    gpuPost?.resize(w, h, dpr);
-  });
+  const scheduleViewportSync = () => {
+    syncViewportSize(true);
+    window.setTimeout(() => syncViewportSize(true), 120);
+    window.setTimeout(() => syncViewportSize(true), 320);
+  };
+  window.addEventListener('resize', scheduleViewportSync);
+  window.addEventListener('orientationchange', scheduleViewportSync);
+  document.addEventListener('fullscreenchange', scheduleViewportSync);
+  window.visualViewport?.addEventListener('resize', () => syncViewportSize(false));
+
+  // Lazy fullscreen handshake on first touch inside gameplay if URL bar reappeared
+  window.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (
+        settings.touchControls &&
+        virtualPlaying &&
+        !document.fullscreenElement &&
+        e.pointerType === 'touch'
+      ) {
+        void enterMobileFullscreenAndLandscape();
+      }
+    },
+    { passive: true }
+  );
 
   // Reveal Live Iron Gate Title Screen smoothly (or jump straight in with ?autostart=1)
   const spawnPreset = urlParams.get('preset');
@@ -946,6 +1101,8 @@ async function boot(): Promise<void> {
       sim.set_player_pose(0.0, 0, -2.5, 0.0);
     } else if (spawnPose === 'wardb') {
       sim.set_player_pose(18.8, 0, -11.9, -Math.PI / 2);
+    } else if (spawnPose === 'stealth') {
+      sim.set_player_pose(0.0, 0, -22.65, Math.PI);
     }
   } else {
     bootScreen.classList.add('fade-out');
@@ -985,6 +1142,9 @@ async function boot(): Promise<void> {
     prevMs = nowMs;
     elapsedSec += dt;
 
+    // Self-heal viewport/aspect ratio automatically on mobile URL-bar collapse or rotation
+    syncViewportSize(false);
+
     fpsFrames++;
     fpsTimer += dt;
     if (fpsTimer >= 0.4) {
@@ -1016,6 +1176,7 @@ async function boot(): Promise<void> {
       if (input.isTriggerHeld() && sim.weapon_kind() === 0) {
         fireShot();
       }
+      sim.set_flashlight_on?.(viewmodel.isFlashlightEnabled());
       sim.step(simDt);
       if (sim.take_auto_reload()) {
         audio.playReload();
@@ -1029,6 +1190,31 @@ async function boot(): Promise<void> {
     }
 
     snap.update(sim);
+
+    // Consume archetype special combat cues (Brute bull-rush/wall-stun, Howler shriek/interrupt)
+    let cueCode = sim.pop_special_cue?.() ?? 0;
+    while (cueCode > 0) {
+      const cx = sim.last_cue_x?.() ?? snap.camX;
+      const cy = sim.last_cue_y?.() ?? snap.camY;
+      const cz = sim.last_cue_z?.() ?? snap.camZ;
+      if (cueCode === 1) {
+        audio.playBruteChargeRoar(cx, cy, cz, false);
+        showToast('WARDEN BRUTE CHARGING — EVADE!', 2.2);
+      } else if (cueCode === 2) {
+        audio.playBruteChargeRoar(cx, cy, cz, true);
+        showToast('BRUTE WALL-STUNNED — CRITICAL WINDOW!', 2.4);
+      } else if (cueCode === 3) {
+        audio.playHowlerShriek(cx, cy, cz, true);
+        showToast('HOWLER SHRIEKING — HEADSHOT TO INTERRUPT!', 2.1);
+      } else if (cueCode === 4) {
+        audio.playHowlerShriek(cx, cy, cz, false);
+        showToast('BIO-SHRIEK — NEARBY INFECTED ALERTED!', 2.5);
+      } else if (cueCode === 5) {
+        triggerHitMarker(false, 'head');
+        showToast('HOWLER SHRIEK INTERRUPTED!', 2.0);
+      }
+      cueCode = sim.pop_special_cue?.() ?? 0;
+    }
 
     // Trigger barrel/grenade explosions from WASM
     while (sim.pop_explosion()) {
@@ -1160,6 +1346,8 @@ async function boot(): Promise<void> {
       isCountdown: false,
     });
 
+    const mobileFast = (unified.isMobileGpu || settings.touchControls) && activePreset.id === 'Fast';
+
     world.update(
       dt,
       elapsedSec,
@@ -1169,20 +1357,28 @@ async function boot(): Promise<void> {
         b: story.breakers[1].activated,
         c: story.breakers[2].activated,
       },
-      story.morgueDoorOpen
+      story.morgueDoorOpen,
+      mobileFast
     );
 
-    zombies.update(sim, bloodFx, dt, elapsedSec, {
-      onZombieAttack: (zx, zy, zz, kind) => {
-        if (playingActive) audio.playZombieGroan(zx, zy, zz, kind, false);
+    zombies.update(
+      sim,
+      bloodFx,
+      dt,
+      elapsedSec,
+      {
+        onZombieAttack: (zx, zy, zz, kind) => {
+          if (playingActive) audio.playZombieGroan(zx, zy, zz, kind, false);
+        },
+        onZombieFootstep: (zx, zy, zz) => {
+          audio.playRemoteFootstep(zx, zy, zz, false, false);
+        },
+        onZombieGroan: (zx, zy, zz, kind) => {
+          audio.playZombieGroan(zx, zy, zz, kind, false);
+        },
       },
-      onZombieFootstep: (zx, zy, zz) => {
-        audio.playRemoteFootstep(zx, zy, zz, false, false);
-      },
-      onZombieGroan: (zx, zy, zz, kind) => {
-        audio.playZombieGroan(zx, zy, zz, kind, false);
-      },
-    });
+      mobileFast
+    );
 
     bloodFx.update(dt);
     ballistics.update(dt, {
@@ -1316,8 +1512,33 @@ async function boot(): Promise<void> {
       sim.set_dynamic_spread?.(aimSnap.spreadRad);
       updateDynamicReticleDom(aimSnap.reticle, aimSnap.reticleGapPx, aimSnap.isFocused, aimSnap.isUnsteady);
       crosshair.style.opacity = snap.adsBlend > 0.45 ? '0' : '1';
+      // Stealth Eye HUD Indicator (appears cleanly when crouching or when an infected senses you)
+      const crouchVal = sim.crouch_blend ? sim.crouch_blend() : lastCrouch ? 1 : 0;
+      const sState = sim.stealth_state?.() ?? 0;
+      const showStealthEye = crouchVal > 0.35 || sState === 1;
+      stealthEyeEl.classList.toggle('hidden', !showStealthEye);
+      if (showStealthEye) {
+        stealthEyeEl.classList.toggle('state-hidden', sState === 0);
+        stealthEyeEl.classList.toggle('state-caution', sState === 1);
+        stealthEyeEl.classList.toggle('state-spotted', sState === 2);
+        stealthEyeLabel.textContent =
+          sState === 2 ? 'SPOTTED' : sState === 1 ? 'CAUTION' : 'HIDDEN';
+      }
+
+      // Silent Backstab Takedown contextual prompt
+      const tdKind = sim.stealth_takedown_target_kind?.() ?? -1;
+      let takedownPrompt = '';
+      if (tdKind >= 0) {
+        const arch = getEnemyArchetype(tdKind);
+        takedownPrompt = arch.stealthOneShot
+          ? `[T] / [E] SILENT TAKEDOWN — ${arch.name}`
+          : `[T] / [E] AMBUSH STRIKE — ${arch.name}`;
+      }
+      takedownEl.classList.toggle('hidden', !takedownPrompt || settings.touchControls);
+      if (takedownPrompt) takedownEl.textContent = takedownPrompt;
+
       const prompt = story.getPrompt(snap.camX, snap.camZ);
-      interactEl.classList.toggle('hidden', !prompt || settings.touchControls);
+      interactEl.classList.toggle('hidden', !prompt || Boolean(takedownPrompt) || settings.touchControls);
       if (prompt) interactEl.textContent = prompt;
 
       // Live grenade proximity & directional chevron warning (within 7.6m danger zone)
@@ -1362,7 +1583,7 @@ async function boot(): Promise<void> {
         syringes: snap.armorPlates,
         grenades: prevGrenadeCount,
         flashlightOn: viewmodel.isFlashlightEnabled(),
-        interactPrompt: prompt,
+        interactPrompt: takedownPrompt || prompt,
       });
 
       if (toastTimer > 0) {

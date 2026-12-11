@@ -2108,4 +2108,144 @@ export class WarehouseAudioEngine {
       window.speechSynthesis.speak(utt);
     }
   }
+
+  /** Visceral quiet surgical stealth takedown impact (blade/neck-snap + muffled low thud). */
+  playStealthTakedown(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Heavy muted close-range sub thud
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(118, now);
+    sub.frequency.exponentialRampToValueAtTime(34, now + 0.22);
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.55, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.24);
+    sub.connect(sg);
+    sg.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 0.25);
+
+    // 2. Crisp bone/cartilage crunch burst
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2150, now);
+      bp.frequency.exponentialRampToValueAtTime(640, now + 0.14);
+      bp.Q.value = 2.6;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.46, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      n.connect(bp);
+      bp.connect(ng);
+      ng.connect(this.sfxGain);
+      n.start(now);
+      n.stop(now + 0.18);
+    }
+  }
+
+  /** Spatial Howler bio-shriek windup telegraph or full wing-alerting sonic scream. */
+  playHowlerShriek(x: number, y: number, z: number, isWindup: boolean): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const dur = isWindup ? 1.05 : 1.55;
+
+    const osc1 = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    osc1.type = 'sawtooth';
+    osc2.type = 'triangle';
+
+    if (isWindup) {
+      // Inhaling rising dissonant terror whistle
+      osc1.frequency.setValueAtTime(310, now);
+      osc1.frequency.exponentialRampToValueAtTime(980, now + dur);
+      osc2.frequency.setValueAtTime(338, now);
+      osc2.frequency.exponentialRampToValueAtTime(1065, now + dur);
+    } else {
+      // Piercing psychic bio-shriek peak collapsing downward
+      osc1.frequency.setValueAtTime(1320, now);
+      osc1.frequency.exponentialRampToValueAtTime(620, now + dur);
+      osc2.frequency.setValueAtTime(1408, now);
+      osc2.frequency.exponentialRampToValueAtTime(575, now + dur);
+    }
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(isWindup ? 950 : 1450, now);
+    bp.Q.value = isWindup ? 3.2 : 2.1;
+
+    const g = this.ctx.createGain();
+    const peak = isWindup ? 0.24 : 0.52;
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(peak, now + (isWindup ? 0.65 : 0.08));
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+
+    osc1.connect(bp);
+    osc2.connect(bp);
+    bp.connect(g);
+    this.connectSpatialOrMaster(g, x, y, z, false);
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + dur + 0.04);
+    osc2.stop(now + dur + 0.04);
+  }
+
+  /** Spatial Brute bull-rush roar telegraph or heavy concrete wall-slam impact. */
+  playBruteChargeRoar(x: number, y: number, z: number, isWallSlam: boolean): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    if (isWallSlam) {
+      const thud = this.ctx.createOscillator();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(96, now);
+      thud.frequency.exponentialRampToValueAtTime(26, now + 0.36);
+      const tg = this.ctx.createGain();
+      tg.gain.setValueAtTime(0.88, now);
+      tg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      thud.connect(tg);
+      this.connectSpatialOrMaster(tg, x, y, z, false);
+      thud.start(now);
+      thud.stop(now + 0.45);
+
+      if (this.noiseBuffer) {
+        const rubble = this.ctx.createBufferSource();
+        rubble.buffer = this.noiseBuffer;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(720, now);
+        const rg = this.ctx.createGain();
+        rg.gain.setValueAtTime(0.58, now);
+        rg.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+        rubble.connect(lp);
+        lp.connect(rg);
+        this.connectSpatialOrMaster(rg, x, y, z, false);
+        rubble.start(now);
+        rubble.stop(now + 0.48);
+      }
+      return;
+    }
+
+    // Guttural low-frequency Warden roar
+    const osc = this.ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(118, now);
+    osc.frequency.exponentialRampToValueAtTime(64, now + 0.78);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(420, now);
+    lp.Q.value = 3.0;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.48, now + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.82);
+    osc.connect(lp);
+    lp.connect(g);
+    this.connectSpatialOrMaster(g, x, y, z, false);
+    osc.start(now);
+    osc.stop(now + 0.85);
+  }
 }

@@ -1,3 +1,4 @@
+import { computeMobileJoystickAxes } from '../core/mobileViewport.ts';
 import type { TacticalInput } from './input.ts';
 
 export interface MobileControlCallbacks {
@@ -10,6 +11,7 @@ export interface MobileControlCallbacks {
   onMelee(): void;
   onSwitchWeapon(kind: 0 | 1 | 2): void;
   onPause(): void;
+  onToggleFullscreen(): void;
 }
 
 /**
@@ -41,6 +43,7 @@ export class MobileTouchControls {
   private readonly lampBtn: HTMLButtonElement;
   private readonly mapBtn: HTMLButtonElement;
   private readonly pauseBtn: HTMLButtonElement;
+  private readonly fsBtn: HTMLButtonElement | null;
   private readonly useBtn: HTMLButtonElement;
   private readonly useLabelEl: HTMLElement;
   private readonly weaponBtns: HTMLButtonElement[];
@@ -48,7 +51,7 @@ export class MobileTouchControls {
   private joyPointerId: number | null = null;
   private joyOriginX = 0;
   private joyOriginY = 0;
-  private readonly joyMaxRadius = 48;
+  private readonly joyMaxRadius = 40;
 
   private lookPointerId: number | null = null;
   private lookLastX = 0;
@@ -86,6 +89,7 @@ export class MobileTouchControls {
     this.lampBtn = document.getElementById('mob-lamp-btn') as HTMLButtonElement;
     this.mapBtn = document.getElementById('mob-map-btn') as HTMLButtonElement;
     this.pauseBtn = document.getElementById('mob-pause-btn') as HTMLButtonElement;
+    this.fsBtn = document.getElementById('mob-fs-btn') as HTMLButtonElement | null;
     this.useBtn = document.getElementById('mob-use-btn') as HTMLButtonElement;
     this.useLabelEl = document.getElementById('mob-use-label')!;
     this.weaponBtns = Array.from(this.root.querySelectorAll<HTMLButtonElement>('.mob-wslot'));
@@ -137,6 +141,7 @@ export class MobileTouchControls {
     this.healCntEl.textContent = String(state.syringes);
     this.fragCntEl.textContent = String(state.grenades);
     this.lampBtn.classList.toggle('active', state.flashlightOn);
+    this.fsBtn?.classList.toggle('active', Boolean(document.fullscreenElement));
     this.adsBtn.classList.toggle('active', this.input.isTouchAds());
     this.crouchBtn.classList.toggle('active', this.input.isTouchCrouch());
 
@@ -197,28 +202,14 @@ export class MobileTouchControls {
   }
 
   private updateJoystickVector(clientX: number, clientY: number): void {
-    const dx = clientX - this.joyOriginX;
-    const dy = clientY - this.joyOriginY;
-    const dist = Math.hypot(dx, dy);
-    const clamped = Math.min(this.joyMaxRadius, dist);
-    const ang = Math.atan2(dy, dx);
-    const kx = Math.cos(ang) * clamped;
-    const ky = Math.sin(ang) * clamped;
-    this.joyKnob.style.transform = `translate(${kx.toFixed(1)}px, ${ky.toFixed(1)}px)`;
-
-    const norm = clamped / this.joyMaxRadius;
-    if (norm < 0.12) {
-      this.sprintLockEl.classList.remove('locked');
-      this.input.setTouchMove(0, 0, false);
-      return;
-    }
-
-    const strafe = kx / this.joyMaxRadius;
-    const forward = -ky / this.joyMaxRadius;
-    // PUBG upward sprint threshold: pushing forward beyond 82% engages sprint cleanly
-    const sprinting = forward > 0.82 && Math.abs(strafe) < 0.58;
-    this.sprintLockEl.classList.toggle('locked', sprinting);
-    this.input.setTouchMove(forward, strafe, sprinting);
+    const out = computeMobileJoystickAxes(
+      clientX - this.joyOriginX,
+      clientY - this.joyOriginY,
+      this.joyMaxRadius
+    );
+    this.joyKnob.style.transform = `translate(${out.knobX.toFixed(1)}px, ${out.knobY.toFixed(1)}px)`;
+    this.sprintLockEl.classList.toggle('locked', out.sprinting);
+    this.input.setTouchMove(out.forward, out.strafe, out.sprinting);
   }
 
   private bindLookPad(): void {
@@ -354,6 +345,9 @@ export class MobileTouchControls {
     bindTap(this.mapBtn, () => this.callbacks.onToggleMap());
     bindTap(this.useBtn, () => this.callbacks.onInteract());
     bindTap(this.pauseBtn, () => this.callbacks.onPause());
+    if (this.fsBtn) {
+      bindTap(this.fsBtn, () => this.callbacks.onToggleFullscreen());
+    }
 
     for (const btn of this.weaponBtns) {
       bindTap(btn, () => {

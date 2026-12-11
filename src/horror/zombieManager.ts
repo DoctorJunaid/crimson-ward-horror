@@ -32,6 +32,29 @@ interface ZombieSlot {
   strideAccum: number;
   nextGroanAt: number;
   lastYaw: number;
+  pustuleMat: THREE.MeshStandardMaterial | null;
+  specialHalo: THREE.Sprite | null;
+  specialHaloMat: THREE.SpriteMaterial | null;
+}
+
+let sharedSpecialHaloTex: THREE.CanvasTexture | null = null;
+function getSpecialHaloTexture(): THREE.CanvasTexture {
+  if (sharedSpecialHaloTex) return sharedSpecialHaloTex;
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255, 224, 150, 1.0)');
+  g.addColorStop(0.32, 'rgba(235, 92, 28, 0.8)');
+  g.addColorStop(0.68, 'rgba(155, 18, 22, 0.28)');
+  g.addColorStop(1, 'rgba(80, 6, 8, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  sharedSpecialHaloTex = new THREE.CanvasTexture(c);
+  sharedSpecialHaloTex.needsUpdate = true;
+  return sharedSpecialHaloTex;
 }
 
 let sharedShadowTex: THREE.CanvasTexture | null = null;
@@ -147,8 +170,9 @@ function getHauntedSkinAlbedo(kind: number): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
   const rand = seededRand(kind * 7919 + 4129);
 
-  // Deep bruised necrotic base palette per archetype
-  const baseHex = kind === 2 ? '#312321' : kind === 1 ? '#363235' : '#433b35';
+  // Deep bruised necrotic base palette per archetype (0 Shambler, 1 Stalker, 2 Brute, 3 Howler)
+  const baseHex =
+    kind === 3 ? '#3b2b20' : kind === 2 ? '#312321' : kind === 1 ? '#363235' : '#433b35';
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
 
@@ -266,6 +290,7 @@ export class ZombieManager {
 
   private pickSkin(kind: number, index: number): SkinVariant {
     if (kind === 2 && this.bruteSkin) return this.bruteSkin;
+    if (kind === 3 && this.girlSkin) return this.girlSkin;
     if (kind === 1 && this.parasiteSkin) return this.parasiteSkin;
     if (kind === 0) {
       if (index % 2 === 0 && this.copSkin) return this.copSkin;
@@ -282,7 +307,7 @@ export class ZombieManager {
   ): THREE.MeshStandardMaterial {
     const { bumpMap, roughnessMap } = getHauntedMicroMaps();
     // Low-albedo necrotic grading prevents close-range halogen flashlight blowout into chalky white
-    const tintHexes = [0x3d332d, 0x332d35, 0x452621];
+    const tintHexes = [0x342c27, 0x2b2630, 0x3a201b, 0x3b2619];
     const tint = tintHexes[kind] ?? tintHexes[0];
 
     // Always use our blood-grime necrotic albedo on default zombie.glb (whose native texture is pale grey)
@@ -296,12 +321,12 @@ export class ZombieManager {
       const m = srcMat.clone();
       if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
       m.color.setHex(tint);
-      m.roughness = Math.max(0.84, m.roughness);
-      m.metalness = Math.min(0.06, m.metalness);
-      m.envMapIntensity = 0.16;
+      m.roughness = Math.max(0.90, m.roughness);
+      m.metalness = Math.min(0.05, m.metalness);
+      m.envMapIntensity = 0.14;
       if (!m.normalMap && !m.bumpMap) {
         m.bumpMap = bumpMap;
-        m.bumpScale = 0.055;
+        m.bumpScale = 0.06;
       }
       if (!m.roughnessMap) {
         m.roughnessMap = roughnessMap;
@@ -313,14 +338,14 @@ export class ZombieManager {
 
     // Apply full procedural Haunted blood-grime necrotic PBR set
     return new THREE.MeshStandardMaterial({
-      color: 0x7a7068,
+      color: 0x5c524a,
       map: getHauntedSkinAlbedo(kind),
       bumpMap,
-      bumpScale: 0.065,
+      bumpScale: 0.072,
       roughnessMap,
-      roughness: 0.90,
+      roughness: 0.92,
       metalness: 0.04,
-      envMapIntensity: 0.16,
+      envMapIntensity: 0.14,
       emissive: new THREE.Color(0x000000),
       emissiveIntensity: 0,
     });
@@ -338,12 +363,22 @@ export class ZombieManager {
       new THREE.MeshBasicMaterial({ color: 0x9c8664 }),
       new THREE.MeshBasicMaterial({ color: 0xe68b46 }),
       new THREE.MeshBasicMaterial({ color: 0xd93828 }),
+      new THREE.MeshBasicMaterial({ color: 0xffb33a }),
     ];
+    const pustuleGeo = new THREE.SphereGeometry(0.055, 8, 6);
+    const ironPlateGeo = new THREE.BoxGeometry(0.24, 0.14, 0.16);
+    const ironSpikeGeo = new THREE.ConeGeometry(0.028, 0.16, 6);
+    const bruteIronMat = new THREE.MeshStandardMaterial({
+      color: 0x26282a,
+      roughness: 0.55,
+      metalness: 0.78,
+    });
+    const haloTex = getSpecialHaloTexture();
 
     for (let i = 0; i < total; i++) {
       const kind = sim.bot_kind(i);
       const skin = this.pickSkin(kind, i);
-      const scaleMult = kind === 2 ? 1.3 : kind === 1 ? 0.92 : 1.0;
+      const scaleMult = kind === 2 ? 1.32 : kind === 1 ? 0.92 : kind === 3 ? 0.97 : 1.0;
       const desiredHeight = 1.82 * scaleMult;
       const rootScale = desiredHeight / skin.baseHeight;
 
@@ -397,23 +432,104 @@ export class ZombieManager {
       const spine1 = findBoneBySub(model, 'spine1') ?? findBoneBySub(model, 'spine');
       const head = findBoneBySub(model, 'head_06') ?? findBoneBySub(model, 'head');
 
-      // Eerie Haunted eye glint inside dark corridors (subtle on orderlies, brighter on stalkers/brutes)
+      // Update world matrices so Mixamo 0.01-scaled skeleton bones report true world scale
+      root.updateMatrixWorld(true);
+      const boneScaleVec = new THREE.Vector3(1, 1, 1);
+
+      let pustuleMat: THREE.MeshStandardMaterial | null = null;
+      let specialHalo: THREE.Sprite | null = null;
+      let specialHaloMat: THREE.SpriteMaterial | null = null;
+
+      // Eerie Haunted eye glint inside dark corridors
       if (head) {
-        const inv = 1 / Math.max(0.01, rootScale);
+        head.getWorldScale(boneScaleVec);
+        const headInv = 1 / Math.max(0.0005, Math.abs(boneScaleVec.y));
         const eyeMat = eyeMats[kind] ?? eyeMats[0];
-        const eyeScale = inv * (kind === 2 ? 1.25 : kind === 1 ? 0.92 : 0.72);
+        const eyeScale = headInv * (kind === 2 ? 1.3 : kind === 3 ? 1.15 : kind === 1 ? 0.92 : 0.72);
         for (const sx of [-0.034, 0.034]) {
           const eye = new THREE.Mesh(eyeGeo, eyeMat);
           eye.scale.setScalar(eyeScale);
-          eye.position.set(sx * inv, 0.072 * inv, 0.105 * inv);
+          eye.position.set(sx * headInv, 0.072 * headInv, 0.105 * headInv);
           head.add(eye);
         }
+      }
+
+      // Unmistakable Archetype Silhouettes (true world-scale compensated for Mixamo bone hierarchy):
+      // - Brute (kind 2): weathered barbed-iron shoulder/dorsal restraint plates + spikes + rage halo
+      // - Howler (kind 3): bioluminescent amber-crimson vocal blight pustules on shoulders/back/throat + shriek windup flare
+      const anchorBone = spine1 ?? head;
+      if (anchorBone && kind === 2) {
+        anchorBone.getWorldScale(boneScaleVec);
+        const inv = 1 / Math.max(0.0005, Math.abs(boneScaleVec.y));
+        for (const side of [-1, 1]) {
+          const plate = new THREE.Mesh(ironPlateGeo, bruteIronMat);
+          plate.scale.setScalar(inv);
+          plate.position.set(side * 0.25 * inv, 0.22 * inv, -0.02 * inv);
+          plate.rotation.z = -side * 0.25;
+          anchorBone.add(plate);
+
+          const spike = new THREE.Mesh(ironSpikeGeo, bruteIronMat);
+          spike.scale.setScalar(inv);
+          spike.position.set(side * 0.29 * inv, 0.36 * inv, -0.04 * inv);
+          spike.rotation.z = -side * 0.38;
+          anchorBone.add(spike);
+        }
+        specialHaloMat = new THREE.SpriteMaterial({
+          map: haloTex,
+          color: 0xff3624,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        specialHalo = new THREE.Sprite(specialHaloMat);
+        specialHalo.position.set(0, 1.95, 0);
+        specialHalo.scale.set(0.85, 0.85, 1);
+        specialHalo.visible = false;
+        root.add(specialHalo);
+      } else if (anchorBone && kind === 3) {
+        anchorBone.getWorldScale(boneScaleVec);
+        const inv = 1 / Math.max(0.0005, Math.abs(boneScaleVec.y));
+        pustuleMat = new THREE.MeshStandardMaterial({
+          color: 0xd87b22,
+          emissive: new THREE.Color(0xd94f14),
+          emissiveIntensity: 1.45,
+          roughness: 0.34,
+          metalness: 0.06,
+        });
+        // Clustered dorsal, neck-ridge, and throat blight pustules unmistakable from both behind & front
+        const sacs: [number, number, number, number][] = [
+          [0.0, 0.24, -0.14, 1.35],
+          [-0.12, 0.19, -0.12, 1.05],
+          [0.12, 0.20, -0.11, 1.12],
+          [0.03, 0.11, -0.15, 0.92],
+          [0.0, 0.23, 0.14, 1.25],
+          [-0.09, 0.18, 0.11, 0.95],
+        ];
+        for (const [ox, oy, oz, sc] of sacs) {
+          const sac = new THREE.Mesh(pustuleGeo, pustuleMat);
+          sac.scale.setScalar(inv * sc);
+          sac.position.set(ox * inv, oy * inv, oz * inv);
+          anchorBone.add(sac);
+        }
+        specialHaloMat = new THREE.SpriteMaterial({
+          map: haloTex,
+          color: 0xffa63a,
+          transparent: true,
+          opacity: 0.42,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        specialHalo = new THREE.Sprite(specialHaloMat);
+        specialHalo.position.set(0, 1.48, 0);
+        specialHalo.scale.set(0.68, 0.68, 1);
+        root.add(specialHalo);
       }
 
       const animator = new ZombieAnimator(
         model,
         skin.library,
-        kind,
+        kind === 3 ? 0 : kind,
         i * 0.63,
         spine1,
         head
@@ -435,6 +551,9 @@ export class ZombieManager {
         strideAccum: 0,
         nextGroanAt: 2.5 + (i % 7) * 1.4,
         lastYaw: sim.bot_yaw(i),
+        pustuleMat,
+        specialHalo,
+        specialHaloMat,
       });
     }
   }
@@ -501,13 +620,15 @@ export class ZombieManager {
       onZombieAttack?: (x: number, y: number, z: number, kind: number) => void;
       onZombieFootstep?: (x: number, y: number, z: number, kind: number) => void;
       onZombieGroan?: (x: number, y: number, z: number, kind: number) => void;
-    }
+    },
+    mobileFast = false
   ): void {
     const px = sim.cam_x();
     const pz = sim.cam_z();
     const count = Math.min(this.slots.length, sim.bot_count());
     this.shadowCandidates.length = 0;
     this.frameTick = (this.frameTick + 1) & 1023;
+    const maxVisibleDist = mobileFast ? 36.0 : 72.0;
 
     for (let i = 0; i < count; i++) {
       const s = this.slots[i];
@@ -529,8 +650,8 @@ export class ZombieManager {
       const distSq = dx * dx + dz * dz;
       const dist = Math.sqrt(distSq);
 
-      // Cull zombies deep inside distant opaque fog
-      if (dist > 72.0) {
+      // Cull zombies deep inside distant opaque fog (36m on mobile GPU Fast, 72m on desktop)
+      if (dist > maxVisibleDist) {
         s.root.visible = false;
         if (s.castingShadow) {
           s.castingShadow = false;
@@ -539,7 +660,7 @@ export class ZombieManager {
         continue;
       }
       s.root.visible = true;
-      if (distSq <= 16.0 * 16.0) {
+      if (!mobileFast && distSq <= 16.0 * 16.0) {
         this.shadowCandidates.push({ slot: s, distSq });
       } else if (s.castingShadow) {
         s.castingShadow = false;
@@ -551,6 +672,7 @@ export class ZombieManager {
       const speed = sim.bot_move_speed(i);
       const deathProg = sim.bot_death_progress(i);
       const crippled = sim.bot_crippled(i);
+      const specialPhase = sim.bot_special_phase?.(i) ?? 0;
       const alive = state !== 4;
       s.lastYaw = yaw;
 
@@ -568,8 +690,18 @@ export class ZombieManager {
       }
       s.wasAlive = alive;
 
-      // Distance-tiered animation LOD: full rate <= 24m, half rate 24..38m, quarter rate > 38m
-      const animStride = dist <= 24.0 ? 1 : dist <= 38.0 ? 2 : 4;
+      // Distance-tiered animation LOD (tighter on mobile to slash skeletal CPU/GPU skinning cost)
+      const animStride = mobileFast
+        ? dist <= 13.0
+          ? 1
+          : dist <= 23.0
+            ? 2
+            : 4
+        : dist <= 24.0
+          ? 1
+          : dist <= 38.0
+            ? 2
+            : 4;
       if (animStride === 1 || (this.frameTick + i) % animStride === 0) {
         const animOut = s.animator.update(dt * animStride, speed, alive, crippled);
         s.root.rotation.y = yaw + animOut.deathYawOffset;
@@ -578,6 +710,57 @@ export class ZombieManager {
       }
       s.model.rotation.set(0, 0, 0);
       s.model.position.set(0, 0, 0);
+
+      // Archetype Special Visual Telegraphs (Howler shriek flare, Brute charge rage / wall-stun)
+      if (s.kind === 3 && s.pustuleMat && s.specialHalo && s.specialHaloMat) {
+        if (!alive) {
+          s.pustuleMat.emissiveIntensity = 0.08;
+          s.specialHalo.visible = false;
+        } else if (specialPhase === 4) {
+          // Howler Shriek Windup: blazing amber-crimson throat flare (headshot interrupt cue!)
+          const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 28.0);
+          s.pustuleMat.emissive.setHex(0xff5218);
+          s.pustuleMat.emissiveIntensity = 2.4 + pulse * 1.8;
+          s.specialHalo.visible = true;
+          s.specialHaloMat.color.setHex(0xff5e22);
+          s.specialHaloMat.opacity = 0.72 + pulse * 0.28;
+          const sc = 1.15 + pulse * 0.55;
+          s.specialHalo.scale.set(sc, sc, 1);
+        } else {
+          const idlePulse = 0.5 + 0.5 * Math.sin(elapsedSec * 3.4 + i);
+          s.pustuleMat.emissive.setHex(0xc95218);
+          s.pustuleMat.emissiveIntensity = 0.85 + idlePulse * 0.55;
+          s.specialHalo.visible = true;
+          s.specialHaloMat.color.setHex(0xffa63a);
+          s.specialHaloMat.opacity = 0.24 + idlePulse * 0.16;
+          const sc = 0.54 + idlePulse * 0.12;
+          s.specialHalo.scale.set(sc, sc, 1);
+        }
+      } else if (s.kind === 2 && s.specialHalo && s.specialHaloMat) {
+        if (!alive || specialPhase === 0) {
+          s.specialHalo.visible = false;
+        } else if (specialPhase === 1 || specialPhase === 2) {
+          // Brute Charge Windup / Bull-Rush rage glow
+          const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 22.0);
+          s.specialHalo.visible = true;
+          s.specialHaloMat.color.setHex(0xd62420);
+          s.specialHaloMat.opacity = 0.55 + pulse * 0.35;
+          const sc = specialPhase === 2 ? 1.25 : 0.95 + pulse * 0.3;
+          s.specialHalo.scale.set(sc, sc, 1);
+          if (specialPhase === 2) {
+            // Lean forward aggressively during bull-rush
+            s.model.rotation.x = 0.24;
+          }
+        } else if (specialPhase === 3) {
+          // Brute Wall-Stunned: hunched vulnerable window (amber shimmer)
+          const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 12.0);
+          s.specialHalo.visible = true;
+          s.specialHaloMat.color.setHex(0xc98a3b);
+          s.specialHaloMat.opacity = 0.45 + pulse * 0.25;
+          s.specialHalo.scale.set(0.95, 0.95, 1);
+          s.model.rotation.x = 0.32;
+        }
+      }
 
       if (alive) {
         s.contactShadow.scale.set(1, 1, 1);

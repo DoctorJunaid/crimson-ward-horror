@@ -1,0 +1,9 @@
+{
+  "name": "CRIMSON WARD — Chapter I",
+  "short_name": "CRIMSON WARD",
+  "start_url": "/",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#070809",
+  "theme_color": "#070809"
+}

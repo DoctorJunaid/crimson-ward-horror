@@ -31,6 +31,35 @@ import {
   stepGrenades,
   type ActiveGrenade,
 } from '../core/grenadePhysics.ts';
+import {
+  BRUTE_CHARGE_COOLDOWN_SEC,
+  BRUTE_CHARGE_DURATION_SEC,
+  BRUTE_CHARGE_SPEED,
+  BRUTE_CHARGE_WINDUP_SEC,
+  BRUTE_STUN_DMG_MULT,
+  BRUTE_WALL_STUN_SEC,
+  EnemyKind,
+  EnemySpecialPhase,
+  HOWLER_SHRIEK_ALERT_RADIUS,
+  HOWLER_SHRIEK_COOLDOWN_SEC,
+  HOWLER_SHRIEK_WINDUP_SEC,
+  STALKER_LEAP_COOLDOWN_SEC,
+  STALKER_LEAP_DURATION_SEC,
+  STALKER_LEAP_MAX_DIST,
+  STALKER_LEAP_MIN_DIST,
+  STALKER_LEAP_SPEED_MULT,
+  computeStalkerWeaveDir,
+  getEnemyArchetype,
+  shouldBruteStartCharge,
+  shouldHowlerStartShriek,
+} from '../core/enemyArchetypes.ts';
+import {
+  deriveStealthEyeState,
+  evaluateBotDetection,
+  findStealthTakedownTarget,
+  type StealthBotSnapshot,
+  type StealthPlayerState,
+} from '../core/stealthSystem.ts';
 
 interface Aabb {
   minX: number;
@@ -57,6 +86,7 @@ interface SimBot {
   legHp: number;
   crippled: boolean;
   alerted: boolean;
+  suspicion: number;
   state: number; // 0 idle, 1 patrol/chase, 2 attack, 4 dead
   speed: number;
   flinch: number;
@@ -65,6 +95,13 @@ interface SimBot {
   windup: number;
   attackCooldown: number;
   attackFired: boolean;
+  specialPhase: EnemySpecialPhase;
+  specialTimer: number;
+  specialCooldown: number;
+  chargeDirX: number;
+  chargeDirZ: number;
+  investigateX: number;
+  investigateZ: number;
   wpX: number;
   wpZ: number;
   navTimer: number;
@@ -205,6 +242,15 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
   let spotStingTriggered = false;
   let difficultyMode: 'survival' | 'nightmare' = 'survival';
   let nearestAlertDist = 999;
+  let flashlightOn = true;
+  let maxSuspicion = 0;
+  let stealthStateCode = 0; // 0 hidden, 1 caution, 2 spotted
+  let takedownTargetKind = -1;
+  const specialCues: { code: number; x: number; y: number; z: number }[] = [];
+  let curCue: { code: number; x: number; y: number; z: number } | null = null;
+  const pushCue = (code: number, x: number, y: number, z: number) => {
+    if (specialCues.length < 16) specialCues.push({ code, x, y, z });
+  };
 
   let inpFwd = 0;
   let inpStrafe = 0;
@@ -273,11 +319,10 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
   };
 
   const makeBot = (id: number, kind: number, x: number, y: number, z: number, byaw: number): SimBot => {
-    const maxHp = kind === 2 ? 340 : kind === 1 ? 95 : 135;
-    const legHp = kind === 2 ? 110 : kind === 1 ? 28 : 38;
+    const arch = getEnemyArchetype(kind);
     return {
       id,
-      kind,
+      kind: arch.kind,
       x,
       y,
       z,
@@ -285,11 +330,12 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       homeY: y,
       homeZ: z,
       yaw: byaw,
-      hp: maxHp,
-      maxHp,
-      legHp,
+      hp: arch.maxHp,
+      maxHp: arch.maxHp,
+      legHp: arch.legHp,
       crippled: false,
       alerted: false,
+      suspicion: 0,
       state: 0,
       speed: 0,
       flinch: 0,
@@ -298,6 +344,13 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       windup: 0,
       attackCooldown: 0,
       attackFired: false,
+      specialPhase: EnemySpecialPhase.None,
+      specialTimer: 0,
+      specialCooldown: 1.8 + (id % 5) * 0.55,
+      chargeDirX: 0,
+      chargeDirZ: 1,
+      investigateX: x,
+      investigateZ: z,
       wpX: x,
       wpZ: z,
       navTimer: (id % 7) * 0.03,
@@ -711,14 +764,24 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     const obsTarget = Math.max(0, Math.min(1, (0.78 - wHit.t) / 0.35));
     wallObs += (obsTarget - wallObs) * Math.min(1, 16 * FIXED_DT);
 
-    // Step infected AI with Survival/Nightmare scaling, geometry-verified doorway navgraph,
-    // swept non-phasing wall/object/barrel collisions, and pack alert propagation
+    // Step infected AI with directional stealth detection, 4 distinct archetype behaviors,
+    // geometry-verified doorway navgraph, swept non-phasing collisions, and pack alerts
     nearestAlertDist = 999;
+    maxSuspicion = 0;
     const isNightmare = difficultyMode === 'nightmare';
     const spdScale = isNightmare ? 1.18 : 1.0;
     const dmgScale = isNightmare ? 1.35 : 1.0;
-    const sightAlertRange = isNightmare ? 34.0 : 28.0;
-    const hearAlertRange = isNightmare ? 19.0 : 15.5;
+    const simElapsedSec = Number(ticks) * FIXED_DT;
+
+    const stealthPlayer: StealthPlayerState = {
+      x: px,
+      z: pz,
+      yaw,
+      speed: Math.hypot(vx, vz),
+      crouchBlend,
+      sprintBlend: tacSprintBlend,
+      flashlightOn,
+    };
 
     const barrelObstacles: NavCylinderObstacle[] = [];
     for (let i = 0; i < barrels.length; i++) {
@@ -728,13 +791,19 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       }
     }
 
+    const botSnapshots: StealthBotSnapshot[] = [];
+
     if (missionActive && playerHp > 0) {
       for (let bi = 0; bi < bots.length; bi++) {
         const b = bots[bi];
-        const bRad = b.kind === 2 ? 0.43 : 0.35;
+        const arch = getEnemyArchetype(b.kind);
+        const bRad = arch.radius;
         b.flinch = Math.max(0, b.flinch - FIXED_DT * 3.0);
+        if (b.specialCooldown > 0) b.specialCooldown = Math.max(0, b.specialCooldown - FIXED_DT);
+
         if (b.state === 4) {
           b.speed = 0;
+          b.specialPhase = EnemySpecialPhase.None;
           b.deathProg = Math.min(1, b.deathProg + FIXED_DT * 0.95);
           continue;
         }
@@ -749,21 +818,52 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         const dx = px - b.x;
         const dz = pz - b.z;
         const dist = Math.hypot(dx, dz);
+        const clearLine = dist < 34.0 && isSegmentClear(b.x, b.z, px, pz, colliders, 0.2);
+
         const wasAlerted = b.alerted;
+        let investigating = false;
         if (!b.alerted) {
-          if (dist < hearAlertRange) {
-            b.alerted = true;
-          } else if (dist < sightAlertRange && isSegmentClear(b.x, b.z, px, pz, colliders, 0.2)) {
-            b.alerted = true;
+          const det = evaluateBotDetection(
+            {
+              id: b.id,
+              kind: b.kind,
+              x: b.x,
+              z: b.z,
+              yaw: b.yaw,
+              alive: true,
+              alerted: false,
+              suspicion: b.suspicion,
+            },
+            stealthPlayer,
+            clearLine,
+            isNightmare,
+            FIXED_DT
+          );
+          b.suspicion = det.suspicion;
+          if (det.suspicion > maxSuspicion && dist < 26.0) {
+            maxSuspicion = det.suspicion;
           }
+          if (det.investigating) {
+            investigating = true;
+            b.investigateX = px;
+            b.investigateZ = pz;
+          }
+          if (det.alerted) {
+            b.alerted = true;
+            b.suspicion = 1;
+          }
+        } else {
+          b.suspicion = 1;
         }
+
         if (!wasAlerted && b.alerted) {
-          // Pack alert propagates across nearby rooms and hallways
+          const packR = arch.packAlertRadius;
           for (let oi = 0; oi < bots.length; oi++) {
             const ob = bots[oi];
             if (ob.state !== 4 && !ob.alerted) {
-              if ((ob.x - b.x) ** 2 + (ob.z - b.z) ** 2 <= 12.0 * 12.0) {
+              if ((ob.x - b.x) ** 2 + (ob.z - b.z) ** 2 <= packR * packR) {
                 ob.alerted = true;
+                ob.suspicion = 1;
               }
             }
           }
@@ -771,22 +871,154 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
             spotStingTriggered = true;
           }
         }
+
         if (b.alerted && dist < nearestAlertDist) {
           nearestAlertDist = dist;
         }
         if (b.attackCooldown > 0) b.attackCooldown = Math.max(0, b.attackCooldown - FIXED_DT);
 
-        const lungeReach = b.kind === 2 ? 2.15 : b.kind === 1 ? 1.6 : 1.7;
-        const meleeDmg = Math.round((b.kind === 2 ? 34 : b.kind === 1 ? 15 : 18) * dmgScale);
-        const chaseSpd = (b.kind === 2 ? 2.45 : b.kind === 1 ? 4.35 : 2.95) * spdScale * (b.crippled ? 0.42 : 1.0);
-        const patrolSpd = (b.kind === 2 ? 1.35 : b.kind === 1 ? 2.05 : 1.65) * spdScale * (b.crippled ? 0.42 : 1.0);
+        botSnapshots.push({
+          id: b.id,
+          kind: b.kind,
+          x: b.x,
+          z: b.z,
+          yaw: b.yaw,
+          alive: true,
+          alerted: b.alerted,
+          suspicion: b.suspicion,
+        });
 
+        const lungeReach = arch.lungeReach;
+        const meleeDmg = Math.round(arch.meleeDamage * dmgScale);
+        const chaseSpd = arch.chaseSpeed * spdScale * (b.crippled ? 0.42 : 1.0);
+        const patrolSpd = arch.patrolSpeed * spdScale * (b.crippled ? 0.42 : 1.0);
+
+        // --- ARCHETYPE SPECIAL PHASES (Brute Bull-Rush / Wall-Stun, Howler Bio-Shriek, Stalker Leap) ---
+        if (b.specialPhase === EnemySpecialPhase.BruteStunned) {
+          b.speed = 0;
+          b.state = 0;
+          b.specialTimer -= FIXED_DT;
+          if (b.specialTimer <= 0) {
+            b.specialPhase = EnemySpecialPhase.None;
+          }
+          continue;
+        }
+
+        if (b.specialPhase === EnemySpecialPhase.BruteChargeWindup) {
+          b.speed = 0;
+          b.state = 2;
+          b.yaw = Math.atan2(dx, dz);
+          const dLen = dist > 1e-4 ? dist : 1;
+          b.chargeDirX = dx / dLen;
+          b.chargeDirZ = dz / dLen;
+          b.specialTimer -= FIXED_DT;
+          if (b.specialTimer <= 0) {
+            b.specialPhase = EnemySpecialPhase.BruteCharging;
+            b.specialTimer = BRUTE_CHARGE_DURATION_SEC;
+          }
+          continue;
+        }
+
+        if (b.specialPhase === EnemySpecialPhase.BruteCharging) {
+          b.state = 1;
+          b.specialTimer -= FIXED_DT;
+          const stepDist = BRUTE_CHARGE_SPEED * spdScale * FIXED_DT;
+          const res = moveBotWithCollisions(
+            b.x,
+            b.z,
+            b.chargeDirX,
+            b.chargeDirZ,
+            stepDist,
+            bRad,
+            colliders,
+            barrelObstacles
+          );
+          b.x = res.x;
+          b.z = res.z;
+          b.yaw = Math.atan2(b.chargeDirX, b.chargeDirZ);
+          b.speed = res.moved / FIXED_DT;
+
+          const postDist = Math.hypot(px - b.x, pz - b.z);
+          if (postDist <= 1.32 && isSegmentClear(b.x, b.z, px, pz, colliders, 0.16)) {
+            const awayLen = postDist > 1e-4 ? postDist : 1;
+            const ax = (px - b.x) / awayLen;
+            const az = (pz - b.z) / awayLen;
+            const slamDmg = Math.round(38 * dmgScale);
+            playerHp = Math.max(0, playerHp - slamDmg);
+            timeSinceDmg = 0;
+            damageFlash = 1.0;
+            camShake = Math.min(1.5, camShake + 0.65);
+            fovImpulse = Math.min(7.0, fovImpulse + 4.0);
+            vx += ax * 5.2;
+            vz += az * 5.2;
+            hurtRoll = Math.max(-0.22, Math.min(0.22, -ax * 0.18));
+            pushEvent(SimEvKind.BotAttackHit, b.id, b.x, b.y + 1.5, b.z, -ax, 0, -az, slamDmg, 0);
+            pushEvent(SimEvKind.PlayerHurt, b.id, b.x, b.y + 1.4, b.z, ax, 0, az, 1.35, 0);
+            b.specialPhase = EnemySpecialPhase.None;
+            b.specialCooldown = BRUTE_CHARGE_COOLDOWN_SEC;
+            b.attackCooldown = 1.1;
+          } else if (res.moved < stepDist * 0.42) {
+            // Slammed straight into a concrete wall or pillar -> WALL STUNNED (1.5x crit window!)
+            b.specialPhase = EnemySpecialPhase.BruteStunned;
+            b.specialTimer = BRUTE_WALL_STUN_SEC;
+            b.specialCooldown = BRUTE_CHARGE_COOLDOWN_SEC;
+            b.speed = 0;
+            b.flinch = 1.0;
+            pushCue(2, b.x, b.y + 1.4, b.z);
+            if (postDist < 12.0) {
+              camShake = Math.min(1.4, camShake + 0.32 * (1 - postDist / 12.0));
+            }
+          } else if (b.specialTimer <= 0) {
+            b.specialPhase = EnemySpecialPhase.None;
+            b.specialCooldown = BRUTE_CHARGE_COOLDOWN_SEC;
+          }
+          continue;
+        }
+
+        if (b.specialPhase === EnemySpecialPhase.HowlerShriekWindup) {
+          b.speed = 0;
+          b.state = 2;
+          b.yaw = Math.atan2(dx, dz);
+          b.specialTimer -= FIXED_DT;
+          if (b.specialTimer <= 0) {
+            // Unleash Sonic Bio-Shriek! Wakes every infected within 32m & shocks player
+            b.specialPhase = EnemySpecialPhase.None;
+            b.specialCooldown = HOWLER_SHRIEK_COOLDOWN_SEC;
+            pushCue(4, b.x, b.y + 1.5, b.z);
+            const r2 = HOWLER_SHRIEK_ALERT_RADIUS * HOWLER_SHRIEK_ALERT_RADIUS;
+            for (let oi = 0; oi < bots.length; oi++) {
+              const ob = bots[oi];
+              if (ob.state !== 4 && (ob.x - b.x) ** 2 + (ob.z - b.z) ** 2 <= r2) {
+                ob.alerted = true;
+                ob.suspicion = 1;
+              }
+            }
+            if (dist < 24.0) {
+              const prox = Math.max(0.2, 1 - dist / 24.0);
+              suppression = Math.min(1.0, suppression + 0.52 * prox);
+              tinnitusLevel = Math.min(1.0, Math.max(tinnitusLevel, 0.44 * prox));
+              camShake = Math.min(1.4, camShake + 0.36 * prox);
+              fovImpulse = Math.min(6.5, fovImpulse + 3.4 * prox);
+            }
+          }
+          continue;
+        }
+
+        if (b.specialPhase === EnemySpecialPhase.StalkerLeap) {
+          b.specialTimer -= FIXED_DT;
+          if (b.specialTimer <= 0) {
+            b.specialPhase = EnemySpecialPhase.None;
+            b.specialCooldown = STALKER_LEAP_COOLDOWN_SEC;
+          }
+        }
+
+        // --- STANDARD ATTACK WINDUP / MELEE / SPECIAL TRIGGERS ---
         if (b.windup > 0) {
           b.speed = 0.1;
           b.windup -= FIXED_DT;
           if (b.windup <= 0) {
             b.attackFired = true;
-            b.attackCooldown = isNightmare ? 1.05 : 1.25;
+            b.attackCooldown = arch.attackCooldownSec * (isNightmare ? 0.85 : 1.0);
             if (dist <= lungeReach + 0.55 && isSegmentClear(b.x, b.z, px, pz, colliders, 0.16)) {
               const awayLen = dist > 1e-4 ? dist : 1;
               const ax = (px - b.x) / awayLen;
@@ -806,6 +1038,28 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           }
         } else if (
           b.alerted &&
+          b.kind === EnemyKind.Brute &&
+          shouldBruteStartCharge(dist, clearLine, b.specialCooldown, b.crippled)
+        ) {
+          b.specialPhase = EnemySpecialPhase.BruteChargeWindup;
+          b.specialTimer = BRUTE_CHARGE_WINDUP_SEC;
+          b.yaw = Math.atan2(dx, dz);
+          b.speed = 0;
+          pushCue(1, b.x, b.y + 1.6, b.z);
+          pushEvent(SimEvKind.BotAttackStart, b.id, b.x, b.y + 1.5, b.z, dx / Math.max(0.1, dist), 0, dz / Math.max(0.1, dist), 1.35, 0);
+        } else if (
+          b.alerted &&
+          b.kind === EnemyKind.Howler &&
+          shouldHowlerStartShriek(dist, clearLine, b.specialCooldown)
+        ) {
+          b.specialPhase = EnemySpecialPhase.HowlerShriekWindup;
+          b.specialTimer = HOWLER_SHRIEK_WINDUP_SEC;
+          b.yaw = Math.atan2(dx, dz);
+          b.speed = 0;
+          pushCue(3, b.x, b.y + 1.5, b.z);
+          pushEvent(SimEvKind.BotAttackStart, b.id, b.x, b.y + 1.5, b.z, dx / Math.max(0.1, dist), 0, dz / Math.max(0.1, dist), 1.2, 0);
+        } else if (
+          b.alerted &&
           dist <= lungeReach &&
           b.attackCooldown <= 0 &&
           isSegmentClear(b.x, b.z, px, pz, colliders, 0.18)
@@ -813,17 +1067,30 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           b.state = 2;
           b.speed = 0;
           b.yaw = Math.atan2(dx, dz);
-          b.windup = isNightmare ? 0.36 : 0.42;
+          b.windup = arch.attackWindupSec * (isNightmare ? 0.85 : 1.0);
           const dirX = dist > 1e-4 ? dx / dist : 0;
           const dirZ = dist > 1e-4 ? dz / dist : 1;
           pushEvent(SimEvKind.BotAttackStart, b.id, b.x, b.y + 1.4, b.z, dirX, 0, dirZ, 1.0, 0);
         } else if (b.alerted && dist < 64) {
+          // Stalker mid-range feral leap trigger
+          if (
+            b.kind === EnemyKind.Stalker &&
+            !b.crippled &&
+            b.specialPhase === EnemySpecialPhase.None &&
+            b.specialCooldown <= 0 &&
+            clearLine &&
+            dist >= STALKER_LEAP_MIN_DIST &&
+            dist <= STALKER_LEAP_MAX_DIST
+          ) {
+            b.specialPhase = EnemySpecialPhase.StalkerLeap;
+            b.specialTimer = STALKER_LEAP_DURATION_SEC;
+          }
+
           b.state = 1;
           b.navTimer -= FIXED_DT;
           b.stuckTimer += FIXED_DT;
           const distToWp = Math.hypot(b.wpX - b.x, b.wpZ - b.z);
 
-          // Anti-stuck watchdog: if progress stalls for 0.42s, force immediate fresh doorway waypoint
           if (b.stuckTimer >= 0.42) {
             const movedSince = Math.hypot(b.x - b.stuckCheckX, b.z - b.stuckCheckZ);
             b.stuckCheckX = b.x;
@@ -846,6 +1113,13 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           const wDist = Math.hypot(wdx, wdz);
           let dirX = wDist > 0.05 ? wdx / wDist : dx / Math.max(0.01, dist);
           let dirZ = wDist > 0.05 ? wdz / wDist : dz / Math.max(0.01, dist);
+
+          // Stalker agile serpentine dodge when closing open corridors
+          if (b.kind === EnemyKind.Stalker && clearLine && b.specialPhase !== EnemySpecialPhase.StalkerLeap) {
+            const wDir = computeStalkerWeaveDir(dirX, dirZ, dist, simElapsedSec, b.id, b.crippled);
+            dirX = wDir.x;
+            dirZ = wDir.z;
+          }
 
           // Smooth pack spacing so multiple zombies fan naturally without piling or jamming doorways
           let sepX = 0;
@@ -870,7 +1144,14 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           dirX /= dLen;
           dirZ /= dLen;
 
-          const spd = dist < 26 ? chaseSpd : patrolSpd;
+          let spd = dist < 26 ? chaseSpd : patrolSpd;
+          if (b.specialPhase === EnemySpecialPhase.StalkerLeap) {
+            spd *= STALKER_LEAP_SPEED_MULT;
+          } else if (b.kind === EnemyKind.Howler && clearLine && dist < 8.5 && b.specialCooldown > 1.5) {
+            // Howlers stalk cautiously at mid-range between shrieks
+            spd *= 0.55;
+          }
+
           const res = moveBotWithCollisions(
             b.x,
             b.z,
@@ -890,9 +1171,38 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
             b.navTimer = 0;
             b.speed = 0;
           }
+        } else if (investigating) {
+          // Suspicious enemy pauses & slowly turns/creeps toward noise or glimpse
+          const idx = b.investigateX - b.x;
+          const idz = b.investigateZ - b.z;
+          const idist = Math.hypot(idx, idz);
+          if (idist > 0.6) {
+            const targetYaw = Math.atan2(idx, idz);
+            let diff = targetYaw - b.yaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            b.yaw += diff * Math.min(1, 3.2 * FIXED_DT);
+            const res = moveBotWithCollisions(
+              b.x,
+              b.z,
+              idx / idist,
+              idz / idist,
+              patrolSpd * 0.42 * FIXED_DT,
+              bRad,
+              colliders,
+              barrelObstacles
+            );
+            b.x = res.x;
+            b.z = res.z;
+            b.speed = res.moved / FIXED_DT;
+            b.state = res.moved > 1e-4 ? 1 : 0;
+          } else {
+            b.speed = 0;
+            b.state = 0;
+          }
         } else {
           // Ambient shambling around home anchor with full wall/object collision checks
-          const tPhase = Number(ticks) * FIXED_DT * 0.42 + b.id * 1.7;
+          const tPhase = simElapsedSec * 0.42 + b.id * 1.7;
           const tx = b.homeX + Math.sin(tPhase) * 1.65;
           const tz = b.homeZ + Math.cos(tPhase * 0.8) * 1.65;
           const tdx = tx - b.x;
@@ -927,6 +1237,16 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         }
       }
     }
+
+    const eyeState = deriveStealthEyeState(nearestAlertDist < 24.0, maxSuspicion);
+    stealthStateCode = eyeState === 'spotted' ? 2 : eyeState === 'caution' ? 1 : 0;
+
+    const tdCand = findStealthTakedownTarget(
+      stealthPlayer,
+      botSnapshots,
+      (bx, bz) => isSegmentClear(px, pz, bx, bz, colliders, 0.16)
+    );
+    takedownTargetKind = tdCand ? tdCand.botKind : -1;
   };
 
   const engine: SimEngineHandle = {
@@ -1180,6 +1500,8 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       lastSafeX = 0; lastSafeY = 0; lastSafeZ = 64; stuckTimer = 0; grounded = true;
       coyoteTimer = 0; jumpBufferTimer = 0; prevJumpPressed = false;
       staminaCtrl.reset(); exhaustedTriggered = false; spotStingTriggered = false; nearestAlertDist = 999;
+      maxSuspicion = 0; stealthStateCode = 0; takedownTargetKind = -1;
+      specialCues.length = 0; curCue = null;
       activeGrenades.length = 0; pendingBarrelChains.length = 0; grenadeBounceFlag = false;
       throwCooldown = 0; tinnitusLevel = 0; explosions.length = 0; curExp = null;
       playerHp = 100; syringes = difficultyMode === 'nightmare' ? 2 : 3; grenades = difficultyMode === 'nightmare' ? 2 : 4; plateTimer = 0; plateDone = false;
@@ -1383,19 +1705,34 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         let primaryHit: { bot: SimBot; info: { rawDmg: number; legDmg: number; bestZone: number; bestT: number; hx: number; hy: number; hz: number; rdx: number; rdy: number; rdz: number }; crippled: boolean } | null = null;
 
         for (const [bot, info] of botAccum.entries()) {
+          // Wall-stunned Brute takes 1.5x critical punishment!
+          const stunnedBonus =
+            bot.specialPhase === EnemySpecialPhase.BruteStunned ? BRUTE_STUN_DMG_MULT : 1.0;
           // Enforce Hard Rule #1: no 1-hit kills on healthy full-HP infected
-          const cappedDmg = computeShotgunDamage(info.rawDmg, bot.hp, bot.maxHp);
+          const cappedDmg = computeShotgunDamage(info.rawDmg * stunnedBonus, bot.hp, bot.maxHp);
           bot.hp = Math.max(0, bot.hp - cappedDmg);
           bot.alerted = true;
+          bot.suspicion = 1;
           bot.flinch = 1.0;
           bot.lastZone = info.bestZone;
 
+          // Headshot or heavy blast interrupts Howler Bio-Shriek windup!
+          if (
+            bot.specialPhase === EnemySpecialPhase.HowlerShriekWindup &&
+            (info.bestZone === 2 || cappedDmg >= 38)
+          ) {
+            bot.specialPhase = EnemySpecialPhase.None;
+            bot.specialTimer = 0;
+            bot.specialCooldown = 6.5;
+            pushCue(5, bot.x, bot.y + 1.5, bot.z);
+          }
+
           // Distinct stopping power & swept safe knockback (never pushes zombies into/through walls or props)
           if (cfg.knockbackMax > 0.05 && info.bestT < (weaponKind === 2 ? 14 : 18)) {
+            const arch = getEnemyArchetype(bot.kind);
             const falloffKb = weaponKind === 2 ? Math.max(0.25, 1.0 - info.bestT / 15.0) : 0.7;
-            const kb = falloffKb * cfg.knockbackMax * (bot.kind === 2 ? 0.45 : 1.0);
-            const bRad = bot.kind === 2 ? 0.43 : 0.35;
-            const pushed = safeKnockbackBot(bot.x, bot.z, info.rdx, info.rdz, kb, bRad, colliders);
+            const kb = falloffKb * cfg.knockbackMax * arch.knockbackResist;
+            const pushed = safeKnockbackBot(bot.x, bot.z, info.rdx, info.rdz, kb, arch.radius, colliders);
             bot.x = pushed.x;
             bot.z = pushed.z;
           }
@@ -1559,6 +1896,99 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     bot_crippled: (i) => bots[i]?.crippled ?? false,
     bot_last_hit_zone: (i) => bots[i]?.lastZone ?? 0,
     bot_attack_windup: (i) => bots[i]?.windup ?? 0,
+    bot_special_phase: (i) => bots[i]?.specialPhase ?? 0,
+    bot_suspicion: (i) => bots[i]?.suspicion ?? 0,
+    set_flashlight_on: (on) => { flashlightOn = on; },
+    stealth_suspicion: () => maxSuspicion,
+    stealth_state: () => stealthStateCode,
+    stealth_takedown_target_kind: () => takedownTargetKind,
+    try_stealth_takedown: () => {
+      if (meleeCd > 0 || playerHp <= 0) return 0;
+      const snaps: StealthBotSnapshot[] = [];
+      for (let i = 0; i < bots.length; i++) {
+        const b = bots[i];
+        if (b.state !== 4 && !b.alerted) {
+          snaps.push({
+            id: b.id,
+            kind: b.kind,
+            x: b.x,
+            z: b.z,
+            yaw: b.yaw,
+            alive: true,
+            alerted: false,
+            suspicion: b.suspicion,
+          });
+        }
+      }
+      const cand = findStealthTakedownTarget(
+        {
+          x: px,
+          z: pz,
+          yaw,
+          speed: Math.hypot(vx, vz),
+          crouchBlend,
+          sprintBlend: tacSprintBlend,
+          flashlightOn,
+        },
+        snaps,
+        (bx, bz) => isSegmentClear(px, pz, bx, bz, colliders, 0.16)
+      );
+      if (!cand) return 0;
+      const b = bots[cand.botId];
+      if (!b || b.state === 4) return 0;
+
+      meleeTimer = 0.48;
+      meleeCd = 0.72;
+      camShake = Math.min(1.2, camShake + 0.24);
+      fovImpulse = Math.min(5.0, fovImpulse + 3.2);
+      const d = aimDir();
+      lastHitX = b.x;
+      lastHitY = b.y + 1.48;
+      lastHitZ = b.z;
+      lastHitZone = 2;
+      lastHitCrippled = false;
+
+      // Ultra-quiet whisper radius (2.8m) so nearby corridors remain completely unaware
+      for (const ob of bots) {
+        if (ob.id !== b.id && ob.state !== 4 && !ob.alerted) {
+          if ((ob.x - b.x) ** 2 + (ob.z - b.z) ** 2 <= 2.8 * 2.8) {
+            ob.suspicion = Math.max(ob.suspicion, 0.7);
+          }
+        }
+      }
+
+      if (cand.isOneShot) {
+        b.hp = 0;
+        b.state = 4;
+        b.flinch = 1.0;
+        b.lastZone = 2;
+        kills++;
+        headshots++;
+        lastHitKilled = true;
+        takedownTargetKind = -1;
+        pushEvent(SimEvKind.BotKilled, b.id, b.x, b.y + 1.45, b.z, d.x, d.y, d.z, 1.25, 2);
+        return 1;
+      }
+
+      // Brute rear ambush: massive 140 damage + 1.85s heavy stagger window!
+      b.hp = Math.max(1, b.hp - cand.damage);
+      b.alerted = true;
+      b.suspicion = 1;
+      b.flinch = 1.0;
+      b.specialPhase = EnemySpecialPhase.BruteStunned;
+      b.specialTimer = 1.85;
+      lastHitKilled = false;
+      takedownTargetKind = -1;
+      pushEvent(SimEvKind.BotHit, b.id, b.x, b.y + 1.45, b.z, d.x, d.y, d.z, 1.5, 2);
+      return 2;
+    },
+    pop_special_cue: () => {
+      curCue = specialCues.shift() ?? null;
+      return curCue ? curCue.code : 0;
+    },
+    last_cue_x: () => curCue?.x ?? px,
+    last_cue_y: () => curCue?.y ?? eyeY(),
+    last_cue_z: () => curCue?.z ?? pz,
     events_ptr: () => 0,
     events_len: () => eventCount,
     event_stride: () => EVENT_STRIDE,

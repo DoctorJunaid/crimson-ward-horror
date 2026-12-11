@@ -33,7 +33,8 @@ export interface AsylumWorldHandle {
     elapsed: number,
     camPos: THREE.Vector3,
     breakers: { a: boolean; b: boolean; c: boolean },
-    morgueDoorOpen: boolean
+    morgueDoorOpen: boolean,
+    mobileFast?: boolean
   ) => void;
   getZoneName: (x: number, z: number) => string;
 }
@@ -1222,17 +1223,17 @@ export async function buildAsylumWorld(
     [1, -6.2, 0, 39.5, 0.5],
     [0, 5.8, 0, 36.5, -0.4],
 
-    // Courtyard Square (8)
+    // Courtyard Square (8 — includes 1 Howler near north trees & 1 Brute at main steps)
     [0, -4.8, 0, 32.0, 0.2],
     [0, 5.2, 0, 25.5, -0.4],
     [1, -5.8, 0, 21.5, 0.6],
     [0, 5.4, 0, 17.5, -0.5],
-    [1, -10.0, 0, 12.0, 0.8],
+    [3, -10.0, 0, 12.0, 0.8],
     [0, 9.0, 0, 10.5, -0.7],
     [0, -3.2, 0, 11.5, 0.2],
     [2, 2.6, 0, 8.8, -0.3],
 
-    // St. Jude Foyer / Main Atrium (9)
+    // St. Jude Foyer / Main Atrium (9 — includes 1 Howler guarding center-north atrium)
     [0, -5.5, 0, -4.5, 0.15],
     [0, 5.8, 0, -5.0, -0.2],
     [1, -8.5, 0, -9.5, 0.4],
@@ -1240,13 +1241,13 @@ export async function buildAsylumWorld(
     [0, 1.8, 0, -11.5, 0.0],
     [1, 11.5, 0, -12.5, -1.2],
     [1, -11.5, 0, -12.5, 1.2],
-    [1, 0.0, 0, -21.0, 0.0],
+    [3, 0.0, 0, -21.0, 0.0],
     [0, -10.5, 0, -20.5, 0.9],
 
-    // East Wing — Isolation Ward B Hallway & All 5 Rooms (13)
+    // East Wing — Isolation Ward B Hallway & All 5 Rooms (13 — includes 2 Howlers & 1 Brute)
     [0, 21.5, 0, -12.0, -1.5],
     [1, 26.5, 0, -10.2, -1.4],
-    [0, 32.5, 0, -13.5, -1.2],
+    [3, 32.5, 0, -13.5, -1.2],
     [0, 39.5, 0, -11.2, -1.5],
     [1, 45.5, 0, -13.2, -1.2],
     [0, 49.5, 0, -10.5, -1.6],
@@ -1254,16 +1255,16 @@ export async function buildAsylumWorld(
     // Ward B North Cells (NW, NC, NE)
     [1, 23.0, 0, -21.2, 0.4],
     [0, 28.0, 0, -21.5, 0.2],
-    [1, 40.8, 0, -21.5, 0.8],
+    [3, 40.8, 0, -21.5, 0.8],
     [0, 51.5, 0, -21.2, 0.3],
     // Ward B South Rooms (SW cell & SE breaker room)
     [1, 22.8, 0, -2.0, 1.4],
     [0, 40.5, 0, -2.0, 2.2],
 
-    // West Wing — Surgery & Hydrotherapy Hallway & All 4 Rooms (12)
+    // West Wing — Surgery & Hydrotherapy Hallway & All 4 Rooms (12 — includes 1 Howler & 1 Brute)
     [0, -21.5, 0, -12.0, 1.5],
     [1, -27.0, 0, -10.2, 1.4],
-    [0, -33.0, 0, -13.5, 1.2],
+    [3, -33.0, 0, -13.5, 1.2],
     [0, -39.5, 0, -11.2, 1.5],
     [1, -45.5, 0, -13.2, 1.2],
     [2, -45.5, 0, -7.2, 0.8],
@@ -1276,10 +1277,10 @@ export async function buildAsylumWorld(
     [0, -35.0, 0, -2.0, -2.0],
     [0, -45.0, 0, -2.0, -1.8],
 
-    // North Morgue & Generator Yard (10)
+    // North Morgue & Generator Yard (10 — includes 1 Howler & 1 Brute)
     [0, -5.5, 0, -34.5, 0.3],
     [0, 5.5, 0, -34.5, -0.3],
-    [1, 0.0, 0, -38.5, 0.0],
+    [3, 0.0, 0, -38.5, 0.0],
     [0, -12.5, 0, -41.5, 0.6],
     [0, 12.5, 0, -41.5, -0.6],
     [1, -4.2, 0, -46.5, 0.4],
@@ -1330,12 +1331,15 @@ export async function buildAsylumWorld(
     }
   };
 
+  let particleFrame = 0;
+
   const update = (
     dt: number,
     elapsed: number,
     camPos: THREE.Vector3,
     breakers: { a: boolean; b: boolean; c: boolean },
-    morgueDoorOpen: boolean
+    morgueDoorOpen: boolean,
+    mobileFast = false
   ) => {
     skyDome.position.copy(camPos);
     skyMat.uniforms.uTime.value = elapsed;
@@ -1350,11 +1354,12 @@ export async function buildAsylumWorld(
           : 0.06
         : 1.0;
 
-    // 1. Distance-based zone culling (58m + radius)
+    // 1. Distance-based zone culling (36m on mobile GPU Fast vs 58m desktop)
+    const zoneCullPad = mobileFast ? 36 : 58;
     for (const z of zones) {
       const dx = camPos.x - z.centerX;
       const dz = camPos.z - z.centerZ;
-      const maxD = 58 + z.radius;
+      const maxD = zoneCullPad + z.radius;
       z.group.visible = dx * dx + dz * dz <= maxD * maxD;
     }
 
@@ -1381,7 +1386,8 @@ export async function buildAsylumWorld(
     (breakerBLed.material as THREE.MeshBasicMaterial).color.setHex(breakers.b ? 0x56a35e : 0xb82424);
     (breakerCLed.material as THREE.MeshBasicMaterial).color.setHex(breakers.c ? 0x56a35e : 0xb82424);
 
-    // 6. Assign nearest 4 active light anchors to pooled PointLights (zero GC)
+    // 6. Assign nearest active light anchors to pooled PointLights (2 on mobile Fast, 4 on desktop)
+    const activeLightBudget = mobileFast ? 2 : POOL_LIGHT_COUNT;
     for (let i = 0; i < rankedAnchors.length; i++) {
       const item = rankedAnchors[i];
       const a = item.anchor;
@@ -1399,10 +1405,11 @@ export async function buildAsylumWorld(
     }
     rankedAnchors.sort((u, v) => u.distSq - v.distSq);
 
+    const maxLightDistSq = mobileFast ? 34 * 34 : 54 * 54;
     for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
       const slot = poolLights[i];
       const item = rankedAnchors[i];
-      if (!item || item.distSq > 54 * 54) {
+      if (i >= activeLightBudget || !item || item.distSq > maxLightDistSq) {
         slot.intensity = 0;
         continue;
       }
@@ -1448,14 +1455,20 @@ export async function buildAsylumWorld(
     );
     nightFog.density = THREE.MathUtils.lerp(nightFog.density, indoors ? 0.052 : 0.038, blend);
 
+    particleFrame = (particleFrame + 1) & 1;
+    const runParticles = !mobileFast || particleFrame === 0;
+    const pDt = mobileFast ? dt * 2 : dt;
+
     rainPoints.visible = !indoors;
-    if (rainPoints.visible) {
+    if (rainPoints.visible && runParticles) {
       const attr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
       const arr = attr.array as Float32Array;
-      for (let i = 0; i < rainCount; i++) {
+      const activeRain = mobileFast ? Math.floor(rainCount * 0.45) : rainCount;
+      rainGeo.setDrawRange(0, activeRain);
+      for (let i = 0; i < activeRain; i++) {
         const idx = i * 3;
-        arr[idx + 1] -= dt * 16.5;
-        arr[idx] -= dt * 1.4;
+        arr[idx + 1] -= pDt * 16.5;
+        arr[idx] -= pDt * 1.4;
         if (arr[idx + 1] < 0) {
           arr[idx] = camPos.x + (Math.random() - 0.5) * 42;
           arr[idx + 1] = 11 + Math.random() * 4;
@@ -1467,15 +1480,17 @@ export async function buildAsylumWorld(
 
     // Floating dust & ash motes inside corridors (subtle drift around camera)
     dustPoints.visible = indoors;
-    if (dustPoints.visible) {
+    if (dustPoints.visible && runParticles) {
       const dAttr = dustGeo.getAttribute('position') as THREE.BufferAttribute;
       const dArr = dAttr.array as Float32Array;
-      for (let i = 0; i < dustCount; i++) {
+      const activeDust = mobileFast ? Math.floor(dustCount * 0.45) : dustCount;
+      dustGeo.setDrawRange(0, activeDust);
+      for (let i = 0; i < activeDust; i++) {
         const idx = i * 3;
         const ph = dustPhase[i];
-        dArr[idx] += Math.sin(elapsed * 0.35 + ph) * dt * 0.09;
-        dArr[idx + 1] += Math.cos(elapsed * 0.28 + ph * 1.3) * dt * 0.045;
-        dArr[idx + 2] += Math.cos(elapsed * 0.32 + ph * 0.7) * dt * 0.09;
+        dArr[idx] += Math.sin(elapsed * 0.35 + ph) * pDt * 0.09;
+        dArr[idx + 1] += Math.cos(elapsed * 0.28 + ph * 1.3) * pDt * 0.045;
+        dArr[idx + 2] += Math.cos(elapsed * 0.32 + ph * 0.7) * pDt * 0.09;
         const rx = dArr[idx] - camPos.x;
         const rz = dArr[idx + 2] - camPos.z;
         if (rx > 10 || rx < -10) dArr[idx] = camPos.x + (Math.random() - 0.5) * 18;
