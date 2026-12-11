@@ -1,16 +1,43 @@
 # Third-Party Assets & Attributions — CRIMSON WARD
 
-All third-party visual and audio assets bundled in `public/assets/` are used under permissive open licenses:
+All third-party visual and audio assets bundled in `public/assets/` are used under verified open or Standard commercial/free licenses:
 
-## 1. Rigged Zombie Character (`public/assets/characters/zombie.glb`)
-- **Title**: Zombie Walk Test
-- **Author**: OSCAR CREATIVO
-- **Original Model URL**: https://sketchfab.com/3d-models/zombie-walk-test-165fd9342c364216bfdd8c2f1102223c
-- **Repository Source**: `LeoOpenBotDevelopment/Three.js-3D-FPS-Game` (`Zombie.glb`)
-- **License**: Creative Commons Attribution 4.0 International (**CC BY 4.0**) — https://creativecommons.org/licenses/by/4.0/
-- **Modifications**: Textures resized/re-encoded to WebP (`<= 1024px`) for browser performance; rigged skeleton and walk clip preserved intact.
+## 1. Infected Characters & Mixamo Motion Library (`public/assets/characters/`)
+- **Base Infected Mesh (`public/assets/characters/zombie.glb`)**:
+  - **Title**: Zombie Walk Test
+  - **Author**: OSCAR CREATIVO
+  - **Original Model URL**: https://sketchfab.com/3d-models/zombie-walk-test-165fd9342c364216bfdd8c2f1102223c
+  - **Repository Source**: `LeoOpenBotDevelopment/Three.js-3D-FPS-Game` (`Zombie.glb`)
+  - **License**: Creative Commons Attribution 4.0 International (**CC BY 4.0**) — https://creativecommons.org/licenses/by/4.0/
+  - **Modifications**: Textures resized/re-encoded to WebP (`<= 1024px`) with meshopt compression; retargeted with 12 Mixamo motion clips (`idle`, `walk`, `run`, `crawl`, `running_crawl`, `attack`, `neck_bite`, `reaction_hit`, `scream`, `agonizing`, `dying`, `death`) with root XZ motion stripped on locomotion clips.
+- **Mixamo Infected Skins & Animation Clips (`copzombie.glb`, `zombiegirl.glb`, `parasite.glb`, `pumpkinhulk.glb` + packed clips)**:
+  - **Source**: Adobe Mixamo (`https://www.mixamo.com`)
+  - **Skins**: `copzombie_l_actisdato`, `Zombiegirl W Kurniawan`, `Parasite L Starkie`, `Pumpkinhulk L Shaw`
+  - **Animation Clips**: Scary Zombie Pack (`zombie idle`, `zombie walk`, `zombie run`, `zombie crawl`, `running crawl`, `zombie attack`, `zombie neck bite`, `zombie dying`, `zombie death`, `zombie scream`) + `Zombie Reaction Hit`, `Zombie Agonizing`
+  - **License**: **Adobe Mixamo Royalty-Free License** (royalty-free for personal, commercial, and non-profit interactive/game projects; characters and animations may not be redistributed as standalone raw 3D asset files).
+  - **Modifications**: Packed into compressed GLB bundles (`<= 1024px` WebP textures, meshopt quantization) with Hips root XZ translation removed from `walk`, `run`, and `crawl` clips via `scripts/pack-mixamo-zombies.py` and `scripts/pack-zombie-clips.mjs`.
 
-## 2. Environment HDRIs, PBR Surface Textures & Horror Props
+## 2. First-Person Weapons & Rigged Gloved Arms (`public/assets/weapons/`)
+- **Animated M4A1 Carbine & Rigged Gloved FPS Arms (`public/assets/weapons/m4_animations.glb`)**:
+  - **Title**: M4 Animations (FPS Arms + Animated M4 Carbine)
+  - **Author**: **BarcodeGames**
+  - **Source**: Fab / Sketchfab (`m4_animations.glb`)
+  - **License**: **Standard License / CC BY 4.0** (attribution required to BarcodeGames).
+  - **Modifications**: Animation timelines (`Draw`, `Fire`, `Reload`, `Reload_Empty`, `Holster`) rebased to `t = 0.0s`; textures resized to 1K WebP (`<= 1024px`) and geometry compressed with meshopt (`scripts/optimize-weapons.mjs`).
+- **Model 12 Pump-Action Shotgun (`public/assets/weapons/shotgun_model12.glb`)**:
+  - **Title**: Model 12 Pump Action Shotgun (Free)
+  - **Author**: **the 9th Earl**
+  - **Source**: Fab / Sketchfab (`model_12_pump_action_shotgun_free_standard.glb`)
+  - **License**: **Fab Standard License** (free standard license; attribution to the 9th Earl).
+  - **Modifications**: Compressed with 1K WebP textures and meshopt (`scripts/optimize-weapons.mjs`) when staged in `raw_assets/`.
+- **Makarov 9x18 PM Pistol (`public/assets/weapons/makarov_pistol.glb`)**:
+  - **Title**: Makarov Pistol
+  - **Author**: **Scape**
+  - **Source**: Sketchfab (`makarov_pistol.glb`)
+  - **License**: **CC BY 4.0** — https://creativecommons.org/licenses/by/4.0/ (attribution to Scape).
+  - **Modifications**: Compressed with 1K WebP textures and meshopt (`scripts/optimize-weapons.mjs`) when staged in `raw_assets/`.
+
+## 3. Environment HDRIs, PBR Surface Textures & Horror Props
 - **Source**: Poly Haven (`https://polyhaven.com`)
 - **Assets Used**:
   - HDRIs: `courtyard_night`, `burnt_warehouse`
@@ -18,7 +45,7 @@ All third-party visual and audio assets bundled in `public/assets/` are used und
   - Props: `large_iron_gate`, `large_castle_door`, `gothic_statue`, `GothicBed_01`, `GothicCabinet_01`, `BarberShopChair_01`, `Rockingchair_01`, `Lantern_01`, `lantern_chandelier_01`, `brass_candleholders`, `covered_car`, `dead_tree_trunk`, `dead_quiver_trunk`, `barrel_stove`, `handsaw_wood`, `crowbar_01`, `Barrel_01`, `ammo_box`, `caged_hanging_light`, `concrete_road_barrier`, `portable_generator`, `modular_industrial_pipes_01`, `industrial_shelf`, `old_military_crate`, `metal_jerrycan`, `old_tyre`, `cardboard_box_01`
 - **License**: **CC0 1.0 Universal (Public Domain)** — https://polyhaven.com/license
 
-## 3. Horror Audio & Combat Foley Effects (`public/assets/audio/`)
+## 4. Horror Audio & Combat Foley Effects (`public/assets/audio/`)
 - **Gunfire & Initial Groan** (`public/assets/audio/zombie_groan.mp3`, `gunshot_single.mp3`, `gunshot_auto.mp3`):
   - **Source**: `apoorvdarshan/zombie-game`
   - **License**: **MIT License**
@@ -43,8 +70,3 @@ All third-party visual and audio assets bundled in `public/assets/` are used und
   - **Title**: Punch, slap, n' kick
   - **Author**: CGEffex / congusbongus (`https://opengameart.org/content/punch-slap-n-kick`)
   - **License**: **CC BY 3.0** — https://creativecommons.org/licenses/by/3.0/
-
-## 4. Player Weapon Viewmodel (`public/assets/weapons/rifle.glb`) — **PLACEHOLDER / NOT SHIPPABLE**
-- **Status**: **PLACEHOLDER ONLY — NOT SHIPPABLE FOR PUBLIC RELEASE.** Node naming (`*_carbinerifle`) lacks an explicit upstream open license in `GGG792/realistic-fps-game` and must be replaced with verified CC0 / CC-BY carbine, PDW, and shotgun models in Phase 2.
-- **Current Source**: `GGG792/realistic-fps-game` (`assets/weapon_carbinerifle.glb`)
-- **Modifications**: Mesh decimation, quantized WebP texture compression, procedural attachment dressing in `src/game/rifleViewmodel.ts`.

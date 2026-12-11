@@ -14,6 +14,7 @@ export interface InputCallbacks {
   onSwitchWeapon(kind: 0 | 1 | 2): void;
   onCycleWeapon(delta: 1 | -1): void;
   onRestart(): void;
+  onUnstuck(): void;
   onPreset(preset: GraphicsPreset): void;
   onLockChange(locked: boolean): void;
 }
@@ -25,6 +26,7 @@ export class TacticalInput {
   private accumDx = 0;
   private accumDy = 0;
   private locked = false;
+  private virtualLocked = false;
 
   private baseSens = 0.0021;
   private adsMult = 0.65;
@@ -36,6 +38,16 @@ export class TacticalInput {
   private lastWheelMs = 0;
   private lockedAtMs = 0;
   private suppressLeanRightUntil = 0;
+
+  // Multi-touch PUBG Mobile input state
+  private touchForward = 0;
+  private touchStrafe = 0;
+  private touchSprint = false;
+  private touchCrouch = false;
+  private touchJump = false;
+  private touchAds = false;
+  private touchFireLeft = false;
+  private touchFireRight = false;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -91,12 +103,81 @@ export class TacticalInput {
     this.suppressLeanRightUntil = performance.now() + durationMs;
   }
 
+  setVirtualLock(enabled: boolean): void {
+    this.virtualLocked = enabled;
+    if (!enabled) {
+      this.resetTouchState();
+    }
+  }
+
+  setTouchMove(forward: number, strafe: number, sprint: boolean): void {
+    this.touchForward = Math.max(-1, Math.min(1, forward));
+    this.touchStrafe = Math.max(-1, Math.min(1, strafe));
+    this.touchSprint = sprint;
+    if (sprint && this.touchForward > 0.25 && !this.touchCrouch) {
+      this.touchAds = false;
+    }
+  }
+
+  addTouchLook(dx: number, dy: number): void {
+    if (!this.locked && !this.virtualLocked) return;
+    // Slightly higher angular responsiveness for thumb swipes (PUBG Mobile camera feel)
+    const touchGain = 1.48;
+    this.accumDx += Math.max(-160, Math.min(160, dx * touchGain));
+    this.accumDy += Math.max(-160, Math.min(160, dy * touchGain));
+  }
+
+  setTouchFire(channel: 'left' | 'right', down: boolean): void {
+    const prev = this.touchFireLeft || this.touchFireRight;
+    if (channel === 'left') this.touchFireLeft = down;
+    else this.touchFireRight = down;
+    if (down && !prev && (this.locked || this.virtualLocked)) {
+      this.callbacks.onFire();
+    }
+  }
+
+  toggleTouchAds(): boolean {
+    this.touchAds = !this.touchAds;
+    return this.touchAds;
+  }
+
+  isTouchAds(): boolean {
+    return this.touchAds;
+  }
+
+  toggleTouchCrouch(): boolean {
+    this.touchCrouch = !this.touchCrouch;
+    return this.touchCrouch;
+  }
+
+  isTouchCrouch(): boolean {
+    return this.touchCrouch;
+  }
+
+  setTouchJump(down: boolean): void {
+    this.touchJump = down;
+    if (down) this.touchCrouch = false;
+  }
+
+  resetTouchState(): void {
+    this.touchForward = 0;
+    this.touchStrafe = 0;
+    this.touchSprint = false;
+    this.touchCrouch = false;
+    this.touchJump = false;
+    this.touchAds = false;
+    this.touchFireLeft = false;
+    this.touchFireRight = false;
+    this.mouseLeftDown = false;
+    this.mouseRightDown = false;
+  }
+
   isLocked(): boolean {
-    return this.locked;
+    return this.locked || this.virtualLocked;
   }
 
   isTriggerHeld(): boolean {
-    return this.locked && this.mouseLeftDown;
+    return (this.locked || this.virtualLocked) && (this.mouseLeftDown || this.touchFireLeft || this.touchFireRight);
   }
 
   consumeFrameInput(): {
@@ -110,26 +191,30 @@ export class TacticalInput {
     dyaw: number;
     dpitch: number;
   } {
-    const forward =
+    const keyForward =
       (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
-    const strafe =
+    const keyStrafe =
       (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
-    const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
+    const forward = Math.abs(this.touchForward) > 0.04 ? this.touchForward : keyForward;
+    const strafe = Math.abs(this.touchStrafe) > 0.04 ? this.touchStrafe : keyStrafe;
+    const sprint = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchSprint;
     const crouchHeld =
       this.keys.has('KeyC') ||
       this.keys.has('ControlLeft') ||
       this.keys.has('ControlRight');
-    const crouch = this.crouchToggleMode ? this.crouchToggled : crouchHeld;
-    const jump = this.keys.has('Space');
+    const crouch = (this.crouchToggleMode ? this.crouchToggled : crouchHeld) || this.touchCrouch;
+    const jump = this.keys.has('Space') || this.touchJump;
     const allowRightLean = performance.now() >= this.suppressLeanRightUntil;
     const lean =
       (this.keys.has('KeyE') && allowRightLean ? 1 : 0) - (this.keys.has('KeyQ') ? 1 : 0);
 
     if (sprint && forward > 0.1 && !crouch) {
       this.adsToggled = false;
+      this.touchAds = false;
     }
 
-    const ads = this.locked && (this.adsToggleMode ? this.adsToggled : this.mouseRightDown);
+    const desktopAds = this.locked && (this.adsToggleMode ? this.adsToggled : this.mouseRightDown);
+    const ads = desktopAds || ((this.locked || this.virtualLocked) && this.touchAds);
     const sens = ads ? this.baseSens * this.adsMult : this.baseSens;
     const dyaw = -this.accumDx * sens;
     const dpitch = (this.invertY ? 1 : -1) * this.accumDy * sens;
@@ -181,6 +266,7 @@ export class TacticalInput {
     else if (e.code === 'KeyG') this.callbacks.onThrowGrenade();
     else if (e.code === 'KeyT') this.callbacks.onMelee();
     else if (e.code === 'KeyI') this.callbacks.onInspect();
+    else if (e.code === 'KeyU') this.callbacks.onUnstuck();
     else if (e.code === 'KeyK') this.callbacks.onRestart();
     else if (e.code === 'Digit1') this.callbacks.onSwitchWeapon(0);
     else if (e.code === 'Digit2') this.callbacks.onSwitchWeapon(1);
@@ -212,7 +298,7 @@ export class TacticalInput {
   };
 
   private handleMouseDown = (e: MouseEvent) => {
-    if (!this.locked) return;
+    if (!this.locked && !this.virtualLocked) return;
     if (e.button === 0) {
       this.mouseLeftDown = true;
       this.callbacks.onFire();

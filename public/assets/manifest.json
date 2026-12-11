@@ -178,18 +178,11 @@
       "bytes": 1197536
     },
     {
-      "category": "character",
-      "id": "threejs-mixamo-soldier",
-      "license": "MIT (Three.js / Mixamo)",
-      "path": "characters/soldier.glb",
-      "bytes": 685160
-    },
-    {
       "category": "weapon",
-      "id": "carbine-rifle-glb",
-      "license": "Open-Source GLB (GGG792/realistic-fps-game)",
-      "path": "weapons/rifle.glb",
-      "bytes": 974848
+      "id": "m4-fps-rig",
+      "license": "Standard / CC-BY (BarcodeGames)",
+      "path": "weapons/m4_animations.glb",
+      "bytes": 874800
     },
     {
       "category": "hdri",

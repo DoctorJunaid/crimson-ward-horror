@@ -41,6 +41,8 @@ export class WebGpuBodycamPostPipeline {
     camera: THREE.Camera
   ) {
     this.post = new PostProcessing(renderer);
+    // Prevent WebGPU PostProcessing from double-tonemapping & double-gamma-darkening our graded sRGB output
+    this.post.outputColorTransform = false;
     const scenePass = pass(scene, camera);
 
     const screenUv = uv();
@@ -68,19 +70,21 @@ export class WebGpuBodycamPostPipeline {
     const colR = tex.sample(clamp(warpedUv.add(caOffset), 0.001, 0.999)).r;
     const colG = tex.sample(warpedUv).g;
     const colB = tex.sample(clamp(warpedUv.sub(caOffset), 0.001, 0.999)).b;
-    const hdr = vec3(colR, colG, colB).mul(float(1.28).add(this.uExposureSpike.mul(0.68)));
+    const hdr = vec3(colR, colG, colB).mul(float(1.28).add(this.uExposureSpike.mul(0.42)));
 
-    // Cold moonlight shadows + warm tungsten highlights + deeper vignette
-    const mapped0 = pow(clamp(hdr.div(hdr.add(0.85)), 0.0, 1.0), vec3(1.0 / 2.2));
+    // ACES Filmic curve + single sRGB gamma transform matching WebGL2 and Fast preset luminance
+    const acesNum = hdr.mul(hdr.mul(2.51).add(0.03));
+    const acesDen = hdr.mul(hdr.mul(2.43).add(0.59)).add(0.14);
+    const mapped0 = pow(clamp(acesNum.div(acesDen), 0.0, 1.0), vec3(1.0 / 2.2));
     const luma = dot(mapped0, vec3(0.299, 0.587, 0.114));
-    const coldShadow = mapped0.mul(vec3(0.78, 0.85, 0.96));
-    const warmHighlight = mapped0.mul(vec3(1.06, 0.94, 0.8));
-    const graded = mix(coldShadow, warmHighlight, smoothstep(0.18, 0.72, luma));
-    const desatAmt = clamp(float(0.14).add(this.uLowHp.mul(0.52)).add(this.uSuppression.mul(0.3)), 0.0, 0.74);
+    const coldShadow = mapped0.mul(vec3(0.92, 0.96, 1.04));
+    const warmHighlight = mapped0.mul(vec3(1.05, 0.98, 0.88));
+    const graded = mix(mapped0, mix(coldShadow, warmHighlight, smoothstep(0.18, 0.72, luma)), float(0.50));
+    const desatAmt = clamp(float(0.14).add(this.uLowHp.mul(0.46)).add(this.uSuppression.mul(0.28)), 0.0, 0.72);
     const mapped1 = mix(graded, vec3(luma), desatAmt);
 
-    const vig = smoothstep(float(1.52).sub(this.uSuppression.mul(0.32)), float(0.28), r2);
-    const mapped2 = mapped1.mul(mix(float(0.68).sub(this.uLowHp.mul(0.22)), float(1.0), vig));
+    const vig = smoothstep(float(1.75).sub(this.uSuppression.mul(0.28)), float(0.45), r2);
+    const mapped2 = mapped1.mul(mix(float(0.78).sub(this.uLowHp.mul(0.22)), float(1.0), vig));
 
     // Edge damage/blood pulse
     const pulse = this.uLowHp.mul(float(0.28).add(sin(this.uTime.mul(8.5)).mul(0.16)));

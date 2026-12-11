@@ -6,6 +6,7 @@ export type RenderBackendName = 'WebGPU' | 'WebGL2';
 
 export interface UnifiedRenderer {
   backendName: RenderBackendName;
+  isSoftwareGl: boolean;
   maxAnisotropy: number;
   webglRenderer: THREE.WebGLRenderer | null;
   webgpuRenderer: WebGPURenderer | null;
@@ -18,11 +19,26 @@ export interface UnifiedRenderer {
   dispose(): void;
 }
 
+function detectSoftwareGl(): boolean {
+  try {
+    const probe = document.createElement('canvas').getContext('webgl2');
+    if (!probe) return true;
+    const ext = probe.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : probe.RENDERER;
+    const gpu = String(probe.getParameter(param) ?? '');
+    probe.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return false;
+  }
+}
+
 export async function createUnifiedRenderer(
   canvas: HTMLCanvasElement,
   initialPreset: GraphicsPreset
 ): Promise<UnifiedRenderer> {
   const cfg = PRESET_CONFIGS[initialPreset];
+  const isSoftwareGl = detectSoftwareGl();
 
   const navGpu = (
     navigator as Navigator & {
@@ -30,7 +46,7 @@ export async function createUnifiedRenderer(
     }
   ).gpu;
 
-  if (navGpu) {
+  if (navGpu && !isSoftwareGl) {
     try {
       const adapter = await navGpu.requestAdapter({
         powerPreference: 'high-performance',
@@ -45,7 +61,7 @@ export async function createUnifiedRenderer(
         await webgpu.init();
 
         webgpu.toneMapping = THREE.ACESFilmicToneMapping;
-        webgpu.toneMappingExposure = 1.0;
+        webgpu.toneMappingExposure = 0.86;
         webgpu.shadowMap.enabled = true;
         webgpu.shadowMap.type = THREE.PCFShadowMap;
 
@@ -66,6 +82,7 @@ export async function createUnifiedRenderer(
 
         return {
           backendName,
+          isSoftwareGl: false,
           maxAnisotropy: 8,
           webglRenderer: null,
           webgpuRenderer: webgpu,
@@ -95,29 +112,32 @@ export async function createUnifiedRenderer(
 
   const webgl = new THREE.WebGLRenderer({
     canvas,
-    antialias: cfg.antialias,
+    antialias: !isSoftwareGl && cfg.antialias,
     powerPreference: 'high-performance',
   });
   webgl.toneMapping = THREE.ACESFilmicToneMapping;
-  webgl.toneMappingExposure = 1.0;
+  webgl.toneMappingExposure = 0.86;
   webgl.outputColorSpace = THREE.SRGBColorSpace;
-  webgl.shadowMap.enabled = true;
+  webgl.shadowMap.enabled = !isSoftwareGl;
   webgl.shadowMap.type = THREE.PCFShadowMap;
 
-  let currentDpr = Math.min(window.devicePixelRatio || 1, cfg.dprCap);
+  let currentDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, cfg.dprCap);
   const apply = (preset: GraphicsPreset): PresetConfig => {
     const next = PRESET_CONFIGS[preset];
-    currentDpr = Math.min(window.devicePixelRatio || 1, next.dprCap);
-    webgl.shadowMap.enabled = next.flashlightShadows || next.overheadShadows;
+    currentDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, next.dprCap);
+    webgl.shadowMap.enabled = !isSoftwareGl && (next.flashlightShadows || next.overheadShadows);
     webgl.setPixelRatio(currentDpr);
     webgl.setSize(window.innerWidth, window.innerHeight, false);
-    return next;
+    return isSoftwareGl
+      ? { ...next, postFx: false, flashlightShadows: false, overheadShadows: false }
+      : next;
   };
   apply(initialPreset);
 
   return {
     backendName: 'WebGL2',
-    maxAnisotropy: Math.min(8, webgl.capabilities.getMaxAnisotropy()),
+    isSoftwareGl,
+    maxAnisotropy: isSoftwareGl ? 1 : Math.min(8, webgl.capabilities.getMaxAnisotropy()),
     webglRenderer: webgl,
     webgpuRenderer: null,
     getPixelRatio: () => currentDpr,
@@ -126,7 +146,9 @@ export async function createUnifiedRenderer(
     },
     applyPreset: apply,
     async precompile(scene: THREE.Scene, camera: THREE.Camera) {
-      await webgl.compileAsync(scene, camera);
+      if (!isSoftwareGl) {
+        await webgl.compileAsync(scene, camera);
+      }
     },
     render(scene: THREE.Scene, camera: THREE.Camera) {
       webgl.render(scene, camera);

@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { CameraRig } from './core/cameraRig.ts';
+import { DynamicAimController } from './core/dynamicAim.ts';
 import { FeelDirector } from './core/feelDirector.ts';
 import {
   formatBestTime,
@@ -9,7 +10,9 @@ import {
   saveCareerStats,
 } from './core/careerStats.ts';
 import { HudTelemetry } from './core/hudTelemetry.ts';
+import { buildBuckshotSpreadRays } from './core/shotgunBallistics.ts';
 import { SimSnapshot } from './core/simSnapshot.ts';
+import { getWeaponProfile, type WeaponId } from './core/weaponProfiles.ts';
 import { AssetStore } from './engine/assets.ts';
 import { WarehouseAudioEngine } from './engine/audio.ts';
 import { BodycamPostPipeline } from './engine/bodycamPost.ts';
@@ -19,7 +22,8 @@ import { initWasmSimulation } from './engine/wasmBridge.ts';
 import type { WebGpuBodycamPostPipeline } from './engine/webgpuBodycamPost.ts';
 import { BallisticsFxManager } from './game/ballisticsFx.ts';
 import { ExplosionManager } from './game/explosionManager.ts';
-import { TacticalInput } from './game/input.ts';
+import { TacticalInput, type InputCallbacks } from './game/input.ts';
+import { MobileTouchControls } from './game/mobileControls.ts';
 import { RifleViewmodel } from './game/rifleViewmodel.ts';
 import {
   loadSettings,
@@ -52,18 +56,20 @@ async function boot(): Promise<void> {
   const bootStatus = document.getElementById('boot-status')!;
   const bootPct = document.getElementById('boot-pct')!;
   const bootBar = document.getElementById('boot-progress')!;
-  const telRows = Array.from(document.querySelectorAll<HTMLElement>('#telemetry-list .tel-row'));
+  const bootTip = document.getElementById('boot-tip')!;
+
+  const survivalTips = [
+    '“Body shots barely slow the afflicted. Sever their knees to cripple them, or steady your breath for a calm cranial shot.”',
+    '“Stand still before firing — your sights tighten to pinpoint precision. Sprinting opens your spread and drains your breath.”',
+    '“Fuel barrels stationed at ward chokepoints can erase a horde with a single Makarov round.”',
+    '“Restore Breakers A in Isolation Ward B and B in the Surgery Wing to unseal the North Morgue.”',
+  ];
 
   const setBootProgress = (stepIdx: number, pct: number, label: string) => {
     bootStatus.textContent = label;
     bootPct.textContent = `${Math.round(pct)}%`;
     bootBar.style.width = `${pct}%`;
-    telRows.forEach((row, idx) => {
-      const tag = row.querySelector('.tel-tag')!;
-      row.classList.toggle('active', idx === stepIdx);
-      row.classList.toggle('done', idx < stepIdx);
-      tag.textContent = idx < stepIdx ? '[DONE]' : idx === stepIdx ? '[LOAD]' : '[WAIT]';
-    });
+    bootTip.textContent = survivalTips[stepIdx % survivalTips.length];
   };
 
   let settings: PlayerSettings = loadSettings();
@@ -121,65 +127,66 @@ async function boot(): Promise<void> {
   const audio = new WarehouseAudioEngine();
 
   // Default firearm & initial spawn inside south arrival road facing iron gate
+  sim.set_difficulty?.(settings.difficulty);
   sim.set_player_pose(0, 0, 64, 0);
   sim.set_weapon_kind(settings.weaponKind);
-  viewmodel.setWeaponKind(settings.weaponKind);
+  viewmodel.setWeaponKind(settings.weaponKind, true);
   viewmodel.setFlashlightQuality(activePreset.flashlightShadows, activePreset.shadowMapSize);
   viewmodel.toggleFlashlight(true);
 
-  const gpuBadge = document.getElementById('gpu-badge')!;
-  gpuBadge.textContent = `RENDERER: ${unified.backendName} // PRESET: ${settings.preset.toUpperCase()} // WASM 128HZ`;
-
   const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
-  setBootProgress(4, 84, 'PRE-COMPILING GPU SHADERS...');
-  world.setWarmupVisible(true);
-  zombies.setWarmupVisible(true);
-  explosions.setWarmupVisible(true);
-  ballistics.setWarmupVisible(true);
-  bloodFx.setWarmupVisible(true);
-  story.setWarmupVisible(true);
-  viewmodel.setWarmupVisible(true);
-  await nextFrame();
-  await unified.precompile(scene, camera);
-  glPost?.precompile();
-
-  setBootProgress(4, 93, 'WARMING TEXTURES & SHADOW BUFFERS...');
-  camera.position.set(0, 2.2, 56);
-  camera.lookAt(0, 1.8, 10);
-  for (let w = 0; w < 2; w++) {
+  if (!unified.isSoftwareGl) {
+    setBootProgress(4, 84, 'PRE-COMPILING GPU SHADERS...');
+    world.setWarmupVisible(true);
+    zombies.setWarmupVisible(true);
+    explosions.setWarmupVisible(true);
+    ballistics.setWarmupVisible(true);
+    bloodFx.setWarmupVisible(true);
+    story.setWarmupVisible(true);
+    viewmodel.setWarmupVisible(true);
     await nextFrame();
-    if (activePreset.postFx && glPost) {
-      glPost.render(scene, camera, 0, 0, 0, 0, 0, 0, 0, settings.distortion, 0);
-    } else if (activePreset.postFx && gpuPost) {
-      gpuPost.render(scene, camera, 0, 0, 0, 0, 0, 0, 0, settings.distortion, 0);
-    } else {
-      unified.render(scene, camera);
+    await unified.precompile(scene, camera);
+    glPost?.precompile();
+
+    setBootProgress(4, 93, 'WARMING TEXTURES & SHADOW BUFFERS...');
+    camera.position.set(0, 2.2, 56);
+    camera.lookAt(0, 1.8, 10);
+    for (let w = 0; w < 2; w++) {
+      await nextFrame();
+      if (activePreset.postFx && glPost) {
+        glPost.render(scene, camera, 0, 0, 0, 0, 0, 0, 0, settings.distortion, 0);
+      } else if (activePreset.postFx && gpuPost) {
+        gpuPost.render(scene, camera, 0, 0, 0, 0, 0, 0, 0, settings.distortion, 0);
+      } else {
+        unified.render(scene, camera);
+      }
     }
+
+    world.setWarmupVisible(false);
+    zombies.setWarmupVisible(false);
+    explosions.setWarmupVisible(false);
+    ballistics.setWarmupVisible(false);
+    bloodFx.setWarmupVisible(false);
+    story.setWarmupVisible(false);
+    viewmodel.setWarmupVisible(false);
+    await nextFrame();
   }
 
-  world.setWarmupVisible(false);
-  zombies.setWarmupVisible(false);
-  explosions.setWarmupVisible(false);
-  ballistics.setWarmupVisible(false);
-  bloodFx.setWarmupVisible(false);
-  story.setWarmupVisible(false);
-  viewmodel.setWarmupVisible(false);
-  await nextFrame();
-
-  setBootProgress(5, 100, 'ARCHIVE READY.');
-  telRows.forEach((r) => {
-    r.classList.remove('active');
-    r.classList.add('done');
-    r.querySelector('.tel-tag')!.textContent = '[DONE]';
-  });
+  setBootProgress(4, 100, 'SIGNAL LOCKED');
 
   // DOM References
   const deployScreen = document.getElementById('deploy-screen')!;
   const deployBtn = document.getElementById('deploy-btn')!;
+  const deployBtnLabel = document.getElementById('deploy-btn-label')!;
   const restartMenuBtn = document.getElementById('restart-menu-btn')!;
+  const difficultyToggleBtn = document.getElementById('difficulty-toggle-btn')!;
+  const difficultyValEl = document.getElementById('difficulty-val')!;
+  const difficultyDescEl = document.getElementById('difficulty-desc')!;
+  const menuPresetValEl = document.getElementById('menu-preset-val')!;
   const bestTimeVal = document.getElementById('best-time-val')!;
   const hud = document.getElementById('hud')!;
+  const hudDiffTag = document.getElementById('hud-diff-tag')!;
   const hurtVignette = document.getElementById('hud-hurt-vignette')!;
   const dirHitEl = document.getElementById('hud-dir-hit')!;
   const zoneEl = document.getElementById('hud-zone')!;
@@ -191,6 +198,9 @@ async function boot(): Promise<void> {
   const clockEl = document.getElementById('hud-clock')!;
   const fpsEl = document.getElementById('hud-fps')!;
   const crosshair = document.getElementById('crosshair')!;
+  const grenadeWarnEl = document.getElementById('hud-grenade-warn')!;
+  const grenadeWarnArrow = document.getElementById('grenade-warn-arrow')!;
+  const grenadeWarnDist = document.getElementById('grenade-warn-dist')!;
   const interactEl = document.getElementById('hud-interact')!;
   const toastEl = document.getElementById('hud-toast')!;
   const subtitleBox = document.getElementById('hud-subtitle')!;
@@ -198,10 +208,34 @@ async function boot(): Promise<void> {
   const subText = document.getElementById('sub-text')!;
   const hpNumEl = document.getElementById('hud-hp')!;
   const hpFillEl = document.getElementById('hp-fill')!;
+  const hpGhostEl = document.getElementById('hp-ghost')!;
+  const staminaFillEl = document.getElementById('stamina-fill')!;
   const syringesEl = document.getElementById('hud-syringes')!;
   const grenadesEl = document.getElementById('hud-grenades')!;
   const actionStatusEl = document.getElementById('hud-action-status')!;
   const weaponEl = document.getElementById('hud-weapon')!;
+  const weaponRoleEl = document.getElementById('hud-weapon-role')!;
+  const slotEls = [
+    document.getElementById('slot-0')!,
+    document.getElementById('slot-1')!,
+    document.getElementById('slot-2')!,
+  ];
+  const rcTop = document.getElementById('rc-top')!;
+  const rcBot = document.getElementById('rc-bot')!;
+  const rcLeft = document.getElementById('rc-left')!;
+  const rcRight = document.getElementById('rc-right')!;
+  const rsLeft = document.getElementById('rs-left')!;
+  const rsRight = document.getElementById('rs-right')!;
+  const rsBot = document.getElementById('rs-bot')!;
+  const rgArcTr = document.getElementById('rg-arc-tr')!;
+  const rgArcBr = document.getElementById('rg-arc-br')!;
+  const rgArcBl = document.getElementById('rg-arc-bl')!;
+  const rgArcTl = document.getElementById('rg-arc-tl')!;
+  const rgTickT = document.getElementById('rg-tick-t')!;
+  const rgTickB = document.getElementById('rg-tick-b')!;
+  const rgTickL = document.getElementById('rg-tick-l')!;
+  const rgTickR = document.getElementById('rg-tick-r')!;
+
   const ammoCurEl = document.getElementById('ammo-cur')!;
   const ammoResEl = document.getElementById('ammo-res')!;
   const flashlightEl = document.getElementById('hud-flashlight')!;
@@ -228,13 +262,84 @@ async function boot(): Promise<void> {
   const blueprint = new AsylumMap();
   const snap = new SimSnapshot();
   const camRig = new CameraRig(settings.baseFov);
+  const dynamicAim = new DynamicAimController();
   const hudTelemetry = new HudTelemetry();
+
+  const arcPath = (r: number, startDeg: number, endDeg: number) => {
+    const a0 = (startDeg * Math.PI) / 180;
+    const a1 = (endDeg * Math.PI) / 180;
+    const x0 = (Math.cos(a0) * r).toFixed(1);
+    const y0 = (Math.sin(a0) * r).toFixed(1);
+    const x1 = (Math.cos(a1) * r).toFixed(1);
+    const y1 = (Math.sin(a1) * r).toFixed(1);
+    return `M ${x0} ${y0} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${x1} ${y1}`;
+  };
+
+  const updateDynamicReticleDom = (
+    mode: 'carbine' | 'sidearm' | 'shotgun',
+    gapPx: number,
+    focused: boolean,
+    unsteady: boolean
+  ) => {
+    crosshair.classList.toggle('mode-carbine', mode === 'carbine');
+    crosshair.classList.toggle('mode-sidearm', mode === 'sidearm');
+    crosshair.classList.toggle('mode-shotgun', mode === 'shotgun');
+    crosshair.classList.toggle('focused', focused);
+    crosshair.classList.toggle('unsteady', unsteady);
+    crosshair.dataset.mode = mode;
+    crosshair.dataset.gap = gapPx.toFixed(1);
+
+    if (mode === 'carbine') {
+      const g = Math.max(5, Math.min(46, gapPx));
+      const len = 9.5;
+      rcTop.setAttribute('y1', (-g).toFixed(1));
+      rcTop.setAttribute('y2', (-(g + len)).toFixed(1));
+      rcBot.setAttribute('y1', g.toFixed(1));
+      rcBot.setAttribute('y2', (g + len).toFixed(1));
+      rcLeft.setAttribute('x1', (-g).toFixed(1));
+      rcLeft.setAttribute('x2', (-(g + len)).toFixed(1));
+      rcRight.setAttribute('x1', g.toFixed(1));
+      rcRight.setAttribute('x2', (g + len).toFixed(1));
+    } else if (mode === 'sidearm') {
+      const g = Math.max(4, Math.min(34, gapPx));
+      const len = 7.5;
+      rsLeft.setAttribute('x1', (-g).toFixed(1));
+      rsLeft.setAttribute('x2', (-(g + len)).toFixed(1));
+      rsRight.setAttribute('x1', g.toFixed(1));
+      rsRight.setAttribute('x2', (g + len).toFixed(1));
+      rsBot.setAttribute('y1', g.toFixed(1));
+      rsBot.setAttribute('y2', (g + len).toFixed(1));
+    } else {
+      const r = Math.max(18, Math.min(58, gapPx));
+      const tick = 5.5;
+      rgArcTr.setAttribute('d', arcPath(r, -74, -16));
+      rgArcBr.setAttribute('d', arcPath(r, 16, 74));
+      rgArcBl.setAttribute('d', arcPath(r, 106, 164));
+      rgArcTl.setAttribute('d', arcPath(r, 196, 254));
+      rgTickT.setAttribute('y1', (-r).toFixed(1));
+      rgTickT.setAttribute('y2', (-(r + tick)).toFixed(1));
+      rgTickB.setAttribute('y1', r.toFixed(1));
+      rgTickB.setAttribute('y2', (r + tick).toFixed(1));
+      rgTickL.setAttribute('x1', (-r).toFixed(1));
+      rgTickL.setAttribute('x2', (-(r + tick)).toFixed(1));
+      rgTickR.setAttribute('x1', r.toFixed(1));
+      rgTickR.setAttribute('x2', (r + tick).toFixed(1));
+    }
+  };
 
   bestTimeVal.textContent = formatBestTime(careerStats.bestSoloClearSec);
   letterTop.classList.toggle('hidden', !settings.letterbox);
   letterBottom.classList.toggle('hidden', !settings.letterbox);
 
-  let hasEnteredOnce = false;
+  const urlParams = new URLSearchParams(window.location.search);
+  const forcePostFx = urlParams.get('forcepost') === '1';
+  const forceBootPreview = urlParams.get('view') === 'boot';
+  const forceMobileParam = urlParams.get('mobile') === '1';
+  if (forceMobileParam) {
+    settings.touchControls = true;
+  }
+  let virtualPlaying = !forceBootPreview && urlParams.get('autostart') === '1';
+  let hasEnteredOnce = virtualPlaying;
   let chapterOver = false;
   let journalOpen = false;
   let toastTimer = 0;
@@ -242,10 +347,14 @@ async function boot(): Promise<void> {
   let prevGrenadeCount = sim.grenade_count();
   let lastCrouch = false;
   let runElapsed = 0;
+  let lastZoneName = '';
   let hitConfirmTimer = 0;
   let dirHitTimer = 0;
+  let hitstopTimer = 0;
+  let hpGhostValue = 100;
   const tmpHitPos = new THREE.Vector3();
   const tmpSpreadPos = new THREE.Vector3();
+  document.body.dataset.state = virtualPlaying ? 'playing' : 'title';
 
   const triggerHitMarker = (killed: boolean, zone: 'head' | 'body' | 'legs') => {
     crosshair.classList.remove('hit-body', 'hit-head', 'hit-kill');
@@ -292,12 +401,16 @@ async function boot(): Promise<void> {
     runElapsed = 0;
     bloodDropsOverlay = 0;
     lastCrouch = false;
+    lastZoneName = '';
     deathScreen.classList.add('hidden');
     debriefScreen.classList.add('hidden');
     blueprint.setOpen(false);
     setJournalOpen(false);
 
+    sim.set_difficulty?.(settings.difficulty);
     sim.reset();
+    hpGhostValue = 100;
+    hitstopTimer = 0;
     sim.set_weapon_kind(settings.weaponKind);
     sim.set_player_pose(0, 0, 64, 0);
     world.spawnEnemies(sim);
@@ -306,7 +419,7 @@ async function boot(): Promise<void> {
     bloodFx.resetRuntime();
     ballistics.reset();
     explosions.reset();
-    viewmodel.setWeaponKind(settings.weaponKind);
+    viewmodel.setWeaponKind(settings.weaponKind, true);
     viewmodel.toggleFlashlight(true);
 
     prevGrenadeCount = sim.grenade_count();
@@ -314,13 +427,37 @@ async function boot(): Promise<void> {
 
     if (!keepPaused) {
       deployScreen.classList.add('hidden');
-      input.requestLock();
+      hud.classList.remove('hidden');
+      document.body.dataset.state = 'playing';
+      if (settings.touchControls) {
+        virtualPlaying = true;
+        input.setVirtualLock(true);
+      } else {
+        input.requestLock();
+      }
+    } else {
+      virtualPlaying = false;
+      input.setVirtualLock(false);
+      document.body.dataset.state = 'title';
     }
+  };
+
+  const syncDifficultyUi = () => {
+    const isNightmare = settings.difficulty === 'nightmare';
+    difficultyValEl.textContent = isNightmare ? 'NIGHTMARE' : 'SURVIVAL';
+    difficultyValEl.classList.toggle('nightmare', isNightmare);
+    hudDiffTag.classList.toggle('hidden', !isNightmare);
+    difficultyDescEl.textContent = isNightmare
+      ? 'Nightmare Protocol — Afflicted stalk faster, strike 35% harder, and medical & ammunition reserves are strictly rationed.'
+      : 'No rescue team answered the 02:14 distress signal. Restore Breakers A & B to unseal the North Morgue, power the generator yard, and survive back to extraction.';
   };
 
   const applySettings = (next: PlayerSettings) => {
     settings = next;
     saveSettings(settings);
+    sim.set_difficulty?.(settings.difficulty);
+    syncDifficultyUi();
+    mobileControls.setEnabled(settings.touchControls);
     input.setSensitivity(settings.sensitivity, settings.adsMult);
     input.setInputPrefs({
       adsToggle: settings.adsToggle,
@@ -336,15 +473,23 @@ async function boot(): Promise<void> {
   const applyPreset = (preset: GraphicsPreset) => {
     settings.preset = preset;
     activePreset = unified.applyPreset(preset);
+    if (forcePostFx && preset !== 'Fast') {
+      activePreset = { ...activePreset, postFx: true };
+    }
+    const w = window.innerWidth;
+    const h = Math.max(1, window.innerHeight);
+    const dpr = unified.getPixelRatio();
+    glPost?.resize(w, h, dpr);
+    gpuPost?.resize(w, h, dpr);
     viewmodel.setFlashlightQuality(activePreset.flashlightShadows, activePreset.shadowMapSize);
     document.querySelectorAll<HTMLElement>('.preset-btn').forEach((b) => {
       b.classList.toggle('active', b.dataset.preset === preset);
     });
-    gpuBadge.textContent = `RENDERER: ${unified.backendName} // PRESET: ${preset.toUpperCase()} // WASM 128HZ`;
+    menuPresetValEl.textContent = preset.toUpperCase();
   };
 
   const fireShot = () => {
-    if (chapterOver || !input.isLocked()) return;
+    if (chapterOver || (!input.isLocked() && !virtualPlaying)) return;
     const prevShots = sim.shots_fired();
     const fireCode = sim.fire();
     if (fireCode === 3) {
@@ -354,12 +499,16 @@ async function boot(): Promise<void> {
       return;
     }
 
-    const kind = sim.weapon_kind();
+    const kind = sim.weapon_kind() as WeaponId;
+    const liveSpreadRad = dynamicAim.getCurrentSpreadRad();
+    dynamicAim.onShot(kind);
     audio.playGunshot(kind);
-    if (kind === 2) viewmodel.triggerPump();
-
-    const ej = viewmodel.getEjectionWorldTransform();
-    ballistics.spawnShellCasing(ej.pos, ej.right, ej.up, ej.forward);
+    if (kind === 2) {
+      viewmodel.triggerPump();
+    } else {
+      const ej = viewmodel.getEjectionWorldTransform();
+      ballistics.spawnShellCasing(ej.pos, ej.right, ej.up, ej.forward, false);
+    }
 
     const muzzlePos = viewmodel.getMuzzleWorldPosition();
     const hx = sim.last_hit_x();
@@ -370,25 +519,41 @@ async function boot(): Promise<void> {
     const nz = sim.last_hit_nz();
 
     tmpHitPos.set(hx, hy, hz);
-    ballistics.spawnTracer(muzzlePos, tmpHitPos);
     if (kind === 2) {
-      const dist = Math.max(2, tmpHitPos.distanceTo(muzzlePos));
-      const spread = dist * 0.034;
-      for (let p = 0; p < 4; p++) {
+      const dist = Math.max(3, Math.min(28, tmpHitPos.distanceTo(muzzlePos)));
+      const pelletRays = buildBuckshotSpreadRays(
+        sim.aim_dir_x(),
+        sim.aim_dir_y(),
+        sim.aim_dir_z(),
+        sim.shots_fired(),
+        snap.adsBlend,
+        getWeaponProfile(2).pelletCount,
+        liveSpreadRad
+      );
+      for (const pr of pelletRays) {
         tmpSpreadPos.set(
-          hx + (Math.random() - 0.5) * spread,
-          hy + (Math.random() - 0.5) * spread,
-          hz + (Math.random() - 0.5) * spread
+          muzzlePos.x + pr.dx * dist,
+          muzzlePos.y + pr.dy * dist,
+          muzzlePos.z + pr.dz * dist
         );
         ballistics.spawnTracer(muzzlePos, tmpSpreadPos);
       }
+    } else {
+      ballistics.spawnTracer(muzzlePos, tmpHitPos);
     }
 
     const zoneNum = sim.last_hit_zone();
     if (zoneNum > 0) {
       const zone = zoneNum === 2 ? 'head' : zoneNum === 3 ? 'legs' : 'body';
       const crippled = sim.last_hit_crippled();
-      triggerHitMarker(sim.last_hit_killed(), zone);
+      const killed = sim.last_hit_killed();
+      triggerHitMarker(killed, zone);
+      // Tactile Evil Within combat hitstop & FOV punch on heavy shotgun cripples / cranial kills
+      if (killed || crippled || (kind === 2 && zone === 'head')) {
+        hitstopTimer = Math.max(hitstopTimer, killed ? 0.044 : 0.032);
+        sim.add_fov_impulse(kind === 2 ? 2.6 : 1.6);
+        camRig.addTrauma(kind === 2 ? 0.22 : 0.14);
+      }
       bloodFx.spawnArterialBurst(
         hx,
         hy,
@@ -403,11 +568,31 @@ async function boot(): Promise<void> {
       if (crippled) showToast('LEGS CRIPPLED — MOVEMENT SLOWED', 1.8);
     } else if (sim.last_hit_is_world()) {
       ballistics.spawnSurfaceImpact(hx, hy, hz, nx, ny, nz, 'concrete');
+      if (kind === 2) {
+        const dist = Math.max(2, tmpHitPos.distanceTo(muzzlePos));
+        const pelletSpread = Math.min(0.65, dist * 0.036);
+        for (let p = 0; p < 4; p++) {
+          const jx = (Math.random() - 0.5) * pelletSpread;
+          const jy = (Math.random() - 0.5) * pelletSpread;
+          const jz = (Math.random() - 0.5) * pelletSpread;
+          // Project jitter roughly onto hit surface tangent plane
+          const dotN = jx * nx + jy * ny + jz * nz;
+          ballistics.spawnSurfaceImpact(
+            hx + jx - dotN * nx,
+            hy + jy - dotN * ny,
+            hz + jz - dotN * nz,
+            nx,
+            ny,
+            nz,
+            'concrete'
+          );
+        }
+      }
       audio.playSurfaceImpact('concrete', hx, hy, hz);
     }
   };
 
-  const input = new TacticalInput(canvas, {
+  const inputCallbacks: InputCallbacks = {
     onFire: fireShot,
     onReload: () => {
       sim.reload();
@@ -424,6 +609,11 @@ async function boot(): Promise<void> {
       if (res.kind !== 'none') {
         input.suppressRightLean(260);
         showToast(`${res.headline} — ${res.detail}`, 3.5);
+        if (res.powerSurge) {
+          world.triggerPowerSurge();
+          camRig.addTrauma(0.24);
+          audio.playHorrorSting();
+        }
       }
       if (res.kind === 'extract') {
         chapterOver = true;
@@ -517,42 +707,85 @@ async function boot(): Promise<void> {
     onRestart: () => {
       if (hasEnteredOnce) restartChapter(false);
     },
+    onUnstuck: () => {
+      if (chapterOver || !hasEnteredOnce) return;
+      const recovered = sim.unstuck_player?.();
+      if (recovered) {
+        showToast(`POSITION RECOVERED — ${recovered.toUpperCase()}`, 2.6);
+      }
+    },
     onPreset: (p) => applyPreset(p),
     onLockChange: (locked) => {
       if (locked) {
+        virtualPlaying = false;
         deployScreen.classList.add('hidden');
         hud.classList.remove('hidden');
         setJournalOpen(false);
-      } else if (!chapterOver && !journalOpen) {
-        deployBtn.textContent = hasEnteredOnce ? 'RESUME NIGHTMARE' : 'ENTER THE COMPOUND';
+        document.body.dataset.state = 'playing';
+      } else if (!chapterOver && !journalOpen && !virtualPlaying) {
+        deployBtnLabel.textContent = hasEnteredOnce ? 'RESUME NIGHTMARE' : 'ENTER THE COMPOUND';
         restartMenuBtn.classList.toggle('hidden', !hasEnteredOnce);
         deployScreen.classList.remove('hidden');
+        document.body.dataset.state = hasEnteredOnce ? 'paused' : 'title';
       }
     },
+  };
+
+  const input = new TacticalInput(canvas, inputCallbacks);
+
+  const pauseToMenu = () => {
+    virtualPlaying = false;
+    input.setVirtualLock(false);
+    input.releaseLock();
+    mobileControls.resetAll();
+    deployBtnLabel.textContent = hasEnteredOnce ? 'RESUME NIGHTMARE' : 'ENTER THE COMPOUND';
+    restartMenuBtn.classList.toggle('hidden', !hasEnteredOnce);
+    deployScreen.classList.remove('hidden');
+    document.body.dataset.state = hasEnteredOnce ? 'paused' : 'title';
+  };
+
+  const mobileControls = new MobileTouchControls(input, {
+    onReload: () => inputCallbacks.onReload(),
+    onInteract: () => inputCallbacks.onInteract(),
+    onToggleFlashlight: () => inputCallbacks.onToggleFlashlight(),
+    onToggleMap: () => inputCallbacks.onToggleMapExpand(),
+    onHeal: () => inputCallbacks.onArmorPlate(),
+    onGrenade: () => inputCallbacks.onThrowGrenade(),
+    onMelee: () => inputCallbacks.onMelee(),
+    onSwitchWeapon: (kind) => inputCallbacks.onSwitchWeapon(kind),
+    onPause: pauseToMenu,
   });
 
   applySettings(settings);
 
-  // Title Screen UI wiring
-  document.querySelectorAll<HTMLButtonElement>('.menu-tab').forEach((btn) => {
+  // Evil Within Theatrical Vertical Menu & Slide-In Drawers
+  let activeDrawer: string | null = null;
+  const setActiveDrawer = (name: string | null) => {
+    activeDrawer = activeDrawer === name ? null : name;
+    document.querySelectorAll<HTMLElement>('.ew-drawer').forEach((d) => {
+      d.classList.toggle('hidden', d.id !== `drawer-${activeDrawer}`);
+    });
+    document.querySelectorAll<HTMLElement>('.menu-drawer-btn').forEach((b) => {
+      b.classList.toggle('active', b.dataset.drawer === activeDrawer);
+    });
+  };
+
+  document.querySelectorAll<HTMLButtonElement>('.menu-drawer-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const target = btn.dataset.tab!;
-      document.querySelectorAll('.menu-tab').forEach((b) => b.classList.toggle('active', b === btn));
-      document.querySelectorAll('.tab-pane').forEach((p) => {
-        p.classList.toggle('active', p.id === `tab-${target}`);
-      });
+      setActiveDrawer(btn.dataset.drawer ?? null);
     });
   });
 
-  document.querySelectorAll<HTMLInputElement>('input[name="weapon"]').forEach((radio) => {
-    radio.checked = Number(radio.value) === settings.weaponKind;
-    radio.addEventListener('change', () => {
-      const k = Number(radio.value) as 0 | 1 | 2;
-      sim.set_weapon_kind(k);
-      viewmodel.setWeaponKind(k);
-      settings.weaponKind = k;
-      saveSettings(settings);
-    });
+  document.querySelectorAll<HTMLButtonElement>('[data-close-drawer]').forEach((btn) => {
+    btn.addEventListener('click', () => setActiveDrawer(null));
+  });
+
+  difficultyToggleBtn.addEventListener('click', () => {
+    const nextDiff = settings.difficulty === 'survival' ? 'nightmare' : 'survival';
+    applySettings({ ...settings, difficulty: nextDiff });
+    if (!hasEnteredOnce) {
+      sim.reset();
+    }
   });
 
   const bindRange = (id: string, valId: string, fmt: (v: number) => string, key: keyof PlayerSettings, initial: number) => {
@@ -591,6 +824,7 @@ async function boot(): Promise<void> {
   bindCheck('set-letterbox', 'letterbox', settings.letterbox);
   bindCheck('set-voice', 'voiceSynth', settings.voiceSynth);
   bindCheck('set-invert', 'invertY', settings.invertY);
+  bindCheck('set-touch', 'touchControls', settings.touchControls);
 
   document.querySelectorAll<HTMLButtonElement>('.preset-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -599,17 +833,45 @@ async function boot(): Promise<void> {
     });
   });
 
-  deployBtn.addEventListener('click', async () => {
+  const startOrResumeGame = async () => {
+    setActiveDrawer(null);
+    deployBtn.blur();
     await audio.unlockAndPrewarm();
     if (!hasEnteredOnce) {
       hasEnteredOnce = true;
+      sim.set_difficulty?.(settings.difficulty);
       sim.start_mission();
     }
     deployScreen.classList.add('hidden');
-    input.requestLock();
+    hud.classList.remove('hidden');
+    document.body.dataset.state = 'playing';
+    if (settings.touchControls) {
+      virtualPlaying = true;
+      input.setVirtualLock(true);
+    } else {
+      input.requestLock();
+    }
+  };
+
+  deployBtn.addEventListener('click', startOrResumeGame);
+
+  // Title-to-Start keyboard handshake: Enter/Space starts from title screen; Escape closes drawers
+  window.addEventListener('keydown', (e) => {
+    if (document.body.dataset.state === 'title' && !deployScreen.classList.contains('hidden')) {
+      if (e.code === 'Escape' && activeDrawer) {
+        setActiveDrawer(null);
+      } else if ((e.code === 'Enter' || e.code === 'Space') && !activeDrawer && !forceBootPreview) {
+        const activeTag = (document.activeElement?.tagName ?? '').toLowerCase();
+        if (activeTag !== 'input' && activeTag !== 'button') {
+          e.preventDefault();
+          void startOrResumeGame();
+        }
+      }
+    }
   });
 
   restartMenuBtn.addEventListener('click', async () => {
+    setActiveDrawer(null);
     await audio.unlockAndPrewarm();
     hasEnteredOnce = true;
     restartChapter(false);
@@ -628,8 +890,9 @@ async function boot(): Promise<void> {
   debriefMenuBtn.addEventListener('click', () => {
     debriefScreen.classList.add('hidden');
     hasEnteredOnce = false;
+    virtualPlaying = false;
     restartChapter(true);
-    deployBtn.textContent = 'ENTER THE COMPOUND';
+    deployBtnLabel.textContent = 'ENTER THE COMPOUND';
     restartMenuBtn.classList.add('hidden');
     deployScreen.classList.remove('hidden');
   });
@@ -652,20 +915,72 @@ async function boot(): Promise<void> {
     gpuPost?.resize(w, h, dpr);
   });
 
-  // Reveal Live Iron Gate Title Screen smoothly
-  bootScreen.classList.add('fade-out');
-  setTimeout(() => {
+  // Reveal Live Iron Gate Title Screen smoothly (or jump straight in with ?autostart=1)
+  const spawnPreset = urlParams.get('preset');
+  if (spawnPreset === 'Fast' || spawnPreset === 'High' || spawnPreset === 'Photoreal') {
+    applyPreset(spawnPreset);
+  }
+  if (forceBootPreview) {
+    // Hold the Evil Within Loading Screen cleanly at 68% for visual inspection (?view=boot)
+    setBootProgress(2, 68, 'UNSEALING ST. JUDE ARCHIVE');
+    bootScreen.classList.remove('hidden', 'fade-out');
+    deployScreen.classList.add('hidden');
+    hud.classList.add('hidden');
+  } else if (virtualPlaying) {
     bootScreen.classList.add('hidden');
-    deployScreen.classList.remove('hidden');
-  }, 420);
+    deployScreen.classList.add('hidden');
+    hud.classList.remove('hidden');
+    input.setVirtualLock(true);
+    sim.start_mission();
+    const spawnWeapon = urlParams.get('weapon');
+    if (spawnWeapon === '0' || spawnWeapon === '1' || spawnWeapon === '2') {
+      const wk = Number(spawnWeapon) as 0 | 1 | 2;
+      sim.set_weapon_kind(wk);
+      viewmodel.setWeaponKind(wk, true);
+      dynamicAim.reset(wk);
+    }
+    const spawnPose = urlParams.get('pose');
+    if (spawnPose === 'courtyard') {
+      sim.set_player_pose(7.8, 0, 15.5, 0.04);
+    } else if (spawnPose === 'foyer') {
+      sim.set_player_pose(0.0, 0, -2.5, 0.0);
+    } else if (spawnPose === 'wardb') {
+      sim.set_player_pose(18.8, 0, -11.9, -Math.PI / 2);
+    }
+  } else {
+    bootScreen.classList.add('fade-out');
+    setTimeout(() => {
+      bootScreen.classList.add('hidden');
+      deployScreen.classList.remove('hidden');
+    }, 450);
+  }
 
   let prevMs = performance.now();
   let fpsTimer = 0;
   let fpsFrames = 0;
   let elapsedSec = 0;
 
+  const scheduleSoftwareNext = (cb: () => void) => {
+    const gl = unified.webglRenderer?.getContext() as WebGL2RenderingContext | undefined;
+    if (!gl || typeof gl.fenceSync !== 'function') {
+      window.setTimeout(cb, 80);
+      return;
+    }
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+      if (state === gl.UNSIGNALED) {
+        window.setTimeout(poll, 5);
+      } else {
+        if (sync) gl.deleteSync(sync);
+        window.setTimeout(cb, 80);
+      }
+    };
+    window.setTimeout(poll, 5);
+  };
+
   const tick = (nowMs: number) => {
-    requestAnimationFrame(tick);
     const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevMs) / 1000));
     prevMs = nowMs;
     elapsedSec += dt;
@@ -678,7 +993,11 @@ async function boot(): Promise<void> {
       fpsTimer = 0;
     }
 
-    const playingActive = input.isLocked() && !chapterOver && !journalOpen;
+    const playingActive = (input.isLocked() || virtualPlaying) && !chapterOver && !journalOpen;
+    if (hitstopTimer > 0) {
+      hitstopTimer = Math.max(0, hitstopTimer - dt);
+    }
+    const simDt = hitstopTimer > 0 ? dt * 0.14 : dt;
     if (playingActive) {
       runElapsed += dt;
       const inp = input.consumeFrameInput();
@@ -694,12 +1013,18 @@ async function boot(): Promise<void> {
         inp.dyaw,
         inp.dpitch
       );
-      if (input.isTriggerHeld() && sim.weapon_kind() !== 2) {
+      if (input.isTriggerHeld() && sim.weapon_kind() === 0) {
         fireShot();
       }
-      sim.step(dt);
+      sim.step(simDt);
       if (sim.take_auto_reload()) {
         audio.playReload();
+      }
+      if (sim.take_exhausted_trigger?.()) {
+        audio.playExhaustedBreath();
+      }
+      if (sim.take_spot_sting?.()) {
+        audio.playHorrorSting();
       }
     }
 
@@ -738,9 +1063,12 @@ async function boot(): Promise<void> {
         triggerViewmodelDryFire: () => viewmodel.triggerDryFire(),
         triggerViewmodelHurtShove: (sideDot, mag) => viewmodel.triggerHurtShove(sideDot, mag),
         onDryFire: () => audio.playDryFire(),
-        onReload: (ev) => audio.playReload(ev.id),
-        onShot: (ev) => {
-          if (ev.id === 2) audio.playShotgunPump();
+        onReload: (ev) => {
+          viewmodel.triggerReloadAnim(ev.id);
+          audio.playReload(ev.id);
+        },
+        onShot: () => {
+          // Pump-action foley & weapon-specific gunshots are layered inside audio.playGunshot(kind)
         },
         onFootstep: (ev) => {
           if (!playingActive) return;
@@ -771,7 +1099,17 @@ async function boot(): Promise<void> {
           dirHitEl.className = `dir-hit ${dirCls}`;
           dirHitTimer = 0.38;
         },
+        onBotHit: (ev) => {
+          zombies.handleBotHit(ev);
+        },
+        onBotCrippled: (ev) => {
+          zombies.handleBotCrippled(ev);
+        },
+        onBotKilled: (ev) => {
+          zombies.handleBotKilled(ev, bloodFx);
+        },
         onBotAttackStart: (ev) => {
+          zombies.handleBotAttackStart(ev);
           if (playingActive) audio.playZombieAttack(ev.x, ev.y, ev.z, 0, false);
         },
       }
@@ -794,6 +1132,8 @@ async function boot(): Promise<void> {
     // Death check
     if (playingActive && snap.playerHp <= 0) {
       chapterOver = true;
+      virtualPlaying = false;
+      document.body.dataset.state = 'gameover';
       input.releaseLock();
       deathTime.textContent = formatTimer(runElapsed);
       deathKills.textContent = String(sim.kills());
@@ -890,16 +1230,30 @@ async function boot(): Promise<void> {
           ballistics.spawnDroppedMag(mPos);
           audio.playMagDrop(mPos.x, mPos.y, mPos.z);
         },
+        onPumpEjectShell: () => {
+          const ej = viewmodel.getEjectionWorldTransform();
+          ballistics.spawnShellCasing(ej.pos, ej.right, ej.up, ej.forward, true);
+        },
       });
     }
 
+    const nearestThreat = playingActive ? (sim.nearest_alert_bot_dist?.() ?? 999) : 999;
+    const isExhausted = playingActive ? Boolean(sim.is_exhausted?.()) : false;
+    const threatProx = nearestThreat < 8 ? Math.max(0, 1 - nearestThreat / 8) : 0;
     audio.updateListener(camera);
-    audio.updateSuppressionFilter(snap.suppression, 0, dt);
-    audio.updateHeartbeat(snap.playerHp / 100.0, dt);
+    const tinnitusAmt = playingActive ? (sim.tinnitus?.() ?? 0) : 0;
+    audio.updateSuppressionFilter(snap.suppression, tinnitusAmt, dt);
+    audio.updateHorrorTension(nearestThreat, isExhausted, dt);
+    audio.updateHeartbeat(snap.playerHp / 100.0, dt, threatProx, isExhausted);
 
     // HUD Refresh
     if (playingActive) {
-      zoneEl.textContent = world.getZoneName(snap.camX, snap.camZ);
+      const currentZone = world.getZoneName(snap.camX, snap.camZ);
+      zoneEl.textContent = currentZone;
+      if (currentZone !== lastZoneName) {
+        lastZoneName = currentZone;
+        story.onEnterZone(currentZone);
+      }
       objEl.textContent = story.getObjectiveText();
       brkA.classList.toggle('on', story.breakers[0].activated);
       brkB.classList.toggle('on', story.breakers[1].activated);
@@ -910,11 +1264,22 @@ async function boot(): Promise<void> {
       const hpVal = Math.max(0, Math.round(snap.playerHp));
       hpNumEl.textContent = String(hpVal);
       hpFillEl.style.width = `${hpVal}%`;
+      if (hpVal < hpGhostValue) {
+        hpGhostValue = Math.max(hpVal, hpGhostValue - dt * 18);
+      } else {
+        hpGhostValue = hpVal;
+      }
+      hpGhostEl.style.width = `${hpGhostValue.toFixed(1)}%`;
+
+      const stamRatio = sim.stamina ? sim.stamina() : 1.0;
+      staminaFillEl.style.width = `${Math.round(stamRatio * 100)}%`;
+      staminaFillEl.classList.toggle('exhausted', isExhausted);
+
       hurtVignette.style.opacity = String(
         Math.min(0.95, snap.damageFlash * 0.85 + Math.max(0, 1 - snap.playerHp / 45) * 0.45)
       );
 
-      syringesEl.textContent = `[V] SYRINGES x${snap.armorPlates}`;
+      syringesEl.textContent = `[V] SYRINGE x${snap.armorPlates}`;
       grenadesEl.textContent = `[G] FRAG x${prevGrenadeCount}`;
       if (snap.isPlating) {
         actionStatusEl.textContent = `INJECTING ${Math.round(snap.plateProgress * 100)}%`;
@@ -926,17 +1291,79 @@ async function boot(): Promise<void> {
         actionStatusEl.classList.add('hidden');
       }
 
-      const wKind = sim.weapon_kind();
-      weaponEl.textContent = wKind === 2 ? 'M870 12G' : wKind === 1 ? 'MP7 4.6' : 'MK18 5.56';
+      const wKind = sim.weapon_kind() as WeaponId;
+      const wProf = getWeaponProfile(wKind);
+      weaponEl.textContent = wProf.name;
+      weaponRoleEl.textContent = wProf.roleTag;
+      for (let i = 0; i < 3; i++) {
+        slotEls[i]?.classList.toggle('active', i === wKind);
+      }
       ammoCurEl.textContent = String(snap.ammo);
       ammoResEl.textContent = String(snap.reserveAmmo);
       flashlightEl.textContent = viewmodel.isFlashlightEnabled() ? '[F] LAMP ON' : '[F] LAMP OFF';
       batteryEl.textContent = `${Math.round(story.battery)}%`;
 
-      crosshair.style.opacity = snap.adsBlend > 0.35 ? '0' : '1';
+      // Update AAA Dynamic Aim Bar & couple real accuracy dispersion into the 128Hz sim
+      const aimSnap = dynamicAim.update({
+        weaponKind: wKind,
+        speed: snap.playerSpeed,
+        sprintBlend: snap.tacSprintBlend,
+        crouchBlend: sim.crouch_blend ? sim.crouch_blend() : lastCrouch ? 1 : 0,
+        adsBlend: snap.adsBlend,
+        grounded: sim.is_grounded ? sim.is_grounded() : true,
+        dt,
+      });
+      sim.set_dynamic_spread?.(aimSnap.spreadRad);
+      updateDynamicReticleDom(aimSnap.reticle, aimSnap.reticleGapPx, aimSnap.isFocused, aimSnap.isUnsteady);
+      crosshair.style.opacity = snap.adsBlend > 0.45 ? '0' : '1';
       const prompt = story.getPrompt(snap.camX, snap.camZ);
-      interactEl.classList.toggle('hidden', !prompt);
+      interactEl.classList.toggle('hidden', !prompt || settings.touchControls);
       if (prompt) interactEl.textContent = prompt;
+
+      // Live grenade proximity & directional chevron warning (within 7.6m danger zone)
+      const activeFrags = sim.active_grenade_count();
+      let nearFragDist = 999;
+      let nearFragDx = 0;
+      let nearFragDz = 0;
+      let nearFragFuse = 1;
+      for (let gi = 0; gi < activeFrags; gi++) {
+        const dx = sim.grenade_x(gi) - snap.camX;
+        const dz = sim.grenade_z(gi) - snap.camZ;
+        const d = Math.hypot(dx, dz);
+        if (d < nearFragDist) {
+          nearFragDist = d;
+          nearFragDx = dx;
+          nearFragDz = dz;
+          nearFragFuse = sim.grenade_fuse_ratio?.(gi) ?? 0.5;
+        }
+      }
+      if (nearFragDist <= 7.6) {
+        grenadeWarnEl.classList.remove('hidden');
+        grenadeWarnEl.classList.toggle(
+          'urgent',
+          nearFragFuse < 0.48 || (nearFragFuse < 0.72 && nearFragDist < 2.8)
+        );
+        grenadeWarnDist.textContent = `${nearFragDist.toFixed(1)}M`;
+        // Forward in world is (-sin(yaw), -cos(yaw)), right is (cos(yaw), -sin(yaw))
+        const fwdX = -Math.sin(snap.camYaw);
+        const fwdZ = -Math.cos(snap.camYaw);
+        const rightX = Math.cos(snap.camYaw);
+        const rightZ = -Math.sin(snap.camYaw);
+        const relForward = nearFragDx * fwdX + nearFragDz * fwdZ;
+        const relRight = nearFragDx * rightX + nearFragDz * rightZ;
+        const angleDeg = (Math.atan2(relRight, relForward) * 180) / Math.PI;
+        grenadeWarnArrow.style.transform = `rotate(${angleDeg.toFixed(1)}deg)`;
+      } else {
+        grenadeWarnEl.classList.add('hidden');
+      }
+
+      mobileControls.syncHud({
+        weaponKind: wKind,
+        syringes: snap.armorPlates,
+        grenades: prevGrenadeCount,
+        flashlightOn: viewmodel.isFlashlightEnabled(),
+        interactPrompt: prompt,
+      });
 
       if (toastTimer > 0) {
         toastTimer = Math.max(0, toastTimer - dt);
@@ -947,6 +1374,10 @@ async function boot(): Promise<void> {
         subtitleBox.classList.remove('hidden');
         subSpeaker.textContent = `${story.activeTape.title.toUpperCase()} — ${story.activeTape.speaker.toUpperCase()}`;
         subText.textContent = story.activeTape.transcript;
+      } else if (story.activeDispatch) {
+        subtitleBox.classList.remove('hidden');
+        subSpeaker.textContent = `${story.activeDispatch.title} — ${story.activeDispatch.speaker}`;
+        subText.textContent = story.activeDispatch.text;
       } else {
         subtitleBox.classList.add('hidden');
       }
@@ -958,7 +1389,7 @@ async function boot(): Promise<void> {
         wallObstruction: snap.wallObstruction,
         suppression: snap.suppression,
         ammo: snap.ammo,
-        magCap: wKind === 2 ? 5 : wKind === 1 ? 20 : 18,
+        magCap: wProf.magSize,
         isReloading: snap.isReloading,
       });
 
@@ -996,8 +1427,14 @@ async function boot(): Promise<void> {
         settings.grain ? 1.0 : 0.0
       );
     } else {
-      unified.setExposure(1.36 + snap.exposureSpike * 0.55);
+      unified.setExposure(0.86 + snap.exposureSpike * 0.55);
       unified.render(scene, camera);
+    }
+
+    if (unified.isSoftwareGl) {
+      scheduleSoftwareNext(() => tick(performance.now()));
+    } else {
+      requestAnimationFrame(tick);
     }
   };
 

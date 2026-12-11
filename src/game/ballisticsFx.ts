@@ -10,6 +10,7 @@ interface CasingSlot {
   life: number;
   bounces: number;
   active: boolean;
+  isShotgunHull: boolean;
 }
 
 interface MagSlot {
@@ -175,16 +176,18 @@ export class BallisticsFxManager {
     this.tmpDummy.scale.set(0, 0, 0);
     this.tmpDummy.updateMatrix();
 
-    // 1. Brass shell casings
+    // 1. Brass casings & red 12G shotgun hulls (per-instance colored)
     this.casingMesh = new THREE.InstancedMesh(
       new THREE.CylinderGeometry(0.005, 0.005, 0.036, 6),
-      new THREE.MeshStandardMaterial({ color: 0xd4a448, metalness: 0.9, roughness: 0.25 }),
+      new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 0.72, roughness: 0.32 }),
       MAX_CASINGS
     );
     this.casingMesh.frustumCulled = false;
     this.casingMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.tmpColor.setHex(0xd4a448);
     for (let i = 0; i < MAX_CASINGS; i++) {
       this.casingMesh.setMatrixAt(i, this.tmpDummy.matrix);
+      this.casingMesh.setColorAt(i, this.tmpColor);
       this.casings.push({
         pos: new THREE.Vector3(),
         vel: new THREE.Vector3(),
@@ -193,9 +196,11 @@ export class BallisticsFxManager {
         life: 0,
         bounces: 0,
         active: false,
+        isShotgunHull: false,
       });
     }
     this.casingMesh.instanceMatrix.needsUpdate = true;
+    if (this.casingMesh.instanceColor) this.casingMesh.instanceColor.needsUpdate = true;
     scene.add(this.casingMesh);
 
     // 2. Dropped tactical magazines
@@ -360,21 +365,27 @@ export class BallisticsFxManager {
     pos: THREE.Vector3,
     right: THREE.Vector3,
     up: THREE.Vector3,
-    forward: THREE.Vector3
+    forward: THREE.Vector3,
+    isShotgunHull = false
   ): void {
-    const c = this.casings[this.casingCursor];
+    const idx = this.casingCursor;
+    const c = this.casings[idx];
     this.casingCursor = (this.casingCursor + 1) % MAX_CASINGS;
     c.active = true;
-    c.life = 2.1;
+    c.isShotgunHull = isShotgunHull;
+    c.life = isShotgunHull ? 3.2 : 2.1;
     c.bounces = 0;
     c.pos.copy(pos);
     c.rot.set(0, 0, 0);
     c.vel
       .set(0, 0, 0)
-      .addScaledVector(right, 2.3 + Math.random() * 0.9)
-      .addScaledVector(up, 1.4 + Math.random() * 0.6)
-      .addScaledVector(forward, -0.4 + Math.random() * 0.4);
-    c.angVel.set(18 + Math.random() * 14, 12, -16);
+      .addScaledVector(right, (isShotgunHull ? 1.85 : 2.3) + Math.random() * 0.75)
+      .addScaledVector(up, (isShotgunHull ? 1.25 : 1.4) + Math.random() * 0.55)
+      .addScaledVector(forward, -0.45 + Math.random() * 0.35);
+    c.angVel.set(14 + Math.random() * 12, 10, -14);
+    this.tmpColor.setHex(isShotgunHull ? 0xa6161b : 0xd4a448);
+    this.casingMesh.setColorAt(idx, this.tmpColor);
+    if (this.casingMesh.instanceColor) this.casingMesh.instanceColor.needsUpdate = true;
   }
 
   spawnDroppedMag(pos: THREE.Vector3): void {
@@ -589,7 +600,11 @@ export class BallisticsFxManager {
         }
         this.tmpDummy.position.copy(c.pos);
         this.tmpDummy.rotation.copy(c.rot);
-        this.tmpDummy.scale.set(1, 1, 1);
+        if (c.isShotgunHull) {
+          this.tmpDummy.scale.set(1.9, 1.65, 1.9);
+        } else {
+          this.tmpDummy.scale.set(1, 1, 1);
+        }
         this.tmpDummy.updateMatrix();
         this.casingMesh.setMatrixAt(i, this.tmpDummy.matrix);
       }

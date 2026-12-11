@@ -101,33 +101,34 @@ const FRAGMENT_SHADER = /* glsl */ `
       hdr = mix(hdr, blurred, 0.45 * uSuppression);
     }
 
-    hdr += sampleBloom(refrUv, hdr) * 0.55;
-    hdr *= (1.28 + uExposureSpike * 0.78);
+    hdr += sampleBloom(refrUv, hdr) * 0.32;
+    // Calibrated to match Fast preset ACESFilmic exposure without crushing shadows
+    hdr *= (1.28 + uExposureSpike * 0.42);
 
     vec3 mapped = acesFilm(hdr);
-    mapped = pow(mapped, vec3(1.0 / 2.2));
-    mapped = pow(max(mapped, vec3(0.0)), vec3(0.94));
+    mapped = pow(max(mapped, vec3(0.0)), vec3(1.0 / 2.2));
     float luma = dot(mapped, vec3(0.299, 0.587, 0.114));
 
-    // Evil Within dark horror grade: cold moonlit slate shadows + sickly tungsten highlights + rich arterial crimson
+    // Balanced survival-horror grade: crisp midnight shadows + warm tungsten highlights + wet crimson
     float crimsonDom = clamp((mapped.r - max(mapped.g, mapped.b)) * 3.2, 0.0, 1.0);
-    vec3 coldShadow = mapped * vec3(0.78, 0.85, 0.96);
-    vec3 warmHighlight = mapped * vec3(1.06, 0.94, 0.80);
+    vec3 coldShadow = mapped * vec3(0.92, 0.96, 1.04);
+    vec3 warmHighlight = mapped * vec3(1.05, 0.98, 0.88);
     vec3 graded = mix(coldShadow, warmHighlight, smoothstep(0.18, 0.72, luma));
-    mapped = mix(mapped, graded, 0.62 * (1.0 - crimsonDom * 0.7));
+    mapped = mix(mapped, graded, 0.50 * (1.0 - crimsonDom * 0.7));
 
-    // Subtle film-horror desaturation (protecting wet crimson blood tones)
-    float desatAmt = clamp(0.18 + uLowHp * 0.52 + uSuppression * 0.30, 0.0, 0.76) * (1.0 - crimsonDom * 0.75);
+    // Subtle horror desaturation (protecting wet crimson blood tones)
+    float desatAmt = clamp(0.14 + uLowHp * 0.46 + uSuppression * 0.28, 0.0, 0.72) * (1.0 - crimsonDom * 0.75);
     mapped = mix(mapped, vec3(luma), desatAmt);
 
-    float vig = smoothstep(1.52 - uSuppression * 0.32, 0.28, r2);
-    mapped *= mix(0.68 - uLowHp * 0.22, 1.0, vig);
+    // Subtle peripheral vignette (keeps High & Photoreal clear and readable, never dim)
+    float vig = smoothstep(1.75 - uSuppression * 0.28, 0.45, r2);
+    mapped *= mix(0.78 - uLowHp * 0.22, 1.0, vig);
 
     // Wet arterial droplets tint on lens
-    mapped = mix(mapped, vec3(0.42, 0.02, 0.02), clamp(drop * 0.86, 0.0, 0.86));
+    mapped = mix(mapped, vec3(0.46, 0.03, 0.03), clamp(drop * 0.82, 0.0, 0.82));
 
-    // Crisp 35mm horror grain
-    float grain = (hash12(gl_FragCoord.xy + fract(uTime * 19.37) * 512.0) - 0.5) * 0.032 * uGrain;
+    // Fine 35mm horror grain
+    float grain = (hash12(gl_FragCoord.xy + fract(uTime * 19.37) * 512.0) - 0.5) * 0.024 * uGrain;
     mapped += grain;
 
     // Arterial crimson vignette pulse on claw injury / critical HP

@@ -9,7 +9,7 @@ export const FEEL_CONFIG = {
     maxShakePitchRad: (3.0 * Math.PI) / 180,
     maxShakeYawRad: (3.0 * Math.PI) / 180,
     maxShakeRollRad: (5.0 * Math.PI) / 180,
-    shotTrauma: [0.12, 0.08, 0.22] as const, // Mk18, Mp7, M870
+    shotTrauma: [0.12, 0.09, 0.34] as const, // M4A1, Makarov, Model 12 12G
     hurtTraumaScale: 0.42,
     explosionTraumaDist: 10.5,
     landDipScale: 0.14,
@@ -21,11 +21,11 @@ export const FEEL_CONFIG = {
     lowHpThreshold: 35,
   },
   viewmodel: {
-    recoilStiffness: 280,
-    recoilDamping: 22,
-    kickBackZ: [0.048, 0.036, 0.072] as const, // Mk18, Mp7, M870
-    kickPitchRad: [0.068, 0.052, 0.115] as const,
-    kickRollRad: 0.026,
+    recoilStiffness: 265,
+    recoilDamping: 21,
+    kickBackZ: [0.048, 0.032, 0.108] as const, // M4A1, Makarov, Model 12 12G
+    kickPitchRad: [0.068, 0.056, 0.165] as const,
+    kickRollRad: 0.028,
     hurtShoveScale: 0.085,
   },
   audio: {

@@ -112,7 +112,7 @@ export class BloodFxManager {
         alphaTest: 0.04,
         depthWrite: false,
         polygonOffset: true,
-        polygonOffsetFactor: -3,
+        polygonOffsetFactor: -4,
       }),
       MAX_POOLS
     );
@@ -122,7 +122,7 @@ export class BloodFxManager {
       this.poolMesh.setMatrixAt(i, this.tmpDummy.matrix);
       this.pools.push({
         x: 0,
-        y: 0.018,
+        y: 0.042,
         z: 0,
         rotY: 0,
         radius: 0,
@@ -227,12 +227,12 @@ export class BloodFxManager {
     p.growing = false;
     p.isStatic = true;
     p.x = x;
-    p.y = 0.018;
+    p.y = 0.042;
     p.z = z;
     p.rotY = Math.random() * Math.PI * 2;
     p.radius = radius;
     p.targetRadius = radius;
-    this.tmpDummy.position.set(x, 0.018, z);
+    this.tmpDummy.position.set(x, 0.042, z);
     this.tmpDummy.rotation.set(-Math.PI * 0.5, 0, p.rotY);
     this.tmpDummy.scale.setScalar(radius);
     this.tmpDummy.updateMatrix();
@@ -245,7 +245,7 @@ export class BloodFxManager {
       const t = i / Math.max(1, steps);
       const px = x0 + (x1 - x0) * t + (Math.random() - 0.5) * 0.25;
       const pz = z0 + (z1 - z0) * t + (Math.random() - 0.5) * 0.25;
-      this.placeStaticSplatter(px, 0.018, pz, 0, 1, 0, 0.7 + Math.random() * 0.55);
+      this.placeStaticSplatter(px, 0.042, pz, 0, 1, 0, 0.7 + Math.random() * 0.55);
     }
   }
 

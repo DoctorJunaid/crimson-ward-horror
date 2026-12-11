@@ -27,6 +27,7 @@ export interface AsylumWorldHandle {
   barrelSpawns: [number, number, number][];
   spawnEnemies: (sim: SimEngineHandle) => void;
   setWarmupVisible: (visible: boolean) => void;
+  triggerPowerSurge: () => void;
   update: (
     dt: number,
     elapsed: number,
@@ -39,9 +40,15 @@ export interface AsylumWorldHandle {
 
 const POOL_LIGHT_COUNT = 4;
 
+function ensureAoUv1(geo: THREE.BufferGeometry): void {
+  if (geo.attributes.uv && !geo.attributes.uv1) {
+    geo.setAttribute('uv1', geo.attributes.uv);
+  }
+}
+
 /**
  * Creates a BoxGeometry with world-space UVs scaled per face in meters
- * so bricks, plaster, and tiles remain crisp across walls of any dimension.
+ * and uv1 copied from uv so Three.js 0.187 renders baked PolyHaven AO maps.
  */
 function createTiledBox(sx: number, sy: number, sz: number, tileMeters = 2.6): THREE.BoxGeometry {
   const geo = new THREE.BoxGeometry(sx, sy, sz);
@@ -64,6 +71,7 @@ function createTiledBox(sx: number, sy: number, sz: number, tileMeters = 2.6): T
     }
   }
   uv.needsUpdate = true;
+  ensureAoUv1(geo);
   return geo;
 }
 
@@ -83,7 +91,48 @@ function buildBoxMesh(
   m.position.set(x, y, z);
   m.castShadow = castShadow;
   m.receiveShadow = receiveShadow;
+  m.updateMatrix();
+  m.matrixAutoUpdate = false;
   return m;
+}
+
+function createDistressedSignMesh(title: string, subtitle: string, accentHex = '#8c1419'): THREE.Mesh {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#18191b';
+  ctx.fillRect(0, 0, 512, 160);
+  // Grime & water-stain streaks
+  for (let i = 0; i < 48; i++) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(8, 7, 6, 0.35)' : 'rgba(65, 42, 24, 0.14)';
+    ctx.fillRect((i * 37) % 512, (i * 19) % 140, 14 + (i % 18), 35 + (i % 60));
+  }
+  ctx.strokeStyle = '#6c655c';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(8, 8, 496, 144);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(14, 14, 10, 132);
+
+  ctx.fillStyle = '#cfc8ba';
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.fillText(title, 38, 72);
+  ctx.fillStyle = '#9a9083';
+  ctx.font = '600 21px monospace';
+  ctx.fillText(subtitle, 38, 118);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  const mat = new THREE.MeshStandardMaterial({
+    map: tex,
+    roughness: 0.76,
+    metalness: 0.18,
+  });
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.72, 0.045), mat);
+  mesh.castShadow = false;
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 function createRainTexture(): THREE.CanvasTexture {
@@ -97,6 +146,22 @@ function createRainTexture(): THREE.CanvasTexture {
   grad.addColorStop(1, 'rgba(180, 204, 228, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(6, 0, 3, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createDustMoteTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 32;
+  c.height = 32;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 15);
+  g.addColorStop(0, 'rgba(235, 224, 204, 0.95)');
+  g.addColorStop(0.45, 'rgba(208, 192, 166, 0.35)');
+  g.addColorStop(1, 'rgba(208, 192, 166, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
   const tex = new THREE.CanvasTexture(c);
   tex.needsUpdate = true;
   return tex;
@@ -210,12 +275,13 @@ export async function buildAsylumWorld(
   sim.clear_colliders();
   sim.clear_barrels();
 
-  // Keep moonlit HDRI strictly for specular reflections; use dark overcast sky dome for background
+  // Keep moonlit HDRI strictly for subtle wet speculars; oppressive dead-of-night fog & sky
   const hdr = await assets.loadHdri('/assets/hdri/courtyard_night_1k.hdr');
   scene.environment = hdr;
-  scene.environmentIntensity = 0.62;
-  scene.background = new THREE.Color(0x0b121c);
-  scene.fog = new THREE.FogExp2(0x111a26, 0.0165);
+  scene.environmentIntensity = 0.11;
+  scene.background = new THREE.Color(0x030507);
+  const nightFog = new THREE.FogExp2(0x040609, 0.044);
+  scene.fog = nightFog;
 
   const skyMat = new THREE.ShaderMaterial({
     side: THREE.BackSide,
@@ -250,17 +316,17 @@ export async function buildAsylumWorld(
       void main() {
         vec3 d = normalize(vDir);
         float h = clamp(d.y, 0.0, 1.0);
-        vec3 horizon = vec3(0.067, 0.102, 0.149);
-        vec3 zenith = vec3(0.020, 0.039, 0.071);
-        vec3 col = mix(horizon, zenith, pow(h, 0.58));
+        vec3 horizon = vec3(0.012, 0.017, 0.025);
+        vec3 zenith = vec3(0.003, 0.005, 0.009);
+        vec3 col = mix(horizon, zenith, pow(h, 0.62));
         vec2 cloudUv = d.xz / (d.y + 0.18) * 1.4 + vec2(uTime * 0.008, uTime * 0.004);
         float c = noise(cloudUv * 1.8) * 0.65 + noise(cloudUv * 4.1) * 0.35;
-        float cloudBand = smoothstep(0.04, 0.45, h) * smoothstep(0.32, 0.85, c);
-        col = mix(col, vec3(0.11, 0.15, 0.21), cloudBand * 0.48);
+        float cloudBand = smoothstep(0.04, 0.45, h) * smoothstep(0.35, 0.85, c);
+        col = mix(col, vec3(0.026, 0.036, 0.052), cloudBand * 0.42);
         vec3 moonDir = normalize(vec3(-0.48, 0.58, 0.65));
         float mDot = max(0.0, dot(d, moonDir));
-        col += vec3(0.55, 0.68, 0.88) * pow(mDot, 22.0) * 0.24;
-        col += vec3(0.86, 0.92, 1.0) * smoothstep(0.9982, 0.9994, mDot) * 0.95;
+        col += vec3(0.28, 0.36, 0.48) * pow(mDot, 28.0) * 0.14;
+        col += vec3(0.58, 0.65, 0.74) * smoothstep(0.9984, 0.9995, mDot) * 0.55;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -269,8 +335,8 @@ export async function buildAsylumWorld(
   skyDome.frustumCulled = false;
   scene.add(skyDome);
 
-  // Crisp silver-blue moonlight casting deep gothic shadows
-  const moonLight = new THREE.DirectionalLight(0x9ebce2, 2.2);
+  // Faint cold moonlit rim (just enough to silhouette rooftops & iron gates outdoors; fades out indoors)
+  const moonLight = new THREE.DirectionalLight(0x5c7596, 0.24);
   moonLight.position.set(-32, 46, 38);
   moonLight.castShadow = true;
   moonLight.shadow.mapSize.set(1024, 1024);
@@ -285,10 +351,10 @@ export async function buildAsylumWorld(
   moonLight.shadow.normalBias = 0.04;
   scene.add(moonLight);
 
-  const hemi = new THREE.HemisphereLight(0x546e8e, 0x1e2228, 1.08);
+  const hemi = new THREE.HemisphereLight(0x243447, 0x060709, 0.14);
   scene.add(hemi);
 
-  // PBR surface materials (world-scaled boxes use repeat 1x1; metalness 0 on dielectric masonry/plaster)
+  // PBR surface materials with Evil Within wet grime contrast, deep normal relief, and active uv1 AO
   const [
     wetCobbleMat,
     linoleumMat,
@@ -300,68 +366,85 @@ export async function buildAsylumWorld(
     stoneTrimMat,
   ] = await Promise.all([
     assets.createWetCobbleMaterial(36, 36),
-    assets.loadPbrMaterial('old_linoleum_flooring_01', 26, 14, {
-      color: 0xc2b8a8,
-      roughness: 0.72,
-      metalness: 0.0,
-      normalScale: 0.95,
+    assets.createWetInteriorFloorMaterial('old_linoleum_flooring_01', 26, 14, {
+      color: 0x7c7468,
+      normalScale: 1.9,
+      aoIntensity: 1.35,
     }),
     assets.loadPbrMaterial('peeling_painted_wall', 1, 1, {
-      color: 0xcbc2b5,
-      roughness: 0.88,
-      metalness: 0.0,
-      normalScale: 1.15,
-    }),
-    assets.loadPbrMaterial('dirty_tiles', 1, 1, {
-      color: 0xc6c1b8,
-      roughness: 0.52,
-      metalness: 0.0,
-      normalScale: 1.05,
-    }),
-    assets.loadPbrMaterial('dark_brick_wall', 1, 1, {
-      color: 0xc4b8b0,
+      color: 0x7d756b,
       roughness: 0.9,
       metalness: 0.0,
-      normalScale: 1.35,
+      normalScale: 2.15,
+      aoIntensity: 1.35,
+    }),
+    assets.loadPbrMaterial('dirty_tiles', 1, 1, {
+      color: 0x7b7770,
+      roughness: 0.52,
+      metalness: 0.02,
+      normalScale: 2.0,
+      aoIntensity: 1.32,
+    }),
+    assets.loadPbrMaterial('dark_brick_wall', 1, 1, {
+      color: 0x746b64,
+      roughness: 0.92,
+      metalness: 0.0,
+      normalScale: 2.2,
+      aoIntensity: 1.35,
     }),
     assets.loadPbrMaterial('concrete_wall_001', 1, 1, {
-      color: 0x7a7670,
-      roughness: 0.94,
+      color: 0x45423f,
+      roughness: 0.95,
       metalness: 0.0,
-      normalScale: 0.85,
+      normalScale: 1.35,
+      aoIntensity: 1.25,
     }),
     assets.loadPbrMaterial('rusty_metal', 1, 1, {
-      color: 0x6b6059,
+      color: 0x4a403a,
       roughness: 0.58,
-      metalness: 0.78,
-      normalScale: 0.85,
+      metalness: 0.82,
+      normalScale: 1.35,
+      aoIntensity: 1.25,
     }),
     assets.loadPbrMaterial('concrete_wall_001', 1, 1, {
-      color: 0x9c9890,
-      roughness: 0.82,
+      color: 0x5c5750,
+      roughness: 0.86,
       metalness: 0.0,
-      normalScale: 1.0,
+      normalScale: 1.65,
+      aoIntensity: 1.28,
     }),
   ]);
 
-  const surgeryFloorMat = await assets.loadPbrMaterial('dirty_tiles', 10, 7, {
-    color: 0xcac5bc,
-    roughness: 0.45,
-    metalness: 0.0,
-    normalScale: 1.05,
+  const surgeryFloorMat = await assets.createWetInteriorFloorMaterial('dirty_tiles', 12, 8, {
+    color: 0x7e7a72,
+    normalScale: 2.05,
+    aoIntensity: 1.38,
   });
 
   const ironFenceMat = new THREE.MeshStandardMaterial({
-    color: 0x202226,
+    color: 0x16181c,
     roughness: 0.55,
     metalness: 0.85,
   });
-  const warmWindowMat = new THREE.MeshBasicMaterial({ color: 0xe09348 });
-  const coldWindowMat = new THREE.MeshBasicMaterial({ color: 0x6e9cb8 });
-  const darkWindowMat = new THREE.MeshStandardMaterial({
-    color: 0x0b0e12,
-    roughness: 0.2,
+  // Grimy soot-darkened glass panes — faint dying embers rather than flat bright rectangles
+  const warmWindowMat = new THREE.MeshStandardMaterial({
+    color: 0x1a120b,
+    emissive: 0x6b3a12,
+    emissiveIntensity: 0.42,
+    roughness: 0.35,
     metalness: 0.1,
+  });
+  const coldWindowMat = new THREE.MeshStandardMaterial({
+    color: 0x0c1319,
+    emissive: 0x182b38,
+    emissiveIntensity: 0.32,
+    roughness: 0.28,
+    metalness: 0.15,
+  });
+  const darkWindowMat = new THREE.MeshStandardMaterial({
+    color: 0x050709,
+    roughness: 0.18,
+    metalness: 0.12,
   });
 
   // Load curated horror GLBs
@@ -434,9 +517,13 @@ export async function buildAsylumWorld(
   darkenBark(deadTreeSrc, 0x524840);
 
   // Exterior 164x164 wet rain-puddle cobblestone ground base (always rendered)
-  const groundMesh = new THREE.Mesh(new THREE.PlaneGeometry(164, 164), wetCobbleMat);
+  const groundGeo = new THREE.PlaneGeometry(164, 164);
+  ensureAoUv1(groundGeo);
+  const groundMesh = new THREE.Mesh(groundGeo, wetCobbleMat);
   groundMesh.rotation.x = -Math.PI / 2;
   groundMesh.receiveShadow = true;
+  groundMesh.updateMatrix();
+  groundMesh.matrixAutoUpdate = false;
   scene.add(groundMesh);
 
   // Helper to add a tiled box wall/pillar to a zone group + register physics collider
@@ -449,7 +536,8 @@ export async function buildAsylumWorld(
     maxX: number,
     maxY: number,
     maxZ: number,
-    tileMeters = 2.6
+    tileMeters = 2.6,
+    castShadow = true
   ): number => {
     const sx = maxX - minX;
     const sy = maxY - minY;
@@ -462,7 +550,7 @@ export async function buildAsylumWorld(
       sx,
       sy,
       sz,
-      true,
+      castShadow,
       true,
       tileMeters
     );
@@ -486,13 +574,13 @@ export async function buildAsylumWorld(
     group.add(buildBoxMesh(mat, x, y, z, sx, sy, sz, castShadow, true, tileMeters));
   };
 
-  // Perimeter boundary walls around 160x160 estate (X, Z in [-78, 78])
+  // Perimeter boundary walls around 160x160 estate (X, Z in [-78, 78]; shadow-casting off for perf)
   const perimeterGroup = new THREE.Group();
   scene.add(perimeterGroup);
-  addWall(perimeterGroup, darkBrickMat, -79, 0, -79, 79, 5.5, -77.5, 3.2);
-  addWall(perimeterGroup, darkBrickMat, -79, 0, 77.5, 79, 5.5, 79, 3.2);
-  addWall(perimeterGroup, darkBrickMat, -79, 0, -77.5, -77.5, 5.5, 77.5, 3.2);
-  addWall(perimeterGroup, darkBrickMat, 77.5, 0, -77.5, 79, 5.5, 77.5, 3.2);
+  addWall(perimeterGroup, darkBrickMat, -79, 0, -79, 79, 5.5, -77.5, 3.2, false);
+  addWall(perimeterGroup, darkBrickMat, -79, 0, 77.5, 79, 5.5, 79, 3.2, false);
+  addWall(perimeterGroup, darkBrickMat, -79, 0, -77.5, -77.5, 5.5, 77.5, 3.2, false);
+  addWall(perimeterGroup, darkBrickMat, 77.5, 0, -77.5, 79, 5.5, 77.5, 3.2, false);
 
   // Create 6 Zone Groups
   const zones: ZoneVolume[] = [
@@ -559,7 +647,7 @@ export async function buildAsylumWorld(
   // Guard booth right of iron gate
   addWall(zArrival, darkBrickMat, 4.8, 0, 39.2, 9.4, 3.2, 44.2, 2.2);
   addWall(zArrival, ceilMat, 4.5, 3.2, 38.9, 9.7, 3.55, 44.5, 2.4);
-  addDecorBox(zArrival, warmWindowMat, 4.78, 1.85, 41.8, 0.12, 1.05, 1.9, false);
+  addDecorBox(zArrival, warmWindowMat, 4.74, 1.85, 41.8, 0.08, 1.05, 1.9, false);
 
   // Covered patrol car + crimson emergency flare pulsing onto wet rain puddles
   const carProp = fitPropToGround(coveredCarSrc, 1.55, -5.8, 56.0, 0.42);
@@ -595,11 +683,11 @@ export async function buildAsylumWorld(
   flickeringHalos.push({ sprite: guardHalo, baseOpacity: 0.55, phase: 2.1 });
 
   lightAnchors.push(
-    { x: -4.1, y: 0.6, z: 57.6, color: 0xff3b28, baseIntensity: 24, distance: 18, flicker: true },
-    { x: 3.9, y: 4.8, z: 45.6, color: 0xffa44a, baseIntensity: 56, distance: 30, flicker: true },
-    { x: -3.9, y: 4.8, z: 45.6, color: 0xffa44a, baseIntensity: 52, distance: 28, flicker: true },
-    { x: 3.8, y: 2.6, z: 42.5, color: 0xffaa52, baseIntensity: 32, distance: 18, flicker: false },
-    { x: 0, y: 3.2, z: 72.5, color: 0x4fb87a, baseIntensity: 38, distance: 24, flicker: false, requiresBreaker: 'C' }
+    { x: -4.1, y: 0.6, z: 57.6, color: 0xd9261c, baseIntensity: 13, distance: 12, flicker: true },
+    { x: 3.9, y: 4.8, z: 45.6, color: 0xd47d32, baseIntensity: 18, distance: 15, flicker: true },
+    { x: -3.9, y: 4.8, z: 45.6, color: 0xd47d32, baseIntensity: 16, distance: 14, flicker: true },
+    { x: 3.8, y: 2.6, z: 42.5, color: 0xc97e38, baseIntensity: 9, distance: 10, flicker: false },
+    { x: 0, y: 3.2, z: 72.5, color: 0x3b9662, baseIntensity: 18, distance: 16, flicker: false, requiresBreaker: 'C' }
   );
 
   // Upright dead horror trees framing the driveway cleanly outside +/- 11.5m sightlines
@@ -644,9 +732,8 @@ export async function buildAsylumWorld(
   sim.add_collider(-8.0, 0, 14.2, -6.4, 1.1, 15.8);
 
   lightAnchors.push(
-    { x: -9.5, y: 1.7, z: 25.5, color: 0xff7b29, baseIntensity: 48, distance: 28, flicker: true },
-    { x: 10.2, y: 1.7, z: 19.0, color: 0xff8a36, baseIntensity: 44, distance: 26, flicker: true },
-    { x: 0, y: 4.1, z: 22.0, color: 0x8eaad0, baseIntensity: 26, distance: 24, flicker: false }
+    { x: -9.5, y: 1.7, z: 25.5, color: 0xd95f1e, baseIntensity: 14, distance: 12, flicker: true },
+    { x: 10.2, y: 1.7, z: 19.0, color: 0xd96622, baseIntensity: 13, distance: 11, flicker: true }
   );
 
   for (const [tx, tz, tall] of [
@@ -662,10 +749,15 @@ export async function buildAsylumWorld(
   // ============================================================================
   // ZONE 3: ST. JUDE FOYER / MAIN ATRIUM & TWO-STORY GOTHIC FACADE (z = 2 .. -28)
   // ============================================================================
-  const interiorFloor = new THREE.Mesh(new THREE.PlaneGeometry(112, 54), linoleumMat);
+  // Disjoint Foyer + Ward B floor slab (x in [-16, 56], z in [-28, 2]) raised 24mm above cobble (zero overlap with Surgery/Morgue)
+  const interiorFloorGeo = new THREE.PlaneGeometry(72, 30);
+  ensureAoUv1(interiorFloorGeo);
+  const interiorFloor = new THREE.Mesh(interiorFloorGeo, linoleumMat);
   interiorFloor.rotation.x = -Math.PI / 2;
-  interiorFloor.position.set(0, 0.004, -25);
+  interiorFloor.position.set(20, 0.024, -13);
   interiorFloor.receiveShadow = true;
+  interiorFloor.updateMatrix();
+  interiorFloor.matrixAutoUpdate = false;
   zFoyer.add(interiorFloor);
 
   // Exterior South Asylum Front Facade along z = 2 (4.8m center grand entrance at x in [-2.4, 2.4])
@@ -674,27 +766,27 @@ export async function buildAsylumWorld(
   addWall(zFoyer, darkBrickMat, -2.4, 3.8, 1.5, 2.4, 5.2, 2.7, 2.6);
 
   // Two-Story Architectural Facade Superstructure, Cornices, Portico & Glowing Windows
-  addDecorBox(zFoyer, darkBrickMat, -35, 6.1, 2.1, 42, 1.8, 1.2, true, 2.8);
-  addDecorBox(zFoyer, darkBrickMat, 35, 6.1, 2.1, 42, 1.8, 1.2, true, 2.8);
-  addDecorBox(zFoyer, darkBrickMat, 0, 7.4, 2.1, 28, 4.4, 1.3, true, 2.8);
-  // Central gothic roofline pediment + horizontal stone cornice trims
-  addDecorBox(zFoyer, stoneTrimMat, 0, 10.3, 2.15, 16, 1.5, 1.5, true, 2.2);
-  addDecorBox(zFoyer, stoneTrimMat, 0, 4.2, 2.25, 112, 0.32, 1.45, false, 2.6);
-  addDecorBox(zFoyer, stoneTrimMat, 0, 7.0, 2.25, 112, 0.34, 1.45, false, 2.6);
-  addDecorBox(zFoyer, stoneTrimMat, 0, 9.6, 2.2, 28.5, 0.38, 1.55, false, 2.4);
+  addDecorBox(zFoyer, darkBrickMat, -35, 6.1, 2.1, 42, 1.8, 1.18, false, 2.8);
+  addDecorBox(zFoyer, darkBrickMat, 35, 6.1, 2.1, 42, 1.8, 1.18, false, 2.8);
+  addDecorBox(zFoyer, darkBrickMat, 0, 7.4, 2.1, 28, 4.4, 1.22, false, 2.8);
+  // Central gothic roofline pediment + horizontal stone cornice trims proud of z = 2.70 brick face (zero Z-fighting)
+  addDecorBox(zFoyer, stoneTrimMat, 0, 10.35, 2.15, 16, 1.45, 1.48, false, 2.2);
+  addDecorBox(zFoyer, stoneTrimMat, 0, 4.2, 2.82, 112, 0.3, 0.22, false, 2.6);
+  addDecorBox(zFoyer, stoneTrimMat, 0, 7.0, 2.82, 112, 0.32, 0.22, false, 2.6);
+  addDecorBox(zFoyer, stoneTrimMat, 0, 9.6, 2.82, 28.5, 0.36, 0.26, false, 2.4);
 
   // Entrance portico columns & overhang canopy
   addDecorBox(zFoyer, stoneTrimMat, -3.1, 2.2, 3.3, 0.72, 4.4, 0.72, true, 1.8);
   addDecorBox(zFoyer, stoneTrimMat, 3.1, 2.2, 3.3, 0.72, 4.4, 0.72, true, 1.8);
-  addDecorBox(zFoyer, stoneTrimMat, 0, 4.45, 3.1, 7.4, 0.45, 2.0, true, 2.2);
+  addDecorBox(zFoyer, stoneTrimMat, 0, 4.48, 3.35, 7.4, 0.42, 1.45, true, 2.2);
   zFoyer.add(fitPropToGround(cagedLightSrc, 0.55, 0, 3.3, 0, 3.65, false));
   const porchHalo = addGlowHalo(zFoyer, 0, 3.85, 3.3, 0xffaa4d, 3.2, 0.65);
   flickeringHalos.push({ sprite: porchHalo, baseOpacity: 0.65, phase: 1.7 });
 
-  // Vertical stone pilasters & glowing/darkened gothic windows across facade
+  // Vertical stone pilasters & glowing/darkened gothic windows cleanly proud of z = 2.70
   for (let px = -52; px <= 52; px += 8) {
     if (Math.abs(px) < 4) continue;
-    addDecorBox(zFoyer, stoneTrimMat, px, 3.5, 2.78, 0.65, 7.0, 0.32, false, 2.0);
+    addDecorBox(zFoyer, stoneTrimMat, px, 3.5, 2.82, 0.65, 6.9, 0.2, false, 2.0);
   }
   const winXs = [-48, -40, -32, -24, -18, -10, -6, 6, 10, 18, 24, 32, 40, 48];
   winXs.forEach((wx, idx) => {
@@ -702,54 +794,67 @@ export async function buildAsylumWorld(
     const wY = isUpper ? 6.0 : 2.55;
     const mat =
       idx % 5 === 1 ? warmWindowMat : idx % 4 === 2 ? coldWindowMat : darkWindowMat;
-    addDecorBox(zFoyer, stoneTrimMat, wx, wY, 2.72, 1.85, 2.2, 0.14, false, 1.6);
-    addDecorBox(zFoyer, mat, wx, wY, 2.8, 1.45, 1.85, 0.08, false, 1.6);
+    addDecorBox(zFoyer, stoneTrimMat, wx, wY, 2.78, 1.85, 2.2, 0.12, false, 1.6);
+    addDecorBox(zFoyer, mat, wx, wY, 2.86, 1.45, 1.85, 0.04, false, 1.6);
     if (Math.abs(wx) <= 12) {
-      addDecorBox(zFoyer, stoneTrimMat, wx, 2.55, 2.72, 1.85, 2.2, 0.14, false, 1.6);
+      addDecorBox(zFoyer, stoneTrimMat, wx, 2.55, 2.78, 1.85, 2.2, 0.12, false, 1.6);
       addDecorBox(
         zFoyer,
         idx % 2 === 0 ? warmWindowMat : darkWindowMat,
         wx,
         2.55,
-        2.8,
+        2.86,
         1.45,
         1.85,
-        0.08,
+        0.04,
         false,
         1.6
       );
     }
   });
 
-  // Foyer ceiling
-  addWall(zFoyer, ceilMat, -16, 4.2, -28, 16, 4.5, 2, 3.0);
+  // Foyer ceiling raised 2cm above 4.20m partition tops (zero top-face Z-fighting)
+  addWall(zFoyer, ceilMat, -16, 4.22, -27.4, 16, 4.52, 1.5, 3.0, false);
 
   // Divider wall between Foyer and Ward B (x = 16): wide 4.2m hallway opening at z in [-14, -9.8]
-  addWall(zFoyer, peelingWallMat, 15.6, 0, -28, 16.4, 4.2, -14.0, 2.5);
+  // Trimmed to minZ = -27.4 so zero overlap with North Wall [-28.6, -27.4]
+  addWall(zFoyer, peelingWallMat, 15.6, 0, -27.4, 16.4, 4.2, -14.0, 2.5);
   addWall(zFoyer, peelingWallMat, 15.6, 0, -9.8, 16.4, 4.2, 1.5, 2.5);
 
   // Divider wall between Foyer and Surgery Wing (x = -16): wide 4.2m hallway opening at z in [-14, -9.8]
-  addWall(zFoyer, peelingWallMat, -16.4, 0, -28, -15.6, 4.2, -14.0, 2.5);
+  addWall(zFoyer, peelingWallMat, -16.4, 0, -27.4, -15.6, 4.2, -14.0, 2.5);
   addWall(zFoyer, peelingWallMat, -16.4, 0, -9.8, -15.6, 4.2, 1.5, 2.5);
 
   // North Wall at z = -28 separating Foyer from Locked Morgue (opening x in [-2.2, 2.2] = 4.4m wide)
   addWall(zFoyer, darkBrickMat, -56, 0, -28.6, -2.2, 4.6, -27.4, 2.6);
   addWall(zFoyer, darkBrickMat, 2.2, 0, -28.6, 56, 4.6, -27.4, 2.6);
-  addWall(zFoyer, darkBrickMat, -2.2, 3.8, -28.6, 2.2, 4.6, -27.4, 2.6);
+  addWall(zFoyer, darkBrickMat, -2.2, 3.8, -28.6, 2.2, 4.6, -27.4, 2.6, false);
 
   // LOCKED NORTH MORGUE CASTLE DOOR at x in [-2.2, 2.2], z = -28
   const morgueDoorColliderId = sim.add_collider(-2.2, 0, -28.4, 2.2, 3.8, -27.6);
   const morgueDoorGroup = new THREE.Group();
-  morgueDoorGroup.position.set(-2.2, 0, -28.0);
+  morgueDoorGroup.position.set(-2.2, 0, -28.05);
   const castleDoorMesh = fitPropToGround(castleDoorSrc, 3.8, 2.2, 0, 0);
   morgueDoorGroup.add(castleDoorMesh);
   zFoyer.add(morgueDoorGroup);
 
-  // Foyer reception desk, pillars & sagging chandelier
+  // Foyer reception desk, pillars, distressed St. Jude wing signage mounted flush on solid walls beside doorways
   addWall(zFoyer, peelingWallMat, -6.5, 0, -15.5, -1.8, 1.15, -13.8, 2.0);
-  zFoyer.add(fitPropToGround(gothicCabinetSrc, 2.2, -10.5, -3.5, 0.2));
+  const signWardB = createDistressedSignMesh('ISOLATION WARD B →', 'BREAKER CIRCUIT A // EAST WING', '#8c1419');
+  signWardB.position.set(15.52, 2.65, -7.6);
+  signWardB.rotation.y = -Math.PI / 2;
+  zFoyer.add(signWardB);
+  const signSurgery = createDistressedSignMesh('← SURGERY WING', 'BREAKER CIRCUIT B // WEST WING', '#3b6a7a');
+  signSurgery.position.set(-15.52, 2.65, -7.6);
+  signSurgery.rotation.y = Math.PI / 2;
+  zFoyer.add(signSurgery);
+  const signMorgue = createDistressedSignMesh('NORTH MORGUE', 'SEALED — RESTORE A & B', '#c98a3b');
+  signMorgue.position.set(0, 4.02, -27.32);
+  zFoyer.add(signMorgue);
+
+  zFoyer.add(fitPropToGround(gothicCabinetSrc, 2.2, -10.5, -3.5, 0.2, 0, false));
   sim.add_collider(-11.4, 0, -4.3, -9.6, 2.2, -2.7);
-  zFoyer.add(fitPropToGround(gothicCabinetSrc, 2.2, 10.5, -3.5, -0.3));
+  zFoyer.add(fitPropToGround(gothicCabinetSrc, 2.2, 10.5, -3.5, -0.3, 0, false));
   sim.add_collider(9.6, 0, -4.3, 11.4, 2.2, -2.7);
   zFoyer.add(fitPropToGround(chandelierSrc, 1.6, 0, -11.0, 0.15, 2.55, false));
   const foyerHalo = addGlowHalo(zFoyer, 0, 3.1, -11.0, 0xffa850, 3.4, 0.65);
@@ -758,41 +863,41 @@ export async function buildAsylumWorld(
   bloodFx.placeBloodTrail(12.5, -11.8, 2.5, -11.8, 7);
 
   lightAnchors.push(
-    { x: 0, y: 3.5, z: 3.3, color: 0xffa44a, baseIntensity: 44, distance: 24, flicker: true },
-    { x: 0, y: 3.1, z: -11.0, color: 0xffa04a, baseIntensity: 48, distance: 28, flicker: true },
-    { x: 0, y: 2.6, z: -26.0, color: 0xd84834, baseIntensity: 26, distance: 18, flicker: false }
+    { x: 0, y: 3.5, z: 3.3, color: 0xcf7a30, baseIntensity: 13, distance: 12, flicker: true },
+    { x: 0, y: 3.1, z: -11.0, color: 0xc9762e, baseIntensity: 11, distance: 13, flicker: true },
+    { x: 0, y: 2.6, z: -26.0, color: 0xb0281c, baseIntensity: 9, distance: 10, flicker: false }
   );
 
   // ============================================================================
   // ZONE 4: EAST WING — ISOLATION WARD B (x in [16, 56], z in [-28, 2])
   // ============================================================================
-  addWall(zWardB, ceilMat, 16, 4.2, -28, 56, 4.5, 2, 3.2);
-  addWall(zWardB, darkBrickMat, 55.2, 0, -28, 56.5, 4.5, 2.7, 2.6);
+  addWall(zWardB, ceilMat, 16.05, 4.22, -27.4, 55.2, 4.52, 1.5, 3.2, false);
+  addWall(zWardB, darkBrickMat, 55.2, 0, -27.4, 56.5, 4.5, 1.5, 2.6);
 
-  // Patient cell partitions along North & South sides with wide >= 3.6m doorways
+  // Patient cell partitions along North & South sides with wide >= 3.6m doorways (no overlap with North Wall)
   addWall(zWardB, peelingWallMat, 22, 0, -18.5, 36, 4.2, -17.8, 2.5);
   addWall(zWardB, peelingWallMat, 40, 0, -18.5, 48.2, 4.2, -17.8, 2.5);
-  addWall(zWardB, peelingWallMat, 30, 0, -28, 30.7, 4.2, -18.5, 2.5);
-  addWall(zWardB, peelingWallMat, 44, 0, -28, 44.7, 4.2, -18.5, 2.5);
+  addWall(zWardB, peelingWallMat, 30, 0, -27.4, 30.7, 4.2, -18.5, 2.5);
+  addWall(zWardB, peelingWallMat, 44, 0, -27.4, 44.7, 4.2, -18.5, 2.5);
 
   addWall(zWardB, peelingWallMat, 22, 0, -5.2, 34, 4.2, -4.5, 2.5);
   addWall(zWardB, peelingWallMat, 38.5, 0, -5.2, 55, 4.2, -4.5, 2.5);
   addWall(zWardB, peelingWallMat, 32, 0, -4.5, 32.7, 4.2, 1.5, 2.5);
 
-  // Isolation beds, creepy rocking chair, cabinets, candles, hanging cage lamp
+  // Isolation beds, creepy rocking chair, cabinets, grounded candelabra, hanging cage lamp
   for (const [bx, bz, ry] of [
     [25.5, -24.5, 0],
     [37.0, -24.5, 0.12],
     [49.5, -24.0, -0.25],
     [27.0, -1.5, Math.PI],
   ] as [number, number, number][]) {
-    zWardB.add(fitPropToGround(gothicBedSrc, 1.25, bx, bz, ry));
+    zWardB.add(fitPropToGround(gothicBedSrc, 1.25, bx, bz, ry, 0.024));
     sim.add_collider(bx - 1.1, 0, bz - 0.85, bx + 1.1, 1.25, bz + 0.85);
   }
-  const rockingChair = fitPropToGround(rockingChairSrc, 1.12, 42.5, -1.8, -0.75);
+  const rockingChair = fitPropToGround(rockingChairSrc, 1.12, 42.5, -1.8, -0.75, 0.024);
   zWardB.add(rockingChair);
-  zWardB.add(fitPropToGround(candleholdersSrc, 0.72, 35.0, -24.0, 0, 0.9, false));
-  zWardB.add(fitPropToGround(gothicCabinetSrc, 2.2, 53.5, -13.0, -Math.PI / 2));
+  zWardB.add(fitPropToGround(candleholdersSrc, 0.92, 35.4, -24.5, 0, 0.024, false));
+  zWardB.add(fitPropToGround(gothicCabinetSrc, 2.2, 53.5, -13.0, -Math.PI / 2, 0.024));
   sim.add_collider(52.6, 0, -14.0, 54.4, 2.2, -12.0);
   zWardB.add(fitPropToGround(cagedLightSrc, 0.65, 34.0, -12.0, 0, 3.55, false));
   const wardHalo = addGlowHalo(zWardB, 34.0, 3.55, -12.0, 0xf2b068, 2.6, 0.58);
@@ -816,20 +921,25 @@ export async function buildAsylumWorld(
   bloodFx.placeStaticSmear(30.72, 1.4, -22.0, 1, 0, 0, 1.1, -0.4);
 
   lightAnchors.push(
-    { x: 49.0, y: 2.0, z: -2.0, color: 0x56a35e, baseIntensity: 26, distance: 18, flicker: false, requiresBreaker: 'A' },
-    { x: 34.0, y: 3.3, z: -12.0, color: 0xe8a65a, baseIntensity: 42, distance: 28, flicker: true }
+    { x: 49.0, y: 2.0, z: -2.0, color: 0x458c4d, baseIntensity: 10, distance: 10, flicker: false, requiresBreaker: 'A' },
+    { x: 34.0, y: 3.3, z: -12.0, color: 0xb87638, baseIntensity: 11, distance: 13, flicker: true }
   );
 
   // ============================================================================
   // ZONE 5: WEST WING — SURGERY & HYDROTHERAPY (x in [-56, -16], z in [-28, 2])
   // ============================================================================
-  addWall(zSurgery, ceilMat, -56, 4.2, -28, -16, 4.5, 2, 3.2);
-  addWall(zSurgery, darkBrickMat, -56.5, 0, -28, -55.2, 4.5, 2.7, 2.6);
+  addWall(zSurgery, ceilMat, -55.2, 4.22, -27.4, -16.05, 4.52, 1.5, 3.2, false);
+  addWall(zSurgery, darkBrickMat, -56.5, 0, -27.4, -55.2, 4.5, 1.5, 2.6);
 
-  const surgeryFloor = new THREE.Mesh(new THREE.PlaneGeometry(39, 29), surgeryFloorMat);
+  // Disjoint Surgery Wing tile floor (x in [-56, -16], z in [-28, 2]) at y = 0.024
+  const surgeryFloorGeo = new THREE.PlaneGeometry(40, 30);
+  ensureAoUv1(surgeryFloorGeo);
+  const surgeryFloor = new THREE.Mesh(surgeryFloorGeo, surgeryFloorMat);
   surgeryFloor.rotation.x = -Math.PI / 2;
-  surgeryFloor.position.set(-36, 0.008, -13);
+  surgeryFloor.position.set(-36, 0.024, -13);
   surgeryFloor.receiveShadow = true;
+  surgeryFloor.updateMatrix();
+  surgeryFloor.matrixAutoUpdate = false;
   zSurgery.add(surgeryFloor);
 
   addWall(zSurgery, dirtyTileMat, -55, 0, -18.5, -40, 4.2, -17.8, 2.4);
@@ -837,23 +947,23 @@ export async function buildAsylumWorld(
   addWall(zSurgery, dirtyTileMat, -38, 0, -5.2, -22, 4.2, -4.5, 2.4);
   addWall(zSurgery, dirtyTileMat, -55, 0, -5.2, -42.5, 4.2, -4.5, 2.4);
 
-  // Shock chair + properly scaled surgical tools + fluorescent tube fixture
-  zSurgery.add(fitPropToGround(shockChairSrc, 1.38, -32.0, -23.5, 0.4));
+  // Shock chair + properly grounded surgical tools + fluorescent tube fixture
+  zSurgery.add(fitPropToGround(shockChairSrc, 1.38, -32.0, -23.5, 0.4, 0.024, false));
   sim.add_collider(-32.8, 0, -24.3, -31.2, 1.4, -22.7);
-  zSurgery.add(fitPropToGround(gothicBedSrc, 1.22, -47.5, -23.5, -0.15));
+  zSurgery.add(fitPropToGround(gothicBedSrc, 1.22, -47.5, -23.5, -0.15, 0.024, false));
   sim.add_collider(-48.6, 0, -24.3, -46.4, 1.25, -22.7);
-  zSurgery.add(fitPropByMaxDim(handsawSrc, 0.58, -46.8, -23.0, 0.7, 0.88, false));
-  const crowbarProp = fitPropByMaxDim(crowbarSrc, 0.78, -28.0, -9.0, 1.1, 0.02, false);
+  zSurgery.add(fitPropByMaxDim(handsawSrc, 0.58, -47.2, -23.5, 0.7, 0.74, false));
+  const crowbarProp = fitPropByMaxDim(crowbarSrc, 0.78, -28.0, -9.0, 1.1, 0.04, false);
   crowbarProp.rotation.z = Math.PI / 2;
   zSurgery.add(crowbarProp);
-  zSurgery.add(fitPropToGround(shelfSrc, 2.2, -52.0, -12.0, Math.PI / 2));
+  zSurgery.add(fitPropToGround(shelfSrc, 2.2, -52.0, -12.0, Math.PI / 2, 0.024, false));
   sim.add_collider(-53.0, 0, -13.2, -51.0, 2.2, -10.8);
   zSurgery.add(fitPropByMaxDim(fluorescentLightSrc, 1.6, -32.0, -23.0, 0, 3.95, false));
   const surgHalo = addGlowHalo(zSurgery, -32.0, 3.7, -23.0, 0xa8d4ee, 2.8, 0.55);
   flickeringHalos.push({ sprite: surgHalo, baseOpacity: 0.55, phase: 5.9 });
 
   // Breaker B Pedestal at (-49.0, 0, -2.0)
-  addWall(zSurgery, darkSteelMat, -49.5, 0, -2.4, -48.5, 1.65, -1.6, 1.6);
+  addWall(zSurgery, darkSteelMat, -49.5, 0, -2.4, -48.5, 1.65, -1.6, 1.6, false);
   const breakerBLed = buildBoxMesh(
     new THREE.MeshBasicMaterial({ color: 0xb82424 }),
     -49.0,
@@ -870,25 +980,30 @@ export async function buildAsylumWorld(
   bloodFx.placeStaticSplatter(-38.0, 1.35, -17.75, 0, 0, 1, 1.35);
 
   lightAnchors.push(
-    { x: -32.0, y: 3.3, z: -23.0, color: 0xaed2e8, baseIntensity: 44, distance: 26, flicker: true },
-    { x: -49.0, y: 2.0, z: -2.0, color: 0x56a35e, baseIntensity: 26, distance: 18, flicker: false, requiresBreaker: 'B' }
+    { x: -32.0, y: 3.3, z: -23.0, color: 0x7298b0, baseIntensity: 11, distance: 13, flicker: true },
+    { x: -49.0, y: 2.0, z: -2.0, color: 0x458c4d, baseIntensity: 10, distance: 10, flicker: false, requiresBreaker: 'B' }
   );
 
   // ============================================================================
   // ZONE 6: NORTH MORGUE & BASEMENT GENERATOR YARD (z in [-74, -28])
   // ============================================================================
-  const morgueFloor = new THREE.Mesh(new THREE.PlaneGeometry(34, 24), surgeryFloorMat);
+  // Disjoint Morgue floor slab (x in [-17, 17], z in [-52, -28]) at y = 0.024
+  const morgueFloorGeo = new THREE.PlaneGeometry(34, 24);
+  ensureAoUv1(morgueFloorGeo);
+  const morgueFloor = new THREE.Mesh(morgueFloorGeo, surgeryFloorMat);
   morgueFloor.rotation.x = -Math.PI / 2;
-  morgueFloor.position.set(0, 0.008, -40);
+  morgueFloor.position.set(0, 0.024, -40);
   morgueFloor.receiveShadow = true;
+  morgueFloor.updateMatrix();
+  morgueFloor.matrixAutoUpdate = false;
   zMorgue.add(morgueFloor);
 
-  addWall(zMorgue, darkBrickMat, -17.5, 0, -52, -16.5, 4.5, -28, 2.6);
-  addWall(zMorgue, darkBrickMat, 16.5, 0, -52, 17.5, 4.5, -28, 2.6);
+  addWall(zMorgue, darkBrickMat, -17.5, 0, -52, -16.5, 4.5, -28.6, 2.6);
+  addWall(zMorgue, darkBrickMat, 16.5, 0, -52, 17.5, 4.5, -28.6, 2.6);
   addWall(zMorgue, darkBrickMat, -17.5, 0, -52.6, -2.6, 4.5, -51.4, 2.6);
   addWall(zMorgue, darkBrickMat, 2.6, 0, -52.6, 17.5, 4.5, -51.4, 2.6);
-  addWall(zMorgue, darkBrickMat, -2.6, 3.8, -52.6, 2.6, 4.5, -51.4, 2.6);
-  addWall(zMorgue, ceilMat, -17, 4.2, -52, 17, 4.5, -28, 3.2);
+  addWall(zMorgue, darkBrickMat, -2.6, 3.8, -52.6, 2.6, 4.5, -51.4, 2.6, false);
+  addWall(zMorgue, ceilMat, -16.5, 4.22, -51.4, 16.5, 4.52, -28.6, 3.2, false);
 
   for (const [ax, az] of [
     [-8.5, -39.0],
@@ -931,16 +1046,99 @@ export async function buildAsylumWorld(
   zMorgue.add(breakerCLed);
 
   lightAnchors.push(
-    { x: 0, y: 3.1, z: -41.0, color: 0xd45848, baseIntensity: 40, distance: 26, flicker: true },
-    { x: 0, y: 2.5, z: -67.5, color: 0xc98a3b, baseIntensity: 40, distance: 26, flicker: false, requiresBreaker: 'C' }
+    { x: 0, y: 3.1, z: -41.0, color: 0xa82820, baseIntensity: 12, distance: 13, flicker: true },
+    { x: 0, y: 2.5, z: -67.5, color: 0xb8762c, baseIntensity: 14, distance: 14, flicker: false, requiresBreaker: 'C' }
   );
+
+  // ============================================================================
+  // EVIL WITHIN ARCHITECTURAL RELIEF (INSTANCED CEILING I-BEAMS, BASEBOARDS, PILASTERS)
+  // Zero extra draw calls per corridor — breaks up flat planes under grazing flashlight beams
+  // ============================================================================
+  const trimSpecs: { x: number; y: number; z: number; sx: number; sy: number; sz: number }[] = [];
+
+  // Overhead rusted steel ceiling I-beams across Foyer, Ward B, Surgery, and North Morgue
+  for (const bz of [-2.0, -7.5, -13.0, -18.5, -24.0]) {
+    trimSpecs.push({ x: 0, y: 4.04, z: bz, sx: 31.2, sy: 0.28, sz: 0.26 });
+  }
+  for (const bx of [21, 27, 33, 39, 45, 51]) {
+    trimSpecs.push({ x: bx, y: 4.04, z: -11.8, sx: 0.28, sy: 0.28, sz: 13.4 });
+  }
+  for (const bx of [-21, -27, -33, -39, -45, -51]) {
+    trimSpecs.push({ x: bx, y: 4.04, z: -11.8, sx: 0.28, sy: 0.28, sz: 13.4 });
+  }
+  for (const bz of [-32.0, -38.0, -44.0, -49.5]) {
+    trimSpecs.push({ x: 0, y: 4.04, z: bz, sx: 33.0, sy: 0.28, sz: 0.26 });
+  }
+
+  // Heavy weathered baseboards & wainscoting chair-rails offset cleanly inward from walls (no pilaster overlap)
+  for (const by of [0.13, 1.12]) {
+    const h = by < 0.5 ? 0.22 : 0.08;
+    // Foyer East/West walls
+    trimSpecs.push({ x: 15.52, y: by, z: -20.8, sx: 0.08, sy: h, sz: 12.6 });
+    trimSpecs.push({ x: 15.52, y: by, z: -4.15, sx: 0.08, sy: h, sz: 10.6 });
+    trimSpecs.push({ x: -15.52, y: by, z: -20.8, sx: 0.08, sy: h, sz: 12.6 });
+    trimSpecs.push({ x: -15.52, y: by, z: -4.15, sx: 0.08, sy: h, sz: 10.6 });
+    // Foyer North wall flanking Morgue door
+    trimSpecs.push({ x: -9.1, y: by, z: -27.32, sx: 12.4, sy: h, sz: 0.08 });
+    trimSpecs.push({ x: 9.1, y: by, z: -27.32, sx: 12.4, sy: h, sz: 0.08 });
+    // Ward B corridor walls
+    trimSpecs.push({ x: 29.0, y: by, z: -17.72, sx: 13.4, sy: h, sz: 0.08 });
+    trimSpecs.push({ x: 44.1, y: by, z: -17.72, sx: 7.6, sy: h, sz: 0.08 });
+    trimSpecs.push({ x: 28.0, y: by, z: -5.28, sx: 11.4, sy: h, sz: 0.08 });
+    trimSpecs.push({ x: 46.85, y: by, z: -5.28, sx: 15.8, sy: h, sz: 0.08 });
+    // Surgery corridor walls
+    trimSpecs.push({ x: -47.5, y: by, z: -17.72, sx: 14.4, sy: h, sz: 0.08 });
+    trimSpecs.push({ x: -28.9, y: by, z: -17.72, sx: 13.2, sy: h, sz: 0.08 });
+    trimSpecs.push({ x: -30.0, y: by, z: -5.28, sx: 15.4, sy: h, sz: 0.08 });
+    trimSpecs.push({ x: -48.75, y: by, z: -5.28, sx: 11.8, sy: h, sz: 0.08 });
+  }
+
+  // Vertical interior iron pilasters & conduits framing doorways and corners
+  for (const [px, pz] of [
+    [-15.5, -14.05],
+    [-15.5, -9.75],
+    [15.5, -14.05],
+    [15.5, -9.75],
+    [-2.45, -27.3],
+    [2.45, -27.3],
+    [22.0, -17.72],
+    [36.0, -17.72],
+    [40.0, -17.72],
+    [34.0, -5.28],
+    [38.5, -5.28],
+    [-22.0, -17.72],
+    [-35.8, -17.72],
+    [-40.0, -17.72],
+    [-38.0, -5.28],
+    [-42.5, -5.28],
+  ] as [number, number][]) {
+    trimSpecs.push({ x: px, y: 2.1, z: pz, sx: 0.24, sy: 4.2, sz: 0.24 });
+  }
+
+  const trimGeo = new THREE.BoxGeometry(1, 1, 1);
+  ensureAoUv1(trimGeo);
+  const trimInst = new THREE.InstancedMesh(trimGeo, darkSteelMat, trimSpecs.length);
+  trimInst.castShadow = false;
+  trimInst.receiveShadow = true;
+  const trimDummy = new THREE.Object3D();
+  trimSpecs.forEach((t, idx) => {
+    trimDummy.position.set(t.x, t.y, t.z);
+    trimDummy.rotation.set(0, 0, 0);
+    trimDummy.scale.set(t.sx, t.sy, t.sz);
+    trimDummy.updateMatrix();
+    trimInst.setMatrixAt(idx, trimDummy.matrix);
+  });
+  trimInst.instanceMatrix.needsUpdate = true;
+  trimInst.updateMatrix();
+  trimInst.matrixAutoUpdate = false;
+  scene.add(trimInst);
 
   // ============================================================================
   // POOLED 4 POINT LIGHTS (dynamically reassigned with zero per-frame allocations)
   // ============================================================================
   const poolLights: THREE.PointLight[] = [];
   for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
-    const l = new THREE.PointLight(0xff9a44, 0, 28, 1.4);
+    const l = new THREE.PointLight(0xff9a44, 0, 16, 1.9);
     l.position.set(0, -40, 0);
     scene.add(l);
     poolLights.push(l);
@@ -972,6 +1170,33 @@ export async function buildAsylumWorld(
   scene.add(rainPoints);
 
   // ============================================================================
+  // FLOATING ASYLUM ASH & DUST MOTES (Evil Within tangible corridor air)
+  // ============================================================================
+  const dustCount = 240;
+  const dustPos = new Float32Array(dustCount * 3);
+  const dustPhase = new Float32Array(dustCount);
+  for (let i = 0; i < dustCount; i++) {
+    dustPos[i * 3] = (Math.random() - 0.5) * 20;
+    dustPos[i * 3 + 1] = 0.25 + Math.random() * 3.6;
+    dustPos[i * 3 + 2] = (Math.random() - 0.5) * 20;
+    dustPhase[i] = Math.random() * Math.PI * 2;
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  const dustMat = new THREE.PointsMaterial({
+    map: createDustMoteTexture(),
+    color: 0xa8967c,
+    size: 0.028,
+    transparent: true,
+    opacity: 0.22,
+    depthWrite: false,
+    blending: THREE.NormalBlending,
+  });
+  const dustPoints = new THREE.Points(dustGeo, dustMat);
+  dustPoints.frustumCulled = false;
+  scene.add(dustPoints);
+
+  // ============================================================================
   // EXPLOSIVE FUEL BARREL TRAPS (6 across choke points)
   // ============================================================================
   const barrelSpawns: [number, number, number][] = [
@@ -987,39 +1212,81 @@ export async function buildAsylumWorld(
   }
 
   // ============================================================================
-  // INFECTED ENEMY ROSTER (30 Balanced Survival Horror Enemies; no 1-hit kills)
+  // INFECTED ENEMY ROSTER (56 Balanced Outbreak Enemies across all 6 zones & rooms)
+  // Every spawn point sits cleanly on open floor outside all wall/bed/prop colliders.
   // ============================================================================
   const enemyRoster: [number, number, number, number, number][] = [
-    [0, -4.5, 0, 32.0, 0.2],
-    [0, 5.2, 0, 24.5, -0.4],
+    // Arrival Gate & Approach (4)
+    [0, -1.8, 0, 48.0, 0.2],
+    [0, 2.2, 0, 43.0, -0.25],
+    [1, -6.2, 0, 39.5, 0.5],
+    [0, 5.8, 0, 36.5, -0.4],
+
+    // Courtyard Square (8)
+    [0, -4.8, 0, 32.0, 0.2],
+    [0, 5.2, 0, 25.5, -0.4],
+    [1, -5.8, 0, 21.5, 0.6],
+    [0, 5.4, 0, 17.5, -0.5],
     [1, -10.0, 0, 12.0, 0.8],
     [0, 9.0, 0, 10.5, -0.7],
-    [0, -7.5, 0, -7.0, 0.1],
+    [0, -3.2, 0, 11.5, 0.2],
+    [2, 2.6, 0, 8.8, -0.3],
+
+    // St. Jude Foyer / Main Atrium (9)
+    [0, -5.5, 0, -4.5, 0.15],
+    [0, 5.8, 0, -5.0, -0.2],
+    [1, -8.5, 0, -9.5, 0.4],
     [0, 8.2, 0, -8.5, -0.3],
-    [1, 0.0, 0, -20.5, 0.0],
-    [0, -11.0, 0, -18.5, 0.9],
-    [0, 23.0, 0, -12.0, -1.5],
-    [1, 29.0, 0, -23.0, 0.4],
-    [0, 36.5, 0, -11.5, -1.2],
-    [1, 41.5, 0, -23.5, 1.0],
-    [0, 48.0, 0, -13.0, 0.2],
-    [0, 38.0, 0, -1.5, 2.2],
-    [2, 46.5, 0, -7.0, -0.8],
-    [1, 25.0, 0, -1.5, 1.4],
-    [0, -23.5, 0, -12.0, 1.5],
-    [1, -30.0, 0, -22.5, -0.5],
-    [0, -37.0, 0, -11.0, 1.2],
-    [1, -44.0, 0, -22.0, -1.0],
-    [0, -48.5, 0, -13.0, 0.2],
-    [0, -35.0, 0, -1.5, -2.0],
-    [2, -45.5, 0, -7.0, 0.8],
-    [1, -24.5, 0, -1.5, -1.2],
-    [0, -6.0, 0, -35.0, 0.3],
-    [0, 6.0, 0, -35.0, -0.3],
-    [1, -11.0, 0, -45.0, 0.6],
-    [1, 11.0, 0, -45.0, -0.6],
-    [2, 0.0, 0, -58.5, 0.0],
-    [1, 8.5, 0, -64.0, -1.5],
+    [0, 1.8, 0, -11.5, 0.0],
+    [1, 11.5, 0, -12.5, -1.2],
+    [1, -11.5, 0, -12.5, 1.2],
+    [1, 0.0, 0, -21.0, 0.0],
+    [0, -10.5, 0, -20.5, 0.9],
+
+    // East Wing — Isolation Ward B Hallway & All 5 Rooms (13)
+    [0, 21.5, 0, -12.0, -1.5],
+    [1, 26.5, 0, -10.2, -1.4],
+    [0, 32.5, 0, -13.5, -1.2],
+    [0, 39.5, 0, -11.2, -1.5],
+    [1, 45.5, 0, -13.2, -1.2],
+    [0, 49.5, 0, -10.5, -1.6],
+    [2, 46.5, 0, -7.2, -0.8],
+    // Ward B North Cells (NW, NC, NE)
+    [1, 23.0, 0, -21.2, 0.4],
+    [0, 28.0, 0, -21.5, 0.2],
+    [1, 40.8, 0, -21.5, 0.8],
+    [0, 51.5, 0, -21.2, 0.3],
+    // Ward B South Rooms (SW cell & SE breaker room)
+    [1, 22.8, 0, -2.0, 1.4],
+    [0, 40.5, 0, -2.0, 2.2],
+
+    // West Wing — Surgery & Hydrotherapy Hallway & All 4 Rooms (12)
+    [0, -21.5, 0, -12.0, 1.5],
+    [1, -27.0, 0, -10.2, 1.4],
+    [0, -33.0, 0, -13.5, 1.2],
+    [0, -39.5, 0, -11.2, 1.5],
+    [1, -45.5, 0, -13.2, 1.2],
+    [2, -45.5, 0, -7.2, 0.8],
+    // Surgery North Rooms (NE & NW)
+    [1, -26.5, 0, -20.6, -0.5],
+    [0, -36.5, 0, -21.0, -0.3],
+    [1, -43.5, 0, -21.2, -1.0],
+    // Surgery South Rooms (SE & SW breaker room)
+    [1, -24.5, 0, -2.0, -1.2],
+    [0, -35.0, 0, -2.0, -2.0],
+    [0, -45.0, 0, -2.0, -1.8],
+
+    // North Morgue & Generator Yard (10)
+    [0, -5.5, 0, -34.5, 0.3],
+    [0, 5.5, 0, -34.5, -0.3],
+    [1, 0.0, 0, -38.5, 0.0],
+    [0, -12.5, 0, -41.5, 0.6],
+    [0, 12.5, 0, -41.5, -0.6],
+    [1, -4.2, 0, -46.5, 0.4],
+    [1, 4.2, 0, -46.5, -0.4],
+    [2, 0.0, 0, -58.0, 0.0],
+    [1, -8.5, 0, -60.5, 0.9],
+    [1, 8.5, 0, -61.5, -1.1],
   ];
 
   const spawnEnemies = (targetSim: SimEngineHandle) => {
@@ -1040,11 +1307,19 @@ export async function buildAsylumWorld(
   };
 
   let doorOpenAngle = 0;
+  let powerSurgeTimer = 0;
+  let nextLightningAt = 9.5;
+  let lightningTimer = 0;
+
+  const triggerPowerSurge = () => {
+    powerSurgeTimer = 0.95;
+  };
 
   const setWarmupVisible = (visible: boolean) => {
     if (visible) {
       for (const z of zones) z.group.visible = true;
       rainPoints.visible = true;
+      dustPoints.visible = true;
       for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
         const a = lightAnchors[i % lightAnchors.length];
         poolLights[i].position.set(a.x, a.y, a.z);
@@ -1064,6 +1339,16 @@ export async function buildAsylumWorld(
   ) => {
     skyDome.position.copy(camPos);
     skyMat.uniforms.uTime.value = elapsed;
+
+    if (powerSurgeTimer > 0) {
+      powerSurgeTimer = Math.max(0, powerSurgeTimer - dt);
+    }
+    const surgeScale =
+      powerSurgeTimer > 0
+        ? Math.sin(powerSurgeTimer * 48.0) > 0.1
+          ? 2.15
+          : 0.06
+        : 1.0;
 
     // 1. Distance-based zone culling (58m + radius)
     for (const z of zones) {
@@ -1086,7 +1371,9 @@ export async function buildAsylumWorld(
     // 4. Flicker practical light halos smoothly
     for (const h of flickeringHalos) {
       h.sprite.material.opacity =
-        h.baseOpacity * (0.82 + Math.sin(elapsed * 12.5 + h.phase) * 0.12 + Math.sin(elapsed * 29.0) * 0.06);
+        h.baseOpacity *
+        (0.82 + Math.sin(elapsed * 12.5 + h.phase) * 0.12 + Math.sin(elapsed * 29.0) * 0.06) *
+        Math.min(1.4, surgeScale);
     }
 
     // 5. Breaker LED colors
@@ -1126,13 +1413,41 @@ export async function buildAsylumWorld(
       const flicker = a.flicker
         ? 0.78 + Math.sin(elapsed * 13.7 + i * 2.1) * 0.14 + Math.sin(elapsed * 37.3) * 0.08
         : 1.0;
-      slot.intensity = a.baseIntensity * flicker;
+      slot.intensity = a.baseIntensity * flicker * surgeScale;
     }
 
-    // 7. Rain falls around camera only when outdoors
+    // 7. Rain & sheet-lightning outdoors; floating dust motes & oppressive darkness indoors
     const indoors =
       (Math.abs(camPos.x) < 56 && camPos.z <= 2 && camPos.z >= -28) ||
       (Math.abs(camPos.x) < 17 && camPos.z < -28 && camPos.z >= -52);
+
+    // Periodic cold blue-white outdoor sheet lightning illuminating the gothic asylum silhouette
+    if (!indoors && elapsed >= nextLightningAt) {
+      lightningTimer = 0.55;
+      nextLightningAt = elapsed + 13.5 + ((Math.sin(elapsed * 7.3) * 0.5 + 0.5) * 9.0);
+    }
+    let lightningBoost = 0;
+    if (lightningTimer > 0) {
+      lightningTimer = Math.max(0, lightningTimer - dt);
+      const u = 1.0 - lightningTimer / 0.55;
+      // Realistic double-pulse sheet lightning envelope
+      const p1 = Math.exp(-Math.pow((u - 0.14) / 0.07, 2));
+      const p2 = 0.65 * Math.exp(-Math.pow((u - 0.42) / 0.11, 2));
+      lightningBoost = Math.min(1.0, p1 + p2);
+    }
+
+    const blend = Math.min(1, dt * 4.5);
+    const targetMoon = indoors ? 0.015 : 0.36 + lightningBoost * 1.45;
+    const targetHemi = indoors ? 0.035 : 0.19 + lightningBoost * 0.42;
+    moonLight.intensity = THREE.MathUtils.lerp(moonLight.intensity, targetMoon, lightningBoost > 0.05 ? 0.6 : blend);
+    hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, lightningBoost > 0.05 ? 0.6 : blend);
+    scene.environmentIntensity = THREE.MathUtils.lerp(
+      scene.environmentIntensity,
+      indoors ? 0.04 : 0.14 + lightningBoost * 0.14,
+      blend
+    );
+    nightFog.density = THREE.MathUtils.lerp(nightFog.density, indoors ? 0.052 : 0.038, blend);
+
     rainPoints.visible = !indoors;
     if (rainPoints.visible) {
       const attr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
@@ -1149,6 +1464,26 @@ export async function buildAsylumWorld(
       }
       attr.needsUpdate = true;
     }
+
+    // Floating dust & ash motes inside corridors (subtle drift around camera)
+    dustPoints.visible = indoors;
+    if (dustPoints.visible) {
+      const dAttr = dustGeo.getAttribute('position') as THREE.BufferAttribute;
+      const dArr = dAttr.array as Float32Array;
+      for (let i = 0; i < dustCount; i++) {
+        const idx = i * 3;
+        const ph = dustPhase[i];
+        dArr[idx] += Math.sin(elapsed * 0.35 + ph) * dt * 0.09;
+        dArr[idx + 1] += Math.cos(elapsed * 0.28 + ph * 1.3) * dt * 0.045;
+        dArr[idx + 2] += Math.cos(elapsed * 0.32 + ph * 0.7) * dt * 0.09;
+        const rx = dArr[idx] - camPos.x;
+        const rz = dArr[idx + 2] - camPos.z;
+        if (rx > 10 || rx < -10) dArr[idx] = camPos.x + (Math.random() - 0.5) * 18;
+        if (rz > 10 || rz < -10) dArr[idx + 2] = camPos.z + (Math.random() - 0.5) * 18;
+        if (dArr[idx + 1] < 0.2 || dArr[idx + 1] > 3.9) dArr[idx + 1] = 0.35 + Math.random() * 3.3;
+      }
+      dAttr.needsUpdate = true;
+    }
   };
 
   return {
@@ -1156,6 +1491,7 @@ export async function buildAsylumWorld(
     barrelSpawns,
     spawnEnemies,
     setWarmupVisible,
+    triggerPowerSurge,
     update,
     getZoneName,
   };

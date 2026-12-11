@@ -2,8 +2,28 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
     <title>CRIMSON WARD — Chapter I: The Signal at St. Jude's</title>
+    <meta
+      name="description"
+      content="First-person survival horror inside the abandoned St. Jude Psychiatric Compound."
+    />
+    <meta property="og:title" content="CRIMSON WARD — Chapter I: The Signal at St. Jude's" />
+    <meta
+      property="og:description"
+      content="First-person survival horror inside the abandoned St. Jude Psychiatric Compound."
+    />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600;700&family=Cormorant+Garamond:ital,wght@0,400;0,600;1,400;1,600&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
     <canvas id="viewport"></canvas>
@@ -12,195 +32,199 @@
     <div id="letterbox-top" class="letterbox-bar top"></div>
     <div id="letterbox-bottom" class="letterbox-bar bottom"></div>
 
-    <!-- 18+ Schematic Loading & Content Advisory Screen -->
+    <!-- The Evil Within-Inspired Psychological Horror Loading Screen -->
     <div id="boot-screen" class="boot-overlay">
-      <div class="boot-frame">
-        <div class="boot-top">
-          <div>
-            <div class="kicker">CLASSIFIED INCIDENT ARCHIVE // CASE FILE #SJ-1998</div>
-            <h1 class="editorial-title">CRIMSON WARD</h1>
-            <div class="boot-sub">CHAPTER I: THE SIGNAL AT ST. JUDE’S</div>
-          </div>
-          <div class="advisory-tag">18+ MATURE // SURVIVAL HORROR</div>
+      <div class="boot-vignette" aria-hidden="true"></div>
+      <div class="boot-grain" aria-hidden="true"></div>
+
+      <div class="boot-stage">
+        <div class="boot-emblem-wrap" aria-hidden="true">
+          <svg class="boot-reel-svg" viewBox="0 0 120 120" width="94" height="94">
+            <defs>
+              <radialGradient id="reelGlow" cx="50%" cy="50%" r="50%">
+                <stop offset="0%" stop-color="#8c1419" stop-opacity="0.34" />
+                <stop offset="100%" stop-color="#8c1419" stop-opacity="0" />
+              </radialGradient>
+            </defs>
+            <circle cx="60" cy="60" r="54" fill="url(#reelGlow)" />
+            <g class="reel-outer">
+              <circle cx="60" cy="60" r="46" fill="none" stroke="rgba(207,200,186,0.34)" stroke-width="1" />
+              <circle cx="60" cy="60" r="39" fill="none" stroke="rgba(140,20,25,0.45)" stroke-width="0.8" stroke-dasharray="6 4 2 4" />
+              <!-- Barbed-wire thorn notches around outer ward ring -->
+              <path
+                d="M60 8 L63 15 M60 112 L57 105 M8 60 L15 57 M112 60 L105 63 M23 23 L29 27 M97 97 L91 93 M97 23 L93 29 M23 97 L27 91"
+                stroke="rgba(207,200,186,0.52)"
+                stroke-width="1.2"
+                stroke-linecap="square"
+              />
+              <circle cx="60" cy="24" r="7" fill="none" stroke="rgba(207,200,186,0.28)" stroke-width="1" />
+              <circle cx="91" cy="78" r="7" fill="none" stroke="rgba(207,200,186,0.28)" stroke-width="1" />
+              <circle cx="29" cy="78" r="7" fill="none" stroke="rgba(207,200,186,0.28)" stroke-width="1" />
+            </g>
+            <g class="reel-inner">
+              <circle cx="60" cy="60" r="14" fill="none" stroke="rgba(184,36,36,0.85)" stroke-width="1.3" />
+              <line x1="60" y1="40" x2="60" y2="80" stroke="rgba(207,200,186,0.32)" stroke-width="0.9" />
+              <line x1="40" y1="60" x2="80" y2="60" stroke="rgba(207,200,186,0.32)" stroke-width="0.9" />
+            </g>
+            <circle cx="60" cy="60" r="3.2" fill="#b82424" />
+          </svg>
         </div>
 
-        <div class="boot-body">
-          <div class="schematic-panel" aria-hidden="true">
-            <svg viewBox="0 0 280 180" class="schematic-svg">
-              <rect x="14" y="14" width="252" height="152" fill="none" stroke="rgba(207,200,186,0.22)" stroke-width="1" />
-              <!-- North Morgue & Genyard -->
-              <rect x="92" y="20" width="96" height="32" fill="rgba(140,20,25,0.12)" stroke="rgba(207,200,186,0.34)" stroke-width="1" />
-              <!-- Main Foyer -->
-              <rect x="96" y="54" width="88" height="36" fill="rgba(207,200,186,0.04)" stroke="rgba(207,200,186,0.38)" stroke-width="1" />
-              <!-- East Ward B & West Surgery -->
-              <rect x="26" y="54" width="68" height="36" fill="rgba(207,200,186,0.03)" stroke="rgba(207,200,186,0.28)" stroke-width="1" />
-              <rect x="186" y="54" width="68" height="36" fill="rgba(207,200,186,0.03)" stroke="rgba(207,200,186,0.28)" stroke-width="1" />
-              <!-- Courtyard & Arrival -->
-              <rect x="82" y="92" width="116" height="44" fill="none" stroke="rgba(207,200,186,0.2)" stroke-dasharray="3 3" stroke-width="1" />
-              <circle cx="140" cy="114" r="5" fill="none" stroke="rgba(207,200,186,0.4)" />
-              <circle cx="52" cy="72" r="3" fill="#c98a3b" />
-              <circle cx="228" cy="72" r="3" fill="#c98a3b" />
-              <circle cx="140" cy="28" r="3" fill="#8c1419" />
-              <polygon points="140,148 135,158 145,158" fill="#cfc8ba" />
-              <text x="24" y="32" fill="rgba(207,200,186,0.48)" font-size="7" font-family="monospace">160M x 160M ST. JUDE ESTATE</text>
-              <text x="24" y="159" fill="rgba(201,138,59,0.85)" font-size="7" font-family="monospace">SOUTH ARRIVAL GATE // EXTRACTION</text>
-            </svg>
-          </div>
+        <div class="boot-archive-date">OCTOBER 31, 1998 &nbsp;&middot;&nbsp; ST. JUDE PSYCHIATRIC COMPOUND</div>
+        <h1 class="boot-title">CRIMSON WARD</h1>
 
-          <div class="boot-steps" id="telemetry-list">
-            <div class="tel-row active" data-step="0"><span class="tel-tag">[LOAD]</span><span>OPTICAL RENDERER &amp; POST-PROCESSING</span></div>
-            <div class="tel-row" data-step="1"><span class="tel-tag">[WAIT]</span><span>RUST/WASM 128HZ BALLISTICS &amp; LIMB PHYSICS</span></div>
-            <div class="tel-row" data-step="2"><span class="tel-tag">[WAIT]</span><span>ASYLUM PBR MATERIALS &amp; WET GORE DECALS</span></div>
-            <div class="tel-row" data-step="3"><span class="tel-tag">[WAIT]</span><span>RIGGED INFECTED &amp; HORROR SOUNDSTAGE</span></div>
-            <div class="tel-row" data-step="4"><span class="tel-tag">[WAIT]</span><span>PRE-COMPILING GPU SHADERS</span></div>
-          </div>
-        </div>
+        <svg class="wire-divider boot-wire" viewBox="0 0 420 18" aria-hidden="true">
+          <line x1="0" y1="9" x2="420" y2="9" stroke="rgba(207,200,186,0.26)" stroke-width="1" />
+          <line x1="130" y1="9" x2="290" y2="9" stroke="rgba(184,36,36,0.75)" stroke-width="1.4" />
+          <path d="M92 5 L100 13 M98 5 L94 13 M210 3 L210 15 M204 6 L216 12 M320 5 L328 13 M326 5 L322 13" stroke="rgba(207,200,186,0.55)" stroke-width="1.1" />
+        </svg>
 
-        <div class="advisory-copy">
-          CONTENT WARNING (18+): Explicit blood, realistic injuries, unsettling medical environments, sudden loud gunfire, and flickering flashlight illumination.
-        </div>
+        <div class="boot-chapter">Chapter I &mdash; The Signal at St. Jude’s</div>
 
-        <div class="boot-footer">
+        <div class="boot-loader-block">
           <div class="boot-status-row">
-            <span id="boot-status">INITIALIZING ARCHIVE...</span>
+            <span id="boot-status">ENTERING ARCHIVE</span>
             <span id="boot-pct" class="mono">0%</span>
           </div>
-          <div class="boot-bar"><div id="boot-progress" class="boot-progress"></div></div>
-          <div id="boot-tip" class="boot-tip">FIELD NOTE: BODY SHOTS BARELY PHASE THE AFFLICTED. AIM FOR THE KNEES TO CRIPPLE, OR TAKE A CALM CRANIAL SHOT.</div>
+          <div class="boot-bar">
+            <div id="boot-progress" class="boot-progress"></div>
+          </div>
+          <p id="boot-tip" class="boot-tip">
+            “Body shots barely slow the afflicted. Sever their knees to cripple them, or steady your breath for a calm cranial shot.”
+          </p>
+        </div>
+
+        <div class="boot-advisory">
+          MATURE 18+ &nbsp;&middot;&nbsp; Contains visceral gore, psychological horror, sudden gunfire, and strobing flashlight illumination.
         </div>
       </div>
     </div>
 
-    <!-- Left-Aligned Title / Pause Menu Over Live Foggy Iron Gate -->
+    <!-- Theatrical Evil Within Start / Pause Menu Over Live Foggy Iron Gate -->
     <div id="deploy-screen" class="title-screen hidden">
       <div class="title-scrim"></div>
       <div class="title-column">
-        <div class="kicker">OCTOBER 31, 1998 // ST. JUDE PSYCHIATRIC COMPOUND</div>
-        <h1 class="main-title">CRIMSON WARD</h1>
-        <p class="chapter-sub">Chapter I — The Signal at St. Jude’s</p>
-
-        <div class="menu-tabs" role="tablist">
-          <button class="menu-tab active" data-tab="play" type="button">PLAY CHAPTER I</button>
-          <button class="menu-tab" data-tab="loadout" type="button">WEAPON KIT</button>
-          <button class="menu-tab" data-tab="settings" type="button">OPTICS &amp; AUDIO</button>
+        <div class="title-lockup">
+          <div class="title-date">ST. JUDE PSYCHIATRIC COMPOUND &nbsp;&middot;&nbsp; 02:14 AM</div>
+          <h1 class="main-title">CRIMSON WARD</h1>
+          <svg class="wire-divider title-wire" viewBox="0 0 380 16" aria-hidden="true">
+            <line x1="0" y1="8" x2="380" y2="8" stroke="rgba(207,200,186,0.28)" stroke-width="1" />
+            <line x1="0" y1="8" x2="148" y2="8" stroke="#9e191e" stroke-width="1.6" />
+            <path d="M64 4 L71 12 M70 4 L65 12 M148 3 L154 13 M154 3 L148 13 M264 4 L270 12 M269 4 L265 12" stroke="rgba(207,200,186,0.55)" stroke-width="1.1" />
+          </svg>
+          <p class="chapter-sub">Chapter I &mdash; The Signal at St. Jude’s</p>
         </div>
 
-        <div id="tab-play" class="tab-pane active">
-          <p class="synopsis">
-            No rescue team answered the 02:14 distress transmission. Step beyond the iron gate, locate emergency Breakers A and B to unseal the North Morgue, restore the generator yard, and survive back to extraction.
-          </p>
+        <!-- Minimalist Theatrical Vertical Menu -->
+        <nav class="ew-menu" aria-label="Main Menu">
+          <button id="deploy-btn" class="ew-nav-item ew-primary" data-start="true" type="button">
+            <span class="ew-slash" aria-hidden="true"></span>
+            <span id="deploy-btn-label">ENTER THE COMPOUND</span>
+          </button>
 
-          <div class="briefing-stats">
-            <div><span class="stat-label">ENEMIES</span><span class="stat-val mono">NO 1-HIT KILLS / 3 HIT ZONES</span></div>
-            <div><span class="stat-label">RESERVES</span><span class="stat-val mono">SCARCE AMMO &amp; SYRINGES [V]</span></div>
-            <div><span class="stat-label">BEST CLEAR</span><span id="best-time-val" class="stat-val mono">--:--.-</span></div>
-          </div>
+          <button id="difficulty-toggle-btn" class="ew-nav-item" type="button">
+            <span class="ew-slash" aria-hidden="true"></span>
+            <span>DIFFICULTY</span>
+            <span id="difficulty-val" class="ew-nav-meta mono">SURVIVAL</span>
+          </button>
 
-          <div class="cta-row">
-            <button id="deploy-btn" class="btn-primary" type="button">ENTER THE COMPOUND</button>
-            <button id="restart-menu-btn" class="btn-secondary hidden" type="button">RESET CHAPTER</button>
-          </div>
-          <div id="gpu-badge" class="engine-note mono">DETECTING RENDERER...</div>
+          <button class="ew-nav-item menu-drawer-btn" data-drawer="settings" type="button">
+            <span class="ew-slash" aria-hidden="true"></span>
+            <span>OPTICS &amp; AUDIO</span>
+            <span id="menu-preset-val" class="ew-nav-meta mono">HIGH</span>
+          </button>
+
+          <button id="restart-menu-btn" class="ew-nav-item hidden" type="button">
+            <span class="ew-slash" aria-hidden="true"></span>
+            <span>RESTART CHAPTER</span>
+          </button>
+        </nav>
+
+        <p id="difficulty-desc" class="title-briefing">
+          No rescue team answered the 02:14 distress signal. Restore Breakers A &amp; B to unseal the North Morgue, power the generator yard, and survive back to extraction.
+        </p>
+
+        <div class="title-record mono">
+          <span>BEST EXTRACTION</span>
+          <span id="best-time-val">--:--.-</span>
         </div>
 
-        <div id="tab-loadout" class="tab-pane">
-          <div class="field-label">PRIMARY FIREARM</div>
-          <div class="weapon-list">
-            <label class="weapon-row">
-              <input type="radio" name="weapon" value="0" checked />
-              <div>
-                <div class="weapon-name">MK18 5.56 CARBINE</div>
-                <div class="weapon-meta mono">18 RDS / 36 RES // BALANCED PENETRATION</div>
-              </div>
-            </label>
-            <label class="weapon-row">
-              <input type="radio" name="weapon" value="1" />
-              <div>
-                <div class="weapon-name">MP7A1 4.6 PDW</div>
-                <div class="weapon-meta mono">20 RDS / 40 RES // FAST HANDLING</div>
-              </div>
-            </label>
-            <label class="weapon-row">
-              <input type="radio" name="weapon" value="2" />
-              <div>
-                <div class="weapon-name">M870 12G SHOTGUN</div>
-                <div class="weapon-meta mono">5 SHELLS / 10 RES // HIGH STAGGER</div>
-              </div>
-            </label>
+        <!-- Clean Proportional Optics & Audio Panel -->
+        <div id="drawer-settings" class="ew-drawer hidden" role="dialog" aria-label="Optics and Audio Settings">
+          <div class="drawer-head">
+            <span class="drawer-title">OPTICS &amp; AUDIO</span>
+            <button class="drawer-close mono" data-close-drawer type="button">CLOSE [ESC]</button>
           </div>
-          <div class="controls-note">
-            <span><strong>WASD</strong> Move</span>
-            <span><strong>LMB</strong> Fire</span>
-            <span><strong>RMB</strong> Aim</span>
-            <span><strong>E</strong> Interact / Lean</span>
-            <span><strong>F</strong> Flashlight</span>
-            <span><strong>V</strong> Syringe</span>
-            <span><strong>R</strong> Reload</span>
-            <span><strong>M</strong> Blueprint</span>
-            <span><strong>J / TAB</strong> Journal</span>
-          </div>
-        </div>
 
-        <div id="tab-settings" class="tab-pane">
           <div class="settings-grid">
             <label class="set-row">
-              <span>Mouse Sensitivity</span>
+              <span class="set-label">Look Sensitivity</span>
               <input id="set-sens" type="range" min="0.3" max="2.5" step="0.05" value="1.0" />
-              <span id="val-sens" class="mono">1.00</span>
+              <span id="val-sens" class="set-val mono">1.00</span>
             </label>
             <label class="set-row">
-              <span>ADS Sensitivity</span>
+              <span class="set-label">ADS Sensitivity</span>
               <input id="set-ads" type="range" min="0.3" max="1.2" step="0.05" value="0.65" />
-              <span id="val-ads" class="mono">0.65</span>
+              <span id="val-ads" class="set-val mono">0.65</span>
             </label>
             <label class="set-row">
-              <span>Lens FOV</span>
+              <span class="set-label">Lens FOV</span>
               <input id="set-fov" type="range" min="62" max="92" step="1" value="74" />
-              <span id="val-fov" class="mono">74°</span>
+              <span id="val-fov" class="set-val mono">74°</span>
             </label>
             <label class="set-row">
-              <span>Camera Motion</span>
+              <span class="set-label">Camera Motion</span>
               <input id="set-motion" type="range" min="0" max="1" step="0.05" value="1" />
-              <span id="val-motion" class="mono">100%</span>
+              <span id="val-motion" class="set-val mono">100%</span>
             </label>
             <label class="set-row">
-              <span>Bodycam Distortion</span>
+              <span class="set-label">Lens Distortion</span>
               <input id="set-distort" type="range" min="0" max="1" step="0.05" value="0.78" />
-              <span id="val-distort" class="mono">78%</span>
+              <span id="val-distort" class="set-val mono">78%</span>
             </label>
             <label class="set-row">
-              <span>Master Audio</span>
+              <span class="set-label">Master Audio</span>
               <input id="set-master" type="range" min="0" max="1" step="0.02" value="0.88" />
-              <span id="val-master" class="mono">88%</span>
+              <span id="val-master" class="set-val mono">88%</span>
             </label>
             <label class="set-row">
-              <span>Rain &amp; Dread Bed</span>
+              <span class="set-label">Rain &amp; Dread Bed</span>
               <input id="set-amb" type="range" min="0" max="1" step="0.02" value="0.92" />
-              <span id="val-amb" class="mono">92%</span>
+              <span id="val-amb" class="set-val mono">92%</span>
             </label>
           </div>
-          <div class="check-row">
-            <label><input id="set-grain" type="checkbox" checked /> 35mm Grain</label>
-            <label><input id="set-letterbox" type="checkbox" checked /> 2.39:1 Letterbox</label>
-            <label><input id="set-voice" type="checkbox" checked /> Radio Voice</label>
-            <label><input id="set-invert" type="checkbox" /> Invert Y</label>
+
+          <div class="check-grid">
+            <label class="check-item"><input id="set-grain" type="checkbox" checked /><span>35mm Film Grain</span></label>
+            <label class="check-item"><input id="set-letterbox" type="checkbox" checked /><span>2.39:1 Letterbox</span></label>
+            <label class="check-item"><input id="set-voice" type="checkbox" checked /><span>Radio Voice</span></label>
+            <label class="check-item"><input id="set-invert" type="checkbox" /><span>Invert Look Y</span></label>
+            <label class="check-item check-span"><input id="set-touch" type="checkbox" /><span>Mobile Touch Controls (PUBG Layout)</span></label>
           </div>
-          <div class="preset-row">
-            <span>Graphics:</span>
-            <button class="preset-btn" data-preset="Photoreal" type="button">PHOTOREAL</button>
-            <button class="preset-btn" data-preset="High" type="button">HIGH</button>
-            <button class="preset-btn" data-preset="Fast" type="button">FAST</button>
+
+          <div class="preset-block">
+            <div class="preset-label mono">GRAPHICS PRESET</div>
+            <div class="preset-row">
+              <button class="preset-btn" data-preset="Photoreal" type="button">PHOTOREAL</button>
+              <button class="preset-btn" data-preset="High" type="button">HIGH</button>
+              <button class="preset-btn" data-preset="Fast" type="button">FAST</button>
+            </div>
           </div>
         </div>
       </div>
+
+      <!-- Flat Borderless Bottom Control Line -->
+      <div class="title-controls-strip mono">
+        WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; RMB Aim &nbsp;&middot;&nbsp; 1-3 Weapons &nbsp;&middot;&nbsp; G Frag &nbsp;&middot;&nbsp; F Lamp &nbsp;&middot;&nbsp; V Syringe &nbsp;&middot;&nbsp; E Interact &nbsp;&middot;&nbsp; M Map
+      </div>
     </div>
 
-    <!-- Austere Survival Horror HUD -->
+    <!-- Austere Evil Within Survival Horror HUD -->
     <div id="hud" class="hud hidden">
       <div id="hud-hurt-vignette" class="hurt-vignette"></div>
       <div id="hud-dir-hit" class="dir-hit"></div>
 
-      <!-- Top-Left: Location + Objective + Breaker Checkboxes -->
+      <!-- Top-Left: Location + Objective + Breaker Sockets -->
       <div class="hud-top-left">
         <div class="hud-zone" id="hud-zone">ARRIVAL ROAD</div>
         <div class="hud-obj" id="hud-objective">RESTORE POWER BREAKERS: WARD B [A] + SURGERY [B]</div>
@@ -212,14 +236,59 @@
         </div>
       </div>
 
-      <!-- Top-Right: Bodycam Timestamp -->
+      <!-- Top-Right: Subtle Diegetic Bodycam Clock -->
       <div class="hud-top-right mono">
-        <div class="rec-line"><span class="rec-dot"></span>REC // 1998-10-31 <span id="hud-clock">02:14:00</span></div>
-        <div id="hud-fps" class="fps-line">60 FPS</div>
+        <div class="rec-line">
+          <span class="rec-dot" aria-hidden="true"></span>
+          <span>REC 1998-10-31</span>
+          <span id="hud-clock">02:14:00</span>
+        </div>
+        <div class="hud-meta-right">
+          <span id="hud-diff-tag" class="diff-tag hidden">NIGHTMARE</span>
+          <span id="hud-fps" class="fps-line">60 FPS</span>
+        </div>
       </div>
 
-      <!-- Center: Hairline Dot Reticle + Contextual Interact + Cassette Subtitles -->
-      <div id="crosshair" class="crosshair"></div>
+      <!-- Center: AAA Dynamic Weapon-Specific Reticle + Contextual Interact + Cinema Subtitles -->
+      <div id="crosshair" class="crosshair mode-carbine focused" data-mode="carbine" data-gap="7">
+        <svg id="crosshair-svg" viewBox="-70 -70 140 140" width="140" height="140" aria-hidden="true">
+          <circle id="reticle-dot" class="ret-dot" cx="0" cy="0" r="1.7" />
+          <g id="reticle-carbine" class="ret-group ret-carbine">
+            <line id="rc-top" class="ret-bar" x1="0" y1="-7" x2="0" y2="-16" />
+            <line id="rc-bot" class="ret-bar" x1="0" y1="7" x2="0" y2="16" />
+            <line id="rc-left" class="ret-bar" x1="-7" y1="0" x2="-16" y2="0" />
+            <line id="rc-right" class="ret-bar" x1="7" y1="0" x2="16" y2="0" />
+          </g>
+          <g id="reticle-sidearm" class="ret-group ret-sidearm">
+            <line id="rs-left" class="ret-bar" x1="-5" y1="0" x2="-12" y2="0" />
+            <line id="rs-right" class="ret-bar" x1="5" y1="0" x2="12" y2="0" />
+            <line id="rs-bot" class="ret-bar" x1="0" y1="5" x2="0" y2="12" />
+          </g>
+          <g id="reticle-shotgun" class="ret-group ret-shotgun">
+            <path id="rg-arc-tr" class="ret-arc" d="" />
+            <path id="rg-arc-br" class="ret-arc" d="" />
+            <path id="rg-arc-bl" class="ret-arc" d="" />
+            <path id="rg-arc-tl" class="ret-arc" d="" />
+            <line id="rg-tick-t" class="ret-tick" x1="0" y1="-22" x2="0" y2="-27" />
+            <line id="rg-tick-b" class="ret-tick" x1="0" y1="22" x2="0" y2="27" />
+            <line id="rg-tick-l" class="ret-tick" x1="-22" y1="0" x2="-27" y2="0" />
+            <line id="rg-tick-r" class="ret-tick" x1="22" y1="0" x2="27" y2="0" />
+          </g>
+          <g id="reticle-hit" class="ret-hit">
+            <line x1="-5" y1="-5" x2="-11" y2="-11" />
+            <line x1="5" y1="-5" x2="11" y2="-11" />
+            <line x1="-5" y1="5" x2="-11" y2="11" />
+            <line x1="5" y1="5" x2="11" y2="11" />
+          </g>
+        </svg>
+      </div>
+      <div id="hud-grenade-warn" class="grenade-warn hidden mono" role="status" aria-live="polite">
+        <svg id="grenade-warn-arrow" class="gw-arrow" viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
+          <path d="M12 3 L20 17 L12 13.5 L4 17 Z" fill="currentColor" />
+        </svg>
+        <span class="gw-tag">[!] FRAG</span>
+        <span id="grenade-warn-dist" class="gw-dist">4.2M</span>
+      </div>
       <div id="hud-interact" class="interact-prompt hidden">[E] INTERACT</div>
       <div id="hud-toast" class="toast-banner hidden"></div>
       <div id="hud-subtitle" class="subtitle-box hidden">
@@ -227,7 +296,7 @@
         <div id="sub-text" class="sub-text"></div>
       </div>
 
-      <!-- Bottom-Left: Vitals & Syringes -->
+      <!-- Bottom-Left: Vitals + Trailing Damage Ghost + Stamina & Medical Kit -->
       <div class="hud-bottom-left">
         <div class="vitals-row">
           <span class="hud-cap">VITALS</span>
@@ -236,22 +305,34 @@
           <span id="hud-cqb-chip" class="warn-chip hidden">CQB</span>
           <span id="hud-supp-chip" class="warn-chip hidden">SHOCK</span>
         </div>
-        <div class="hp-track"><div id="hp-fill" class="hp-fill"></div></div>
+        <div class="hp-track">
+          <div id="hp-ghost" class="hp-ghost"></div>
+          <div id="hp-fill" class="hp-fill"></div>
+        </div>
+        <div class="stamina-track" aria-label="Stamina">
+          <div id="stamina-fill" class="stamina-fill"></div>
+        </div>
         <div class="kit-row mono">
-          <span id="hud-syringes">[V] SYRINGES x2</span>
-          <span id="hud-grenades">[G] FRAG x1</span>
+          <span id="hud-syringes">[V] SYRINGE x2</span>
+          <span id="hud-grenades">[G] FRAG x2</span>
           <span id="hud-action-status" class="action-status hidden"></span>
         </div>
       </div>
 
-      <!-- Bottom-Right: Ammo & Flashlight Cell -->
+      <!-- Bottom-Right: Weapon Slots, Ammo & Flashlight Cell -->
       <div class="hud-bottom-right">
+        <div class="weapon-slots mono">
+          <span id="slot-0" class="wslot active">1 M4A1</span>
+          <span id="slot-1" class="wslot">2 PM</span>
+          <span id="slot-2" class="wslot">3 12G</span>
+        </div>
         <div class="weapon-header">
-          <span id="hud-weapon" class="hud-cap">MK18 5.56</span>
-          <span id="hud-reload-chip" class="warn-chip hidden">LOW AMMO</span>
+          <span id="hud-weapon-role" class="weapon-role mono">FULL-AUTO CARBINE</span>
+          <span id="hud-weapon" class="hud-cap">M4A1 5.56</span>
+          <span id="hud-reload-chip" class="warn-chip hidden">LOW</span>
         </div>
         <div id="hud-ammo" class="ammo-readout mono">
-          <span id="ammo-cur">18</span><span class="ammo-sep">/</span><span id="ammo-res">36</span>
+          <span id="ammo-cur">24</span><span class="ammo-sep">/</span><span id="ammo-res">48</span>
         </div>
         <div class="battery-row mono">
           <span id="hud-flashlight">[F] LAMP ON</span>
@@ -260,7 +341,115 @@
       </div>
 
       <div id="hud-keyhints" class="hud-keyhints mono">
-        [1-3] WEAPON · [F] LAMP · [V] SYRINGE · [E] USE · [M] MAP · [J] LOGS
+        1-3 Weapon &middot; G Frag &middot; F Lamp &middot; V Syringe &middot; E Interact &middot; M Map &middot; J Archive &middot; U Unstuck
+      </div>
+
+      <!-- PUBG Mobile-Style Ergonomic Multi-Touch Control Overlay -->
+      <div id="mobile-controls" class="mobile-controls hidden" aria-label="Touch Controls">
+        <!-- Invisible Left/Right Touch Regions -->
+        <div id="touch-move-pad" class="touch-move-pad">
+          <div id="touch-sprint-lock" class="touch-sprint-lock mono">
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 19V5M6 11l6-6 6 6" />
+            </svg>
+            <span>SPRINT</span>
+          </div>
+          <div id="touch-joy-ring" class="touch-joy-ring">
+            <div id="touch-joy-knob" class="touch-joy-knob"></div>
+          </div>
+        </div>
+
+        <div id="touch-look-pad" class="touch-look-pad"></div>
+
+        <!-- Top-Right Compact Utility Buttons (Map / Archive / Pause) -->
+        <div class="mob-top-tools">
+          <button id="mob-map-btn" class="mob-mini-btn mono" type="button" aria-label="Blueprint Map">MAP</button>
+          <button id="mob-lamp-btn" class="mob-mini-btn active mono" type="button" aria-label="Flashlight">LAMP</button>
+          <button id="mob-pause-btn" class="mob-mini-btn mono" type="button" aria-label="Pause Menu">II</button>
+        </div>
+
+        <!-- PUBG Left-Thumb Secondary Fire Button (shoot while aiming with right thumb) -->
+        <button id="mob-fire-left" class="mob-btn mob-fire-secondary" type="button" aria-label="Left Fire">
+          <svg viewBox="0 0 28 28" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="14" cy="14" r="8" />
+            <circle cx="14" cy="14" r="2.2" fill="currentColor" />
+            <path d="M14 2v4M14 22v4M2 14h4M22 14h4" />
+          </svg>
+        </button>
+
+        <!-- Contextual Interact Button (lights up near Breaker / Tape / Crate / Extraction) -->
+        <button id="mob-use-btn" class="mob-use-btn hidden mono" type="button">
+          <span class="mob-use-icon">E</span>
+          <span id="mob-use-label">INTERACT</span>
+        </button>
+
+        <!-- Left-Bottom Quick Survival Consumables (Heal & Frag) -->
+        <div class="mob-consumables">
+          <button id="mob-heal-btn" class="mob-pill-btn mono" type="button" aria-label="Use Syringe">
+            <span>HEAL</span>
+            <span id="mob-heal-cnt" class="mob-cnt">2</span>
+          </button>
+          <button id="mob-frag-btn" class="mob-pill-btn mono" type="button" aria-label="Throw Grenade">
+            <span>FRAG</span>
+            <span id="mob-frag-cnt" class="mob-cnt">2</span>
+          </button>
+        </div>
+
+        <!-- Right-Thumb PUBG Ergonomic Action Arc -->
+        <div class="mob-right-cluster">
+          <button id="mob-ads-btn" class="mob-btn mob-ads" type="button" aria-label="Aim Down Sights">
+            <svg viewBox="0 0 28 28" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">
+              <circle cx="14" cy="14" r="9" />
+              <path d="M14 3v6M14 19v6M3 14h6M19 14h6" />
+            </svg>
+          </button>
+          <button id="mob-jump-btn" class="mob-btn mob-jump" type="button" aria-label="Jump">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M12 19V5M6 11l6-6 6 6" />
+            </svg>
+          </button>
+          <button id="mob-crouch-btn" class="mob-btn mob-crouch" type="button" aria-label="Crouch">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="12" cy="6" r="2.2" />
+              <path d="M9 12h6l2 5h-4l-1-3-3 3H6l3-5z" />
+            </svg>
+          </button>
+          <button id="mob-reload-btn" class="mob-btn mob-reload" type="button" aria-label="Reload">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20 12a8 8 0 1 1-2.3-5.6L20 9" />
+              <path d="M20 4v5h-5" />
+            </svg>
+          </button>
+          <button id="mob-melee-btn" class="mob-btn mob-melee" type="button" aria-label="Melee Strike">
+            <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M5 19L19 5M14 5h5v5M7 13l4 4" />
+            </svg>
+          </button>
+          <!-- Large Primary Fire Trigger (supports drag-to-aim while holding fire, PUBG style!) -->
+          <button id="mob-fire-btn" class="mob-btn mob-fire-primary" type="button" aria-label="Fire Weapon">
+            <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2">
+              <circle cx="16" cy="16" r="10" />
+              <circle cx="16" cy="16" r="3" fill="currentColor" />
+              <path d="M16 2v5M16 25v5M2 16h5M25 16h5" />
+            </svg>
+          </button>
+        </div>
+
+        <!-- PUBG Bottom-Center Tap Weapon Tray -->
+        <div class="mob-weapon-tray mono" role="group" aria-label="Weapon Switcher">
+          <button class="mob-wslot active" data-wslot="0" type="button">
+            <span class="mob-wname">M4A1</span>
+            <span class="mob-wtype">5.56</span>
+          </button>
+          <button class="mob-wslot" data-wslot="1" type="button">
+            <span class="mob-wname">PM</span>
+            <span class="mob-wtype">9x18</span>
+          </button>
+          <button class="mob-wslot" data-wslot="2" type="button">
+            <span class="mob-wname">12G</span>
+            <span class="mob-wtype">PUMP</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -287,7 +476,7 @@
       <div class="journal-frame">
         <div class="modal-head">
           <div>
-            <div class="kicker">FIELD DOSSIER // PRESS [J] OR [TAB] TO CLOSE</div>
+            <div class="kicker">FIELD DOSSIER &middot; PRESS [J] OR [TAB] TO CLOSE</div>
             <h2>RECOVERED CASSETTE ARCHIVE</h2>
           </div>
         </div>
@@ -298,31 +487,46 @@
     <!-- Death Screen -->
     <div id="death-screen" class="end-overlay hidden">
       <div class="end-card">
-        <div class="kicker crimson">BODYCAM SIGNAL SEVERED</div>
-        <h2 class="editorial-title">OVERRUN AT ST. JUDE</h2>
+        <div class="kicker crimson">SIGNAL SEVERED</div>
+        <h2 class="editorial-title">YOU ARE DEAD</h2>
+        <svg class="wire-divider end-wire" viewBox="0 0 320 14" aria-hidden="true">
+          <line x1="0" y1="7" x2="320" y2="7" stroke="rgba(184,36,36,0.55)" stroke-width="1" />
+        </svg>
         <div class="end-stats mono">
           <div><span>TIME SURVIVED</span><strong id="death-time">00:00.0</strong></div>
-          <div><span>INFECTED NEUTRALIZED</span><strong id="death-kills">0</strong></div>
+          <div><span>AFFLICTED NEUTRALIZED</span><strong id="death-kills">0</strong></div>
           <div><span>TAPES RECOVERED</span><strong id="death-tapes">0 / 5</strong></div>
         </div>
-        <button id="death-retry-btn" class="btn-primary" type="button">RETRY FROM ARRIVAL GATE</button>
+        <button id="death-retry-btn" class="ew-nav-item ew-primary" data-start="true" type="button">
+          <span class="ew-slash" aria-hidden="true"></span>
+          <span>RETRY FROM ARRIVAL GATE</span>
+        </button>
       </div>
     </div>
 
     <!-- Chapter I Completion Screen -->
     <div id="debrief-screen" class="end-overlay hidden">
       <div class="end-card">
-        <div class="kicker green">TRANSMISSION RECORDED // EXTRACTION CONFIRMED</div>
+        <div class="kicker green">EXTRACTION CONFIRMED</div>
         <h2 class="editorial-title">CHAPTER I COMPLETE</h2>
+        <svg class="wire-divider end-wire" viewBox="0 0 320 14" aria-hidden="true">
+          <line x1="0" y1="7" x2="320" y2="7" stroke="rgba(207,200,186,0.38)" stroke-width="1" />
+        </svg>
         <div class="end-stats mono">
           <div><span>ESCAPE TIME</span><strong id="debrief-time">00:00.0</strong></div>
-          <div><span>INFECTED CLEARED</span><strong id="debrief-kills">0</strong></div>
+          <div><span>AFFLICTED CLEARED</span><strong id="debrief-kills">0</strong></div>
           <div><span>CRANIAL SHOTS</span><strong id="debrief-headshots">0</strong></div>
           <div><span>TAPES RECOVERED</span><strong id="debrief-tapes">0 / 5</strong></div>
         </div>
         <div class="cta-row">
-          <button id="debrief-replay-btn" class="btn-primary" type="button">REPLAY CHAPTER I</button>
-          <button id="debrief-menu-btn" class="btn-secondary" type="button">MAIN ARCHIVE</button>
+          <button id="debrief-replay-btn" class="ew-nav-item ew-primary" data-start="true" type="button">
+            <span class="ew-slash" aria-hidden="true"></span>
+            <span>REPLAY CHAPTER I</span>
+          </button>
+          <button id="debrief-menu-btn" class="ew-nav-item" type="button">
+            <span class="ew-slash" aria-hidden="true"></span>
+            <span>MAIN MENU</span>
+          </button>
         </div>
       </div>
     </div>

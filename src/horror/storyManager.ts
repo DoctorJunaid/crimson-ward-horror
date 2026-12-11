@@ -27,7 +27,7 @@ export interface BreakerDef {
 
 export interface PickupDef {
   id: string;
-  kind: 'mk18' | 'mp7' | 'm870' | 'syringe' | 'battery';
+  kind: 'mk18' | 'mp7' | 'm870' | 'syringe' | 'battery' | 'frag';
   label: string;
   amount: number;
   x: number;
@@ -42,7 +42,47 @@ export interface StoryInteractResult {
   headline: string;
   detail: string;
   tape?: TapeLogDef;
+  powerSurge?: boolean;
 }
+
+export interface ZoneDispatch {
+  title: string;
+  speaker: string;
+  text: string;
+}
+
+const ZONE_DISPATCHES: Record<string, ZoneDispatch> = {
+  'ARRIVAL ROAD': {
+    title: 'DISPATCH 02:14 — PERIMETER BREACH',
+    speaker: 'DET. C. REYES (BODYCAM 04)',
+    text: 'St. Jude Beacon went dead twenty minutes ago. Iron gate is standing open—check the guard booth and push through the courtyard.',
+  },
+  'COURTYARD SQUARE': {
+    title: 'FIELD NOTE — COURTYARD',
+    speaker: 'DET. C. REYES',
+    text: 'Burn barrels are still hot. Drag marks lead straight into the main atrium—stay in the light and watch the treeline.',
+  },
+  'ST. JUDE FOYER': {
+    title: 'FIELD NOTE — ST. JUDE ATRIUM',
+    speaker: 'DET. C. REYES',
+    text: 'North Morgue bulkhead is locked down tight. Emergency signage points east to Isolation Ward B [Breaker A] and west to Surgery [Breaker B].',
+  },
+  'ISOLATION WARD B': {
+    title: 'FIELD NOTE — ISOLATION WARD B',
+    speaker: 'DET. C. REYES',
+    text: 'Cell doors were torn from the inside. Keep the Model 12 loaded for tight corridors and locate Breaker A at the far south-east room.',
+  },
+  'SURGERY WING': {
+    title: 'FIELD NOTE — SURGERY & HYDROTHERAPY',
+    speaker: 'DET. C. REYES',
+    text: 'Smells like formaldehyde and copper. Check the examination shelves for syringes and throw Breaker B along the south-west wall.',
+  },
+  'NORTH MORGUE & GENYARD': {
+    title: 'FIELD NOTE — NORTH MORGUE',
+    speaker: 'DET. C. REYES',
+    text: 'Cold storage slabs are empty... the distress signal is coming from the Generator Yard beyond the north exit. Flip Breaker C and get out.',
+  },
+};
 
 export class StoryManager {
   readonly tapes: TapeLogDef[] = [
@@ -128,6 +168,9 @@ export class StoryManager {
 
   activeTape: TapeLogDef | null = null;
   tapeTimer = 0;
+  activeDispatch: ZoneDispatch | null = null;
+  dispatchTimer = 0;
+  private readonly visitedZones = new Set<string>();
 
   private readonly tapeMeshes: THREE.Group[] = [];
   private readonly extractionBeacon: THREE.Mesh;
@@ -165,19 +208,28 @@ export class StoryManager {
 
     const pickupSpecs: Omit<PickupDef, 'collected' | 'mesh'>[] = [
       { id: 'p_01', kind: 'battery', label: 'Lithium Cell (+45% Battery)', amount: 45, x: 5.8, y: 0.35, z: 42.0 },
+      { id: 'p_01b', kind: 'mk18', label: 'M4A1 5.56mm Case (+45 rds)', amount: 45, x: -3.2, y: 0.35, z: 36.5 },
       { id: 'p_02', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: -7.0, y: 0.35, z: 16.2 },
-      { id: 'p_03', kind: 'mk18', label: '5.56mm Case (+14 rds)', amount: 14, x: 9.8, y: 0.35, z: -4.2 },
-      { id: 'p_04', kind: 'm870', label: '12G Buckshot Box (+4 shells)', amount: 4, x: -9.8, y: 0.35, z: -4.2 },
-      { id: 'p_05', kind: 'mp7', label: '4.6mm Mag Pouch (+18 rds)', amount: 18, x: 25.0, y: 0.35, z: -24.2 },
-      { id: 'p_06', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: 49.0, y: 0.35, z: -24.5 },
-      { id: 'p_07', kind: 'battery', label: 'Lithium Cell (+45% Battery)', amount: 45, x: 52.5, y: 0.35, z: -13.0 },
-      { id: 'p_08', kind: 'm870', label: '12G Buckshot Box (+5 shells)', amount: 5, x: 30.0, y: 0.35, z: -2.0 },
-      { id: 'p_09', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: -31.8, y: 0.35, z: -23.0 },
-      { id: 'p_10', kind: 'mk18', label: '5.56mm Case (+16 rds)', amount: 16, x: -48.0, y: 0.35, z: -23.5 },
-      { id: 'p_11', kind: 'battery', label: 'Lithium Cell (+45% Battery)', amount: 45, x: -51.5, y: 0.35, z: -12.0 },
-      { id: 'p_12', kind: 'mp7', label: '4.6mm Mag Pouch (+20 rds)', amount: 20, x: -24.0, y: 0.35, z: -2.0 },
-      { id: 'p_13', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: -8.5, y: 0.35, z: -46.0 },
-      { id: 'p_14', kind: 'm870', label: '12G Buckshot Box (+6 shells)', amount: 6, x: 8.5, y: 0.35, z: -46.0 },
+      { id: 'p_02b', kind: 'm870', label: 'Model 12 12G Buckshot (+12 shells)', amount: 12, x: 6.2, y: 0.35, z: 14.5 },
+      { id: 'p_03', kind: 'mk18', label: 'M4A1 5.56mm Case (+45 rds)', amount: 45, x: 9.8, y: 0.35, z: -4.2 },
+      { id: 'p_04', kind: 'm870', label: 'Model 12 12G Buckshot (+12 shells)', amount: 12, x: -9.8, y: 0.35, z: -4.2 },
+      { id: 'p_05', kind: 'mp7', label: 'Makarov 9x18 Mag Pouch (+36 rds)', amount: 36, x: 25.0, y: 0.35, z: -21.2 },
+      { id: 'p_05b', kind: 'mk18', label: 'M4A1 5.56mm Case (+45 rds)', amount: 45, x: 35.0, y: 0.35, z: -13.5 },
+      { id: 'p_06', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: 49.0, y: 0.35, z: -21.5 },
+      { id: 'p_07', kind: 'battery', label: 'Lithium Cell (+45% Battery)', amount: 45, x: 51.5, y: 0.35, z: -13.0 },
+      { id: 'p_08', kind: 'm870', label: 'Model 12 12G Buckshot (+14 shells)', amount: 14, x: 30.0, y: 0.35, z: -2.0 },
+      { id: 'p_09', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: -31.8, y: 0.35, z: -20.8 },
+      { id: 'p_10', kind: 'mk18', label: 'M4A1 5.56mm Case (+45 rds)', amount: 45, x: -45.0, y: 0.35, z: -21.2 },
+      { id: 'p_10b', kind: 'm870', label: 'Model 12 12G Buckshot (+14 shells)', amount: 14, x: -34.0, y: 0.35, z: -13.5 },
+      { id: 'p_11', kind: 'battery', label: 'Lithium Cell (+45% Battery)', amount: 45, x: -50.0, y: 0.35, z: -12.0 },
+      { id: 'p_12', kind: 'mp7', label: 'Makarov 9x18 Mag Pouch (+36 rds)', amount: 36, x: -24.0, y: 0.35, z: -2.0 },
+      { id: 'p_13', kind: 'syringe', label: 'Epinephrine Syringe (+1 [V])', amount: 1, x: -8.5, y: 0.35, z: -42.5 },
+      { id: 'p_14', kind: 'm870', label: 'Model 12 12G Buckshot (+16 shells)', amount: 16, x: 8.5, y: 0.35, z: -42.5 },
+      { id: 'p_15', kind: 'mk18', label: 'M4A1 5.56mm Case (+60 rds)', amount: 60, x: 0.0, y: 0.35, z: -55.0 },
+      { id: 'p_16', kind: 'frag', label: 'M67 Frag Pouch (+2 [G])', amount: 2, x: -7.6, y: 0.35, z: -13.5 },
+      { id: 'p_17', kind: 'frag', label: 'M67 Frag Pouch (+2 [G])', amount: 2, x: 42.5, y: 0.35, z: -13.5 },
+      { id: 'p_18', kind: 'frag', label: 'M67 Frag Pouch (+2 [G])', amount: 2, x: -42.5, y: 0.35, z: -13.5 },
+      { id: 'p_19', kind: 'frag', label: 'M67 Frag Pouch (+2 [G])', amount: 2, x: 6.2, y: 0.35, z: -48.5 },
     ];
 
     const syrMat = new THREE.MeshStandardMaterial({
@@ -192,8 +244,24 @@ export class StoryManager {
       emissiveIntensity: 0.7,
       roughness: 0.4,
     });
+    const fragBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x47543c,
+      emissive: 0x1b2414,
+      emissiveIntensity: 0.55,
+      roughness: 0.52,
+      metalness: 0.45,
+    });
+    const fragCapMat = new THREE.MeshStandardMaterial({
+      color: 0xc98a3b,
+      emissive: 0x4f320d,
+      emissiveIntensity: 0.6,
+      roughness: 0.38,
+      metalness: 0.7,
+    });
     const syrGeo = new THREE.CylinderGeometry(0.035, 0.035, 0.24, 10);
     const batGeo = new THREE.BoxGeometry(0.16, 0.09, 0.11);
+    const fragSphereGeo = new THREE.SphereGeometry(0.072, 10, 8);
+    const fragNeckGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.045, 8);
 
     for (const p of pickupSpecs) {
       let mesh: THREE.Object3D;
@@ -203,6 +271,17 @@ export class StoryManager {
         mesh = m;
       } else if (p.kind === 'battery') {
         mesh = new THREE.Mesh(batGeo, batMat);
+      } else if (p.kind === 'frag') {
+        const grp = new THREE.Group();
+        for (const ox of [-0.075, 0.075]) {
+          const orb = new THREE.Mesh(fragSphereGeo, fragBodyMat);
+          orb.position.set(ox, 0, 0);
+          grp.add(orb);
+          const neck = new THREE.Mesh(fragNeckGeo, fragCapMat);
+          neck.position.set(ox, 0.082, 0);
+          grp.add(neck);
+        }
+        mesh = grp;
       } else {
         const clone = crateMeshSrc.clone();
         const box = new THREE.Box3().setFromObject(clone);
@@ -244,6 +323,9 @@ export class StoryManager {
     audio.stopTapeAudio();
     this.activeTape = null;
     this.tapeTimer = 0;
+    this.activeDispatch = null;
+    this.dispatchTimer = 0;
+    this.visitedZones.clear();
     this.morgueDoorOpen = false;
     this.extracted = false;
     this.battery = 100.0;
@@ -261,6 +343,16 @@ export class StoryManager {
     for (const p of this.pickups) {
       p.collected = false;
       p.mesh.visible = true;
+    }
+  }
+
+  onEnterZone(zoneName: string): void {
+    if (this.visitedZones.has(zoneName)) return;
+    this.visitedZones.add(zoneName);
+    const dispatch = ZONE_DISPATCHES[zoneName];
+    if (dispatch) {
+      this.activeDispatch = dispatch;
+      this.dispatchTimer = 6.8;
     }
   }
 
@@ -283,6 +375,12 @@ export class StoryManager {
       this.tapeTimer = Math.max(0, this.tapeTimer - dt);
       if (this.tapeTimer <= 0) {
         this.activeTape = null;
+      }
+    }
+    if (this.dispatchTimer > 0) {
+      this.dispatchTimer = Math.max(0, this.dispatchTimer - dt);
+      if (this.dispatchTimer <= 0) {
+        this.activeDispatch = null;
       }
     }
 
@@ -353,6 +451,7 @@ export class StoryManager {
             kind: 'breaker',
             headline: `${b.label} ONLINE`,
             detail: 'Morgue bulkhead unsealed. Breach North Wing and restore Breaker C.',
+            powerSurge: true,
           };
         }
 
@@ -363,6 +462,7 @@ export class StoryManager {
             kind: 'breaker',
             headline: 'NORTH GENERATOR RESTORED',
             detail: 'Extraction floodlight lit at South Arrival Gate. Escape now!',
+            powerSurge: true,
           };
         }
 
@@ -370,6 +470,7 @@ export class StoryManager {
           kind: 'breaker',
           headline: `${b.label} ONLINE`,
           detail: 'Emergency circuit restored. Flip the remaining wing breaker.',
+          powerSurge: true,
         };
       }
     }
@@ -422,6 +523,7 @@ export class StoryManager {
         else if (p.kind === 'm870') sim.add_weapon_ammo(2, p.amount);
         else if (p.kind === 'syringe') sim.set_armor_plates(Math.min(6, sim.armor_plates() + p.amount));
         else if (p.kind === 'battery') this.battery = Math.min(100, this.battery + p.amount);
+        else if (p.kind === 'frag') sim.add_ammo_and_bombs(0, p.amount);
         audio.playPickup();
         return {
           kind: 'pickup',

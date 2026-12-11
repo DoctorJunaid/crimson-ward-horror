@@ -29,6 +29,34 @@ interface EmberSlot {
   active: boolean;
 }
 
+interface GrenadeVisual {
+  group: THREE.Group;
+  ledMat: THREE.MeshBasicMaterial;
+  halo: THREE.Sprite;
+  haloMat: THREE.SpriteMaterial;
+  prevPos: THREE.Vector3;
+  hasPrev: boolean;
+  trailAccum: number;
+}
+
+function createFuseHaloTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0, 'rgba(255, 190, 150, 1.0)');
+  g.addColorStop(0.28, 'rgba(255, 42, 24, 0.82)');
+  g.addColorStop(0.65, 'rgba(165, 18, 18, 0.25)');
+  g.addColorStop(1, 'rgba(90, 8, 8, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 function createNoiseCloudTexture(warmTint: boolean): THREE.CanvasTexture {
   const size = 128;
   const c = document.createElement('canvas');
@@ -89,7 +117,9 @@ export class ExplosionManager {
   private readonly barrelMeshes: THREE.Group[] = [];
   private readonly barrelMaterials: THREE.MeshStandardMaterial[][] = [];
   private readonly barrelScorched = new Set<number>();
-  private readonly grenadeMeshes: THREE.Mesh[] = [];
+  private readonly grenadeVisuals: GrenadeVisual[] = [];
+  private readonly grenadeFuseLight: THREE.PointLight;
+  private elapsedClock = 0;
 
   private readonly blasts: PooledBlast[] = [];
   private blastCursor = 0;
@@ -115,6 +145,7 @@ export class ExplosionManager {
     const fireTex = createNoiseCloudTexture(true);
     const smokeTex = createNoiseCloudTexture(false);
     const scorchTex = createScorchTexture();
+    const fuseHaloTex = createFuseHaloTexture();
     const shockGeo = new THREE.SphereGeometry(1, 16, 12);
 
     // Pre-allocate 2 permanent explosion PointLights (never added/removed at runtime!)
@@ -238,21 +269,89 @@ export class ExplosionManager {
     this.scorchMesh.instanceMatrix.needsUpdate = true;
     scene.add(this.scorchMesh);
 
-    // Pre-allocated grenade pool
-    const grenadeGeo = new THREE.SphereGeometry(0.068, 12, 10);
-    const grenadeMat = new THREE.MeshStandardMaterial({
-      color: 0x384231,
-      roughness: 0.62,
-      metalness: 0.55,
+    // Pre-allocated M67 frag grenade pool (body + fuse collar + bent spoon + blinking crimson LED + halo)
+    const grenadeBodyGeo = new THREE.SphereGeometry(0.064, 14, 10);
+    const grenadeCollarGeo = new THREE.CylinderGeometry(0.022, 0.026, 0.036, 10);
+    const grenadeCapGeo = new THREE.CylinderGeometry(0.017, 0.017, 0.018, 10);
+    const grenadeSpoonGeo = new THREE.BoxGeometry(0.018, 0.072, 0.008);
+    const grenadeLedGeo = new THREE.SphereGeometry(0.012, 8, 6);
+    const grenadeBodyMat = new THREE.MeshStandardMaterial({
+      color: 0x262e20,
+      roughness: 0.8,
+      metalness: 0.24,
     });
+    const grenadeMetalMat = new THREE.MeshStandardMaterial({
+      color: 0x5c605e,
+      roughness: 0.52,
+      metalness: 0.72,
+    });
+    const grenadeBandMat = new THREE.MeshStandardMaterial({
+      color: 0xb87a2e,
+      roughness: 0.62,
+      metalness: 0.25,
+    });
+    const grenadeBandGeo = new THREE.TorusGeometry(0.063, 0.0055, 6, 14);
+
     for (let i = 0; i < MAX_GRENADES; i++) {
-      const m = new THREE.Mesh(grenadeGeo, grenadeMat);
-      m.castShadow = true;
-      m.visible = false;
-      m.frustumCulled = false;
-      scene.add(m);
-      this.grenadeMeshes.push(m);
+      const group = new THREE.Group();
+      const body = new THREE.Mesh(grenadeBodyGeo, grenadeBodyMat);
+      body.scale.set(1.0, 1.12, 1.0);
+      body.castShadow = true;
+      group.add(body);
+
+      const band = new THREE.Mesh(grenadeBandGeo, grenadeBandMat);
+      band.rotation.x = Math.PI / 2;
+      band.position.y = 0.018;
+      group.add(band);
+
+      const collar = new THREE.Mesh(grenadeCollarGeo, grenadeMetalMat);
+      collar.position.y = 0.074;
+      group.add(collar);
+
+      const cap = new THREE.Mesh(grenadeCapGeo, grenadeMetalMat);
+      cap.position.y = 0.095;
+      group.add(cap);
+
+      const spoon = new THREE.Mesh(grenadeSpoonGeo, grenadeMetalMat);
+      spoon.position.set(0.056, 0.044, 0);
+      spoon.rotation.z = -0.34;
+      group.add(spoon);
+
+      const ledMat = new THREE.MeshBasicMaterial({ color: 0xff2618 });
+      const led = new THREE.Mesh(grenadeLedGeo, ledMat);
+      led.position.y = 0.106;
+      group.add(led);
+
+      const haloMat = new THREE.SpriteMaterial({
+        map: fuseHaloTex,
+        transparent: true,
+        opacity: 0.85,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      const halo = new THREE.Sprite(haloMat);
+      halo.position.y = 0.106;
+      halo.scale.set(0.32, 0.32, 1);
+      group.add(halo);
+
+      group.visible = false;
+      group.frustumCulled = false;
+      scene.add(group);
+      this.grenadeVisuals.push({
+        group,
+        ledMat,
+        halo,
+        haloMat,
+        prevPos: new THREE.Vector3(),
+        hasPrev: false,
+        trailAccum: 0,
+      });
     }
+
+    // Single permanent pooled PointLight for active grenade fuse illumination (0 runtime shader compiles)
+    this.grenadeFuseLight = new THREE.PointLight(0xff2a1a, 0, 5.2, 2.0);
+    this.grenadeFuseLight.position.set(0, -50, 0);
+    scene.add(this.grenadeFuseLight);
   }
 
   static async create(
@@ -303,9 +402,9 @@ export class ExplosionManager {
         s.sprite.position.set(0, -40, 0);
       }
     }
-    for (const g of this.grenadeMeshes) {
-      g.visible = visible;
-      if (visible) g.position.set(0, -40, 0);
+    for (const g of this.grenadeVisuals) {
+      g.group.visible = visible;
+      if (visible) g.group.position.set(0, -40, 0);
     }
   }
 
@@ -333,6 +432,13 @@ export class ExplosionManager {
     }
     this.scorchMesh.instanceMatrix.needsUpdate = true;
     this.scorchCursor = 0;
+    this.grenadeFuseLight.intensity = 0;
+    this.grenadeFuseLight.position.set(0, -50, 0);
+    for (const g of this.grenadeVisuals) {
+      g.group.visible = false;
+      g.hasPrev = false;
+      g.trailAccum = 0;
+    }
   }
 
   spawnExplosion(x: number, y: number, z: number, radius: number): void {
@@ -521,6 +627,8 @@ export class ExplosionManager {
   }
 
   update(sim: SimEngineHandle, dt: number): void {
+    this.elapsedClock += dt;
+
     // Sync rigid-body barrels
     const bCount = Math.min(this.barrelMeshes.length, sim.barrel_count());
     for (let i = 0; i < bCount; i++) {
@@ -536,17 +644,91 @@ export class ExplosionManager {
       }
     }
 
-    // Sync active frag grenades from pre-allocated pool
+    // Sync active M67 frag grenades, accelerating crimson fuse pulse, & flight smoke trail
     const gCount = Math.min(MAX_GRENADES, sim.active_grenade_count());
+    let hottestFuse = 2.0;
+    let hottestX = 0;
+    let hottestY = -50;
+    let hottestZ = 0;
+    let hottestPulse = 0;
+
     for (let i = 0; i < MAX_GRENADES; i++) {
-      const gm = this.grenadeMeshes[i];
+      const gv = this.grenadeVisuals[i];
       if (i < gCount) {
-        gm.visible = true;
-        gm.position.set(sim.grenade_x(i), sim.grenade_y(i), sim.grenade_z(i));
-        gm.rotation.set(sim.grenade_rx(i), sim.grenade_ry(i), sim.grenade_rz(i));
+        const gx = sim.grenade_x(i);
+        const gy = sim.grenade_y(i);
+        const gz = sim.grenade_z(i);
+        gv.group.visible = true;
+        gv.group.position.set(gx, gy, gz);
+        gv.group.rotation.set(sim.grenade_rx(i), sim.grenade_ry(i), sim.grenade_rz(i));
+
+        // Accelerating red fuse pulse as fuse counts down (4 Hz -> 22 Hz)
+        const fuseRatio = Math.max(0, Math.min(1, sim.grenade_fuse_ratio?.(i) ?? 0.5));
+        const freq = 4.0 + (1.0 - fuseRatio) * 18.0;
+        const pulse = 0.5 + 0.5 * Math.sin(this.elapsedClock * freq * Math.PI * 2);
+        const hotBoost = 0.35 + (1.0 - fuseRatio) * 0.65;
+        const glow = Math.pow(pulse, 1.6) * hotBoost;
+
+        gv.ledMat.color.setRGB(
+          0.45 + 0.55 * glow,
+          0.06 + 0.24 * glow * (1.0 - fuseRatio),
+          0.04
+        );
+        gv.haloMat.opacity = 0.2 + 0.8 * glow;
+        const haloScale = 0.22 + glow * (0.28 + (1.0 - fuseRatio) * 0.24);
+        gv.halo.scale.set(haloScale, haloScale, 1);
+
+        if (fuseRatio < hottestFuse) {
+          hottestFuse = fuseRatio;
+          hottestX = gx;
+          hottestY = gy + 0.14;
+          hottestZ = gz;
+          hottestPulse = glow;
+        }
+
+        // Subtle wispy smoke trail while flying fast through corridors
+        if (gv.hasPrev && dt > 0.0001) {
+          const distMoved = Math.hypot(
+            gx - gv.prevPos.x,
+            gy - gv.prevPos.y,
+            gz - gv.prevPos.z
+          );
+          const approxSpeed = distMoved / dt;
+          gv.trailAccum += dt;
+          if (approxSpeed > 1.35 && gv.trailAccum >= 0.042) {
+            gv.trailAccum = 0;
+            const s = this.smokePool[this.smokeCursor];
+            this.smokeCursor = (this.smokeCursor + 1) % MAX_SMOKE_SPRITES;
+            s.active = true;
+            s.age = 0;
+            s.maxAge = 0.38 + Math.random() * 0.16;
+            s.startScale = 0.11;
+            s.endScale = 0.42;
+            s.vel.set(
+              (Math.random() - 0.5) * 0.25,
+              0.28 + Math.random() * 0.22,
+              (Math.random() - 0.5) * 0.25
+            );
+            s.sprite.position.set(gx, gy + 0.04, gz);
+            s.sprite.scale.set(s.startScale, s.startScale, 1);
+            s.sprite.material.opacity = 0.34;
+            s.sprite.visible = true;
+          }
+        }
+        gv.prevPos.set(gx, gy, gz);
+        gv.hasPrev = true;
       } else {
-        gm.visible = false;
+        gv.group.visible = false;
+        gv.hasPrev = false;
+        gv.trailAccum = 0;
       }
+    }
+
+    if (gCount > 0) {
+      this.grenadeFuseLight.position.set(hottestX, hottestY, hottestZ);
+      this.grenadeFuseLight.intensity = 0.4 + hottestPulse * (4.8 + (1.0 - hottestFuse) * 5.2);
+    } else {
+      this.grenadeFuseLight.intensity = 0;
     }
 
     // Update blast flash lights & shockwave rings

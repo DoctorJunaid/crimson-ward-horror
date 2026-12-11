@@ -106,6 +106,7 @@ export class AssetStore {
   private readonly hdrLoader = new HDRLoader();
   private readonly gltfLoader = new GLTFLoader();
   private readyPromise: Promise<void> | null = null;
+  private manifestPaths: Set<string> | null = null;
 
   constructor(private readonly maxAnisotropy: number) {}
 
@@ -114,6 +115,21 @@ export class AssetStore {
       this.readyPromise = (async () => {
         await MeshoptDecoder.ready;
         this.gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+        try {
+          const res = await fetch('/assets/manifest.json');
+          if (res.ok) {
+            const data = (await res.json()) as { entries?: Array<{ path?: string }> };
+            const set = new Set<string>();
+            for (const entry of data.entries ?? []) {
+              if (entry.path) {
+                set.add(`/assets/${entry.path.replace(/^\/+/, '')}`);
+              }
+            }
+            this.manifestPaths = set;
+          }
+        } catch {
+          // Proceed without manifest gating if offline
+        }
       })();
     }
     return this.readyPromise;
@@ -236,13 +252,51 @@ export class AssetStore {
       color: 0xd4d2cc,
       map: diffTex,
       aoMap: armTex,
-      aoMapIntensity: 0.85,
+      aoMapIntensity: 0.95,
       roughnessMap: armTex,
       metalnessMap: armTex,
       roughness: 1.0,
       metalness: 0.0,
       normalMap: nor,
-      normalScale: new THREE.Vector2(1.35, 1.35),
+      normalScale: new THREE.Vector2(1.55, 1.55),
+    });
+  }
+
+  /**
+   * Bakes damp grime pools & specular contrast onto interior hospital floors
+   * (linoleum hallways, surgery/morgue tiles) for realistic Evil Within light grazing.
+   */
+  async createWetInteriorFloorMaterial(
+    textureId: string,
+    repeatX: number,
+    repeatY: number,
+    options?: { color?: number; normalScale?: number; aoIntensity?: number }
+  ): Promise<THREE.MeshStandardMaterial> {
+    const { diff, arm, nor } = await this.loadTextureSet(textureId, repeatX, repeatY);
+    const { diffTex, armTex } = bakeWetConcreteMaps(
+      diff.image as CanvasImageSource,
+      arm.image as CanvasImageSource,
+      this.maxAnisotropy
+    );
+    diff.dispose();
+    arm.dispose();
+
+    for (const tex of [diffTex, armTex, nor]) {
+      tex.repeat.set(repeatX, repeatY);
+      tex.needsUpdate = true;
+    }
+
+    return new THREE.MeshStandardMaterial({
+      color: options?.color ?? 0x9b958b,
+      map: diffTex,
+      aoMap: armTex,
+      aoMapIntensity: options?.aoIntensity ?? 1.32,
+      roughnessMap: armTex,
+      metalnessMap: armTex,
+      roughness: 0.96,
+      metalness: 0.04,
+      normalMap: nor,
+      normalScale: new THREE.Vector2(options?.normalScale ?? 1.9, options?.normalScale ?? 1.9),
     });
   }
 
@@ -254,8 +308,13 @@ export class AssetStore {
       if (obj instanceof THREE.Mesh) {
         obj.castShadow = true;
         obj.receiveShadow = true;
-        if (obj.geometry && !obj.geometry.attributes.uv2 && obj.geometry.attributes.uv) {
-          obj.geometry.setAttribute('uv2', obj.geometry.attributes.uv);
+        if (obj.geometry && obj.geometry.attributes.uv) {
+          if (!obj.geometry.attributes.uv1) {
+            obj.geometry.setAttribute('uv1', obj.geometry.attributes.uv);
+          }
+          if (!obj.geometry.attributes.uv2) {
+            obj.geometry.setAttribute('uv2', obj.geometry.attributes.uv);
+          }
         }
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const mat of mats) {
@@ -293,8 +352,23 @@ export class AssetStore {
     };
   }
 
-  async tryLoadOptionalModel(url: string): Promise<THREE.Group | null> {
+  async tryLoadCharacter(filename: string): Promise<CharacterAsset | null> {
+    const asset = await this.loadGlbAsset(`/assets/characters/${filename}`);
+    if (!asset) return null;
+    asset.scene.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) {
+        obj.castShadow = true;
+        obj.receiveShadow = true;
+      }
+    });
+    return asset;
+  }
+
+  async loadGlbAsset(url: string): Promise<CharacterAsset | null> {
     await this.ensureReady();
+    if (this.manifestPaths && !this.manifestPaths.has(url)) {
+      return null;
+    }
     try {
       const res = await fetch(url);
       if (!res.ok) return null;
@@ -306,9 +380,17 @@ export class AssetStore {
         return null;
       }
       const gltf = await this.gltfLoader.parseAsync(buf, '');
-      return gltf.scene;
+      return {
+        scene: gltf.scene,
+        animations: gltf.animations,
+      };
     } catch {
       return null;
     }
+  }
+
+  async tryLoadOptionalModel(url: string): Promise<THREE.Group | null> {
+    const asset = await this.loadGlbAsset(url);
+    return asset ? asset.scene : null;
   }
 }

@@ -67,7 +67,6 @@ export class CameraRig {
     } else {
       const speed = snap.playerSpeed;
       const adsBlend = snap.adsBlend;
-      const speedNorm = Math.min(1.25, speed / 3.25);
       const adsScale = THREE.MathUtils.lerp(1.0, FEEL_CONFIG.camera.bobAdsScale, adsBlend);
 
       // Low-HP breathing & slight limp bias
@@ -88,22 +87,23 @@ export class CameraRig {
       const shakeRoll =
         shake > 0.0005 ? noise3D(t, 41.7, 9.21) * FEEL_CONFIG.camera.maxShakeRollRad * shake : 0;
 
-      // Stride-synced chest/bodycam bob + breathing sway
+      // Stride-synced chest/bodycam bob + breathing sway (silky smooth at high sprint speeds)
+      const bobSpeedScale = Math.min(1.15, speed / 4.2);
       const bobVert =
-        Math.sin(snap.walkPhase * 2.0) * FEEL_CONFIG.camera.bobVertAmp * speedNorm * adsScale * motion;
+        Math.sin(snap.walkPhase * 2.0) * FEEL_CONFIG.camera.bobVertAmp * 0.85 * bobSpeedScale * adsScale * motion;
       const bobLat =
-        Math.sin(snap.walkPhase) * FEEL_CONFIG.camera.bobHorizAmp * speedNorm * adsScale * motion;
+        Math.sin(snap.walkPhase) * FEEL_CONFIG.camera.bobHorizAmp * 0.85 * bobSpeedScale * adsScale * motion;
       const limpDip =
         lowHpRatio > 0
-          ? Math.max(0, Math.sin(snap.walkPhase)) * 0.024 * lowHpRatio * speedNorm * motion
+          ? Math.max(0, Math.sin(snap.walkPhase)) * 0.022 * lowHpRatio * bobSpeedScale * motion
           : 0;
       const breathPitch =
-        Math.sin(snap.breathPhase) * (0.0035 + lowHpRatio * 0.0055) * adsScale * motion;
+        Math.sin(snap.breathPhase) * (0.0028 + lowHpRatio * 0.005) * adsScale * motion;
       const breathRoll =
-        Math.cos(snap.breathPhase * 0.5) * (0.002 + lowHpRatio * 0.004) * adsScale * motion;
+        Math.cos(snap.breathPhase * 0.5) * (0.0016 + lowHpRatio * 0.0035) * adsScale * motion;
 
       const rollSway =
-        (Math.sin(snap.walkPhase) * 0.014 * Math.min(1, speed / 3.2) * (1 - adsBlend * 0.65) +
+        (Math.sin(snap.walkPhase) * 0.011 * Math.min(1, speed / 4.2) * (1 - adsBlend * 0.7) +
           snap.slideBlend * 0.105 +
           breathRoll) *
           motion -
@@ -112,7 +112,7 @@ export class CameraRig {
 
       const rightX = Math.cos(snap.camYaw);
       const rightZ = -Math.sin(snap.camYaw);
-      const dipY = this.landDip * FEEL_CONFIG.camera.landDipScale * motion * 5.5;
+      const dipY = this.landDip * FEEL_CONFIG.camera.landDipScale * motion * 5.0;
 
       camera.rotation.order = 'YXZ';
       camera.position.set(
@@ -133,13 +133,13 @@ export class CameraRig {
     }
 
     const targetFov =
-      THREE.MathUtils.lerp(baseFov, baseFov - 24, snap.adsBlend) +
-      Math.min(8.5, snap.playerSpeed * 1.35) * (1 - snap.adsBlend * 0.85) +
+      THREE.MathUtils.lerp(baseFov, baseFov - 21, snap.adsBlend) +
+      Math.min(7.5, Math.max(0, snap.playerSpeed - 1.5) * 1.45) * (1 - snap.adsBlend * 0.85) +
       snap.slideBlend * 4.8 +
       snap.fovImpulse;
-    const fovAccel = (targetFov - this.fovCur) * 145.0 - this.fovVel * 20.0;
+    const fovAccel = (targetFov - this.fovCur) * 165.0 - this.fovVel * 23.0;
     this.fovVel += fovAccel * subDt;
-    this.fovCur = THREE.MathUtils.clamp(this.fovCur + this.fovVel * subDt, 42, 114);
+    this.fovCur = THREE.MathUtils.clamp(this.fovCur + this.fovVel * subDt, 44, 114);
     if (Math.abs(camera.fov - this.fovCur) > 0.03) {
       camera.fov = this.fovCur;
       camera.updateProjectionMatrix();

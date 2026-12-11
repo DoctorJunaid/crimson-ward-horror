@@ -1,3 +1,5 @@
+import { createJsSimFallback } from './simFallback.ts';
+
 export type WasmStatus = 'ready' | 'pending-wasm-build' | 'error';
 
 export interface SimEngineHandle {
@@ -40,6 +42,7 @@ export interface SimEngineHandle {
   set_pvp_mode(enabled: boolean): void;
   pvp_mode(): boolean;
   set_player_pose(x: number, y: number, z: number, yaw: number): void;
+  unstuck_player?(): string;
   set_player_hp(hp: number): void;
   refill_loadout(): void;
   player_armor(): number;
@@ -76,6 +79,16 @@ export interface SimEngineHandle {
   hurt_roll(): number;
   wall_obstruction(): number;
   stride_pitch_nod(): number;
+  set_dynamic_spread?(rad: number): void;
+  get_dynamic_spread?(): number;
+  is_grounded?(): boolean;
+  crouch_blend?(): number;
+  stamina?(): number;
+  is_exhausted?(): boolean;
+  take_exhausted_trigger?(): boolean;
+  set_difficulty?(mode: 'survival' | 'nightmare'): void;
+  nearest_alert_bot_dist?(): number;
+  take_spot_sting?(): boolean;
   has_los(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean;
   fill_frame_snapshot(out: Float32Array): void;
   add_ammo_and_bombs(extraReserve: number, extraBombs: number): void;
@@ -205,6 +218,7 @@ export interface SimEngineHandle {
   grenade_rx(index: number): number;
   grenade_ry(index: number): number;
   grenade_rz(index: number): number;
+  grenade_fuse_ratio?(index: number): number;
   bot_count(): number;
   active_bot_count(): number;
   bot_x(index: number): number;
@@ -287,7 +301,8 @@ const wasmModules = import.meta.glob<WasmPackageModule>('../wasm/pkg/bodycam_sim
 export async function initWasmSimulation(): Promise<WasmBridgeResult> {
   const loader = wasmModules['../wasm/pkg/bodycam_sim.js'];
   if (!loader) {
-    return { status: 'pending-wasm-build', engine: null, memory: null };
+    const fb = createJsSimFallback();
+    return { status: 'ready', engine: fb.engine, memory: fb.memory };
   }
 
   try {
@@ -297,8 +312,9 @@ export async function initWasmSimulation(): Promise<WasmBridgeResult> {
     const engine = new mod.SimEngine();
     return { status: 'ready', engine, memory };
   } catch (err) {
-    console.error('Failed to initialize WASM simulation:', err);
-    return { status: 'error', engine: null, memory: null };
+    console.error('Failed to initialize WASM simulation, falling back to TS sim:', err);
+    const fb = createJsSimFallback();
+    return { status: 'ready', engine: fb.engine, memory: fb.memory };
   }
 }
 

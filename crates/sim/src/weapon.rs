@@ -108,16 +108,16 @@ impl WeaponState {
                 } else if hell_mode {
                     (110, 9999, 0.44, 60.0 / 1500.0)
                 } else {
-                    (20, 40, 1.35, 60.0 / 680.0)
+                    (12, 48, 1.45, 60.0 / 360.0)
                 }
             }
             WeaponKind::M870 => {
                 if pvp_mode {
-                    (8, 80, 1.35, 0.68)
+                    (8, 80, 1.35, 0.85)
                 } else if hell_mode {
-                    (16, 9999, 0.75, 0.42)
+                    (16, 9999, 0.75, 0.55)
                 } else {
-                    (5, 10, 1.85, 0.72)
+                    (5, 15, 2.35, 0.94)
                 }
             }
         }
@@ -131,20 +131,20 @@ impl WeaponState {
         match self.kind {
             WeaponKind::Mk18 => 1.0,
             WeaponKind::Mp7 => 1.08,
-            WeaponKind::M870 => 0.97,
+            WeaponKind::M870 => 0.96,
         }
     }
 
     pub fn pellets(&self) -> usize {
         match self.kind {
-            WeaponKind::M870 => 7,
+            WeaponKind::M870 => 8,
             _ => 1,
         }
     }
 
     pub fn breach_mult(&self) -> f32 {
         match self.kind {
-            WeaponKind::M870 => 2.6,
+            WeaponKind::M870 => 2.8,
             WeaponKind::Mp7 => 0.85,
             WeaponKind::Mk18 => 1.0,
         }
@@ -153,8 +153,8 @@ impl WeaponState {
     pub fn base_damage(&self) -> f32 {
         match self.kind {
             WeaponKind::Mk18 => 28.0,
-            WeaponKind::Mp7 => 18.0,
-            WeaponKind::M870 => 14.0,
+            WeaponKind::Mp7 => 24.0,
+            WeaponKind::M870 => 18.0,
         }
     }
 

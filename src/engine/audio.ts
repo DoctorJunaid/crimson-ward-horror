@@ -44,6 +44,9 @@ export class WarehouseAudioEngine {
   private prewarmed = false;
   private ambienceStarted = false;
   private heartbeatTimer = 0;
+  private tensionGain: GainNode | null = null;
+  private tensionLevel = 0;
+  private lastStingMs = 0;
 
   setVolumes(master: number, sfx: number, ambience: number): void {
     this.masterVol = THREE.MathUtils.clamp(master, 0, 1);
@@ -351,6 +354,26 @@ export class WarehouseAudioEngine {
       drone.start();
     }
 
+    // 2b. Dynamic Evil Within bowed-metal dissonant pursuit tension bed (silenced until hunted)
+    this.tensionGain = this.ctx.createGain();
+    this.tensionGain.gain.value = 0.0001;
+    const tensionBp = this.ctx.createBiquadFilter();
+    tensionBp.type = 'bandpass';
+    tensionBp.frequency.value = 285;
+    tensionBp.Q.value = 3.4;
+    this.tensionGain.connect(tensionBp);
+    tensionBp.connect(this.ambienceGain ?? this.masterGain);
+    for (const freq of [110, 116.54, 233.08]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = freq;
+      const og = this.ctx.createGain();
+      og.gain.value = freq > 200 ? 0.14 : 0.24;
+      osc.connect(og);
+      og.connect(this.tensionGain);
+      osc.start();
+    }
+
     // 3. Occasional distant rolling thunder & echoing asylum water drips
     const scheduleStorm = () => {
       window.setTimeout(() => {
@@ -393,21 +416,95 @@ export class WarehouseAudioEngine {
     scheduleStorm();
   }
 
-  updateHeartbeat(hpRatio: number, dt: number): void {
-    if (!this.ctx || !this.masterGain || hpRatio <= 0 || hpRatio >= 0.36) {
+  updateHorrorTension(nearestThreatDist: number, exhausted: boolean, dt: number): void {
+    if (!this.ctx || !this.tensionGain) return;
+    const proximity = nearestThreatDist < 16 ? Math.max(0, 1 - nearestThreatDist / 16) : 0;
+    const target = Math.min(1, proximity * 0.85 + (exhausted ? 0.25 : 0));
+    const rate = target > this.tensionLevel ? 2.4 : 0.85;
+    this.tensionLevel += (target - this.tensionLevel) * (1 - Math.exp(-rate * dt));
+    const gainVal = 0.0001 + this.tensionLevel * this.tensionLevel * 0.055;
+    this.tensionGain.gain.setTargetAtTime(gainVal, this.ctx.currentTime, 0.08);
+  }
+
+  playExhaustedBreath(): void {
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
+    const now = this.ctx.currentTime;
+    for (const [offset, freq, dur, vol] of [
+      [0.0, 920, 0.26, 0.22],
+      [0.34, 780, 0.32, 0.18],
+    ]) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(freq, now + offset);
+      bp.frequency.exponentialRampToValueAtTime(freq * 0.65, now + offset + dur);
+      bp.Q.value = 2.4;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now + offset);
+      g.gain.linearRampToValueAtTime(vol, now + offset + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxGain);
+      src.start(now + offset);
+      src.stop(now + offset + dur + 0.02);
+    }
+  }
+
+  playHorrorSting(): void {
+    if (!this.ctx || !this.sfxGain || !this.reverbSend) return;
+    const nowMs = performance.now();
+    if (nowMs - this.lastStingMs < 9500) return;
+    this.lastStingMs = nowMs;
+
+    const now = this.ctx.currentTime;
+    // Chilling bowed dissonant string cluster + low dread drop
+    for (const [freq, endFreq, vol] of [
+      [587.3, 622.2, 0.09],
+      [622.2, 659.2, 0.08],
+      [78, 42, 0.28],
+    ]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = freq > 200 ? 'sawtooth' : 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.exponentialRampToValueAtTime(endFreq, now + 0.72);
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = freq > 200 ? 1850 : 220;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(vol, now + 0.06);
+      g.gain.exponentialRampToValueAtTime(0.0008, now + 0.85);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(this.sfxGain);
+      g.connect(this.reverbSend);
+      osc.start(now);
+      osc.stop(now + 0.9);
+    }
+  }
+
+  updateHeartbeat(hpRatio: number, dt: number, threatProximity = 0, exhausted = false): void {
+    if (!this.ctx || !this.masterGain || hpRatio <= 0) {
+      this.heartbeatTimer = 0;
+      return;
+    }
+    const lowHpUrgency = hpRatio < 0.36 ? 1 - hpRatio / 0.36 : 0;
+    const urgency = Math.max(lowHpUrgency, threatProximity * 0.65, exhausted ? 0.45 : 0);
+    if (urgency <= 0.05) {
       this.heartbeatTimer = 0;
       return;
     }
     this.heartbeatTimer -= dt;
     if (this.heartbeatTimer <= 0) {
-      const urgency = 1 - hpRatio / 0.36;
-      const bpm = 72 + urgency * 48;
+      const bpm = 68 + urgency * 54;
       this.heartbeatTimer = 60 / bpm;
 
       const now = this.ctx.currentTime;
       for (const [offset, freq, vol] of [
-        [0.0, 56, 0.22 * (0.45 + urgency * 0.55)],
-        [0.16, 48, 0.15 * (0.45 + urgency * 0.55)],
+        [0.0, 56, 0.22 * (0.35 + urgency * 0.65)],
+        [0.16, 48, 0.15 * (0.35 + urgency * 0.65)],
       ]) {
         const osc = this.ctx.createOscillator();
         osc.type = 'sine';
@@ -506,22 +603,211 @@ export class WarehouseAudioEngine {
     if (!this.ctx || !this.sfxGain || !this.reverbSend || !this.gunshotCrackBuffer) return;
     const now = this.ctx.currentTime;
 
+    if (weaponKind === 1) {
+      // ── MAKAROV 9x18 SIDEARM: crisp, compact, dry tactical 9mm snap + slide zing ──
+      const snap = this.ctx.createBufferSource();
+      snap.buffer = this.gunshotCrackBuffer;
+      snap.playbackRate.value = 1.48 + Math.random() * 0.08;
+
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 260;
+
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(5200, now);
+      lp.frequency.exponentialRampToValueAtTime(1150, now + 0.11);
+
+      const dry = this.ctx.createGain();
+      dry.gain.setValueAtTime(0.76, now);
+      dry.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+
+      const revSend = this.ctx.createGain();
+      revSend.gain.value = 0.28; // tighter hallway tail so pistol feels nimble
+
+      snap.connect(hp);
+      hp.connect(lp);
+      lp.connect(dry);
+      dry.connect(this.sfxGain);
+      lp.connect(revSend);
+      revSend.connect(this.reverbSend);
+      snap.start(now);
+
+      // Compact 9mm mid-punch pop
+      const pop = this.ctx.createOscillator();
+      pop.type = 'triangle';
+      pop.frequency.setValueAtTime(240, now);
+      pop.frequency.exponentialRampToValueAtTime(88, now + 0.065);
+      const popG = this.ctx.createGain();
+      popG.gain.setValueAtTime(0.42, now);
+      popG.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+      pop.connect(popG);
+      popG.connect(this.sfxGain);
+      pop.start(now);
+      pop.stop(now + 0.085);
+
+      // Crisp Makarov steel slide snap (+26ms)
+      if (this.noiseBuffer) {
+        const slide = this.ctx.createBufferSource();
+        slide.buffer = this.noiseBuffer;
+        const sbp = this.ctx.createBiquadFilter();
+        sbp.type = 'bandpass';
+        sbp.frequency.value = 3950;
+        sbp.Q.value = 3.6;
+        const sg = this.ctx.createGain();
+        sg.gain.setValueAtTime(0.22, now + 0.026);
+        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.062);
+        slide.connect(sbp);
+        sbp.connect(sg);
+        sg.connect(this.sfxGain);
+        slide.start(now + 0.026);
+        slide.stop(now + 0.07);
+      }
+
+      // High-pitched 9mm brass ping
+      if (this.casingBuffer) {
+        const c = this.ctx.createBufferSource();
+        c.buffer = this.casingBuffer;
+        c.playbackRate.value = 1.28 + Math.random() * 0.14;
+        const cg = this.ctx.createGain();
+        cg.gain.value = 0.12;
+        c.connect(cg);
+        cg.connect(this.sfxGain);
+        c.start(now + 0.28 + Math.random() * 0.05);
+      }
+      return;
+    }
+
+    if (weaponKind === 2) {
+      // ── MODEL 12 12-GAUGE PUMP SHOTGUN: massive CQB concussion + cavernous roar + CHIK-CHAK pump ──
+      // 1. Thunderous 52Hz chest-thump sub-bass boom
+      const sub = this.ctx.createOscillator();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(108, now);
+      sub.frequency.exponentialRampToValueAtTime(32, now + 0.34);
+      const subG = this.ctx.createGain();
+      subG.gain.setValueAtTime(0.95, now);
+      subG.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      sub.connect(subG);
+      subG.connect(this.sfxGain);
+      subG.connect(this.reverbSend);
+      sub.start(now);
+      sub.stop(now + 0.4);
+
+      // 2. Wide saturated 12G powder blast crack
+      const blast = this.ctx.createBufferSource();
+      blast.buffer = this.gunshotCrackBuffer;
+      blast.playbackRate.value = 0.56 + Math.random() * 0.05;
+      const blastLp = this.ctx.createBiquadFilter();
+      blastLp.type = 'lowpass';
+      blastLp.frequency.setValueAtTime(4800, now);
+      blastLp.frequency.exponentialRampToValueAtTime(420, now + 0.36);
+      const blastG = this.ctx.createGain();
+      blastG.gain.setValueAtTime(1.32, now);
+      blast.connect(blastLp);
+      blastLp.connect(blastG);
+      blastG.connect(this.sfxGain);
+      blastG.connect(this.reverbSend);
+      blast.start(now);
+
+      // 3. Layered deep explosive tail from explosionBuffer (shortened for heavy scattergun roar)
+      if (this.explosionBuffer) {
+        const roar = this.ctx.createBufferSource();
+        roar.buffer = this.explosionBuffer;
+        roar.playbackRate.value = 1.55 + Math.random() * 0.08;
+        const rlp = this.ctx.createBiquadFilter();
+        rlp.type = 'lowpass';
+        rlp.frequency.setValueAtTime(2200, now);
+        rlp.frequency.exponentialRampToValueAtTime(260, now + 0.42);
+        const rg = this.ctx.createGain();
+        rg.gain.setValueAtTime(0.58, now);
+        rg.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+        roar.connect(rlp);
+        rlp.connect(rg);
+        rg.connect(this.sfxGain);
+        rg.connect(this.reverbSend);
+        roar.start(now);
+        roar.stop(now + 0.5);
+      }
+
+      if (this.gunshotSampleBuffer) {
+        const real = this.ctx.createBufferSource();
+        real.buffer = this.gunshotSampleBuffer;
+        real.playbackRate.value = 0.62 + Math.random() * 0.04;
+        const rg = this.ctx.createGain();
+        rg.gain.setValueAtTime(0.72, now);
+        real.connect(rg);
+        rg.connect(this.sfxGain);
+        rg.connect(this.reverbSend);
+        real.start(now);
+      }
+
+      // 4. Unmistakable delayed Model 12 pump-action rack ("CHIK-CHAK" at +270ms & +465ms)
+      if (this.shotgunPumpBuffer) {
+        const pump = this.ctx.createBufferSource();
+        pump.buffer = this.shotgunPumpBuffer;
+        pump.playbackRate.value = 0.96 + Math.random() * 0.06;
+        const pg = this.ctx.createGain();
+        pg.gain.value = 0.62;
+        pump.connect(pg);
+        pg.connect(this.sfxGain);
+        pg.connect(this.reverbSend);
+        pump.start(now + 0.25);
+      } else if (this.noiseBuffer) {
+        for (const [offset, freq, dur, vol] of [
+          [0.27, 1750, 0.08, 0.34],
+          [0.46, 2350, 0.075, 0.38],
+        ]) {
+          const rack = this.ctx.createBufferSource();
+          rack.buffer = this.noiseBuffer;
+          const bp = this.ctx.createBiquadFilter();
+          bp.type = 'bandpass';
+          bp.frequency.value = freq;
+          bp.Q.value = 2.6;
+          const g = this.ctx.createGain();
+          g.gain.setValueAtTime(vol, now + offset);
+          g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
+          rack.connect(bp);
+          bp.connect(g);
+          g.connect(this.sfxGain);
+          g.connect(this.reverbSend);
+          rack.start(now + offset);
+          rack.stop(now + offset + dur + 0.015);
+        }
+      }
+
+      // 5. Hollow red plastic 12G shell bounce on concrete (+630ms)
+      if (this.noiseBuffer) {
+        const hull = this.ctx.createBufferSource();
+        hull.buffer = this.noiseBuffer;
+        const hbp = this.ctx.createBiquadFilter();
+        hbp.type = 'bandpass';
+        hbp.frequency.value = 680 + Math.random() * 110;
+        hbp.Q.value = 3.2;
+        const hg = this.ctx.createGain();
+        hg.gain.setValueAtTime(0.18, now + 0.63);
+        hg.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
+        hull.connect(hbp);
+        hbp.connect(hg);
+        hg.connect(this.sfxGain);
+        hull.start(now + 0.63);
+        hull.stop(now + 0.74);
+      }
+      return;
+    }
+
+    // ── M4A1 5.56 CARBINE: sharp supersonic rifle crack + 175Hz punch + metallic bolt clack ──
     const src = this.ctx.createBufferSource();
     src.buffer = this.gunshotCrackBuffer;
-    src.playbackRate.value =
-      weaponKind === 1
-        ? 1.24 + Math.random() * 0.08
-        : weaponKind === 2
-          ? 0.68 + Math.random() * 0.06
-          : 0.95 + Math.random() * 0.09;
+    src.playbackRate.value = 0.96 + Math.random() * 0.08;
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(weaponKind === 2 ? 5400 : 7600, now);
-    filter.frequency.exponentialRampToValueAtTime(weaponKind === 2 ? 620 : 1050, now + 0.24);
+    filter.frequency.setValueAtTime(8400, now);
+    filter.frequency.exponentialRampToValueAtTime(1180, now + 0.21);
 
     const dry = this.ctx.createGain();
-    dry.gain.setValueAtTime(weaponKind === 2 ? 1.15 : weaponKind === 1 ? 0.82 : 0.95, now);
+    dry.gain.setValueAtTime(0.96, now);
 
     src.connect(filter);
     filter.connect(dry);
@@ -532,17 +818,12 @@ export class WarehouseAudioEngine {
     if (this.gunshotSampleBuffer) {
       const real = this.ctx.createBufferSource();
       real.buffer = this.gunshotSampleBuffer;
-      real.playbackRate.value =
-        weaponKind === 1
-          ? 1.32 + Math.random() * 0.06
-          : weaponKind === 2
-            ? 0.72 + Math.random() * 0.05
-            : 0.98 + Math.random() * 0.06;
+      real.playbackRate.value = 1.0 + Math.random() * 0.06;
       const rlp = this.ctx.createBiquadFilter();
       rlp.type = 'lowpass';
-      rlp.frequency.value = weaponKind === 1 ? 1650 : 6200;
+      rlp.frequency.value = 6800;
       const rg = this.ctx.createGain();
-      rg.gain.setValueAtTime(weaponKind === 1 ? 0.24 : weaponKind === 2 ? 0.58 : 0.42, now);
+      rg.gain.setValueAtTime(0.46, now);
       real.connect(rlp);
       rlp.connect(rg);
       rg.connect(this.sfxGain);
@@ -550,35 +831,44 @@ export class WarehouseAudioEngine {
       real.start(now);
     }
 
-    if (weaponKind === 2 && this.noiseBuffer) {
-      // M870 mechanical pump slide-clack
-      for (const [offset, freq] of [
-        [0.24, 1550],
-        [0.36, 2150],
-      ]) {
-        const ps = this.ctx.createBufferSource();
-        ps.buffer = this.noiseBuffer;
-        const bp = this.ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.value = freq;
-        bp.Q.value = 2.6;
-        const pg = this.ctx.createGain();
-        pg.gain.setValueAtTime(0.24, now + offset);
-        pg.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.06);
-        ps.connect(bp);
-        bp.connect(pg);
-        pg.connect(this.sfxGain);
-        ps.start(now + offset);
-        ps.stop(now + offset + 0.07);
-      }
-    } else if (this.casingBuffer) {
+    // Sharp 5.56 supersonic crack + metallic bolt carrier cycle
+    const punch = this.ctx.createOscillator();
+    punch.type = 'triangle';
+    punch.frequency.setValueAtTime(178, now);
+    punch.frequency.exponentialRampToValueAtTime(64, now + 0.09);
+    const punchG = this.ctx.createGain();
+    punchG.gain.setValueAtTime(0.42, now);
+    punchG.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+    punch.connect(punchG);
+    punchG.connect(this.sfxGain);
+    punch.start(now);
+    punch.stop(now + 0.11);
+
+    if (this.noiseBuffer) {
+      const bolt = this.ctx.createBufferSource();
+      bolt.buffer = this.noiseBuffer;
+      const bbp = this.ctx.createBiquadFilter();
+      bbp.type = 'bandpass';
+      bbp.frequency.value = 3100;
+      bbp.Q.value = 3.8;
+      const bg = this.ctx.createGain();
+      bg.gain.setValueAtTime(0.24, now + 0.036);
+      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
+      bolt.connect(bbp);
+      bbp.connect(bg);
+      bg.connect(this.sfxGain);
+      bolt.start(now + 0.036);
+      bolt.stop(now + 0.08);
+    }
+
+    if (this.casingBuffer) {
       for (const [delay, vol] of [
-        [0.34 + Math.random() * 0.08, 0.15],
-        [0.46 + Math.random() * 0.06, 0.075],
+        [0.33 + Math.random() * 0.07, 0.15],
+        [0.45 + Math.random() * 0.05, 0.075],
       ]) {
         const c = this.ctx.createBufferSource();
         c.buffer = this.casingBuffer;
-        c.playbackRate.value = 0.92 + Math.random() * 0.18;
+        c.playbackRate.value = 0.92 + Math.random() * 0.16;
         const g = this.ctx.createGain();
         g.gain.value = vol;
         c.connect(g);
@@ -1529,8 +1819,43 @@ export class WarehouseAudioEngine {
   }
 
   playShotgunPump(): void {
+    if (!this.ctx || !this.sfxGain) return;
+    const delaySec = 0.19;
     if (this.shotgunPumpBuffer) {
-      this.playDecodedSample(this.shotgunPumpBuffer, 0.52, 0.96 + Math.random() * 0.08);
+      const startAt = this.ctx.currentTime + delaySec;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.shotgunPumpBuffer;
+      src.playbackRate.value = 0.94 + Math.random() * 0.08;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.68, startAt);
+      src.connect(g);
+      g.connect(this.sfxGain);
+      if (this.reverbSend) g.connect(this.reverbSend);
+      src.start(startAt);
+      return;
+    }
+    // Mechanical metallic chk-chk fallback
+    if (this.noiseBuffer) {
+      const now = this.ctx.currentTime + delaySec;
+      for (const [offset, freq] of [
+        [0.0, 2200],
+        [0.2, 2650],
+      ]) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = freq;
+        bp.Q.value = 3.2;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.26, now + offset);
+        g.gain.exponentialRampToValueAtTime(0.001, now + offset + 0.085);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(this.sfxGain);
+        src.start(now + offset);
+        src.stop(now + offset + 0.095);
+      }
     }
   }
 
@@ -1751,33 +2076,8 @@ export class WarehouseAudioEngine {
     click.start(now);
     click.stop(now + 0.05);
 
-    // Try drop-in recorded voiceover first (public/assets/audio/voices/log_0X.ogg)
-    try {
-      const res = await fetch(`/assets/audio/voices/${logId}.ogg`);
-      const ctype = res.headers.get('content-type') || '';
-      if (res.ok && !ctype.includes('text/html')) {
-        const buf = await this.ctx.decodeAudioData(await res.arrayBuffer());
-        const src = this.ctx.createBufferSource();
-        src.buffer = buf;
-        const bp = this.ctx.createBiquadFilter();
-        bp.type = 'bandpass';
-        bp.frequency.value = 1250;
-        bp.Q.value = 0.85;
-        const vg = this.ctx.createGain();
-        vg.gain.value = 0.9;
-        src.connect(bp);
-        bp.connect(vg);
-        vg.connect(this.sfxGain);
-        src.start();
-        this.activeTapeSource = src;
-        src.onended = () => {
-          if (this.activeTapeSource === src) this.activeTapeSource = null;
-        };
-        return;
-      }
-    } catch {
-      // Fallback gracefully to analog static + optional speech synth
-    }
+    // Analog tape static bed + optional speech synthesis (no speculative voiceover 404 fetch)
+    void logId;
 
     if (this.noiseBuffer) {
       const bed = this.ctx.createBufferSource();

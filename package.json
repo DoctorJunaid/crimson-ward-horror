@@ -9,9 +9,11 @@
     "preview": "vite preview",
     "build:wasm": "wasm-pack build crates/sim --target web --release --out-dir ../../src/wasm/pkg",
     "optimize-rifle": "node scripts/optimize-rifle.mjs",
+    "optimize-weapons": "node scripts/optimize-weapons.mjs",
+    "pack-zombies": "node scripts/pack-zombie-clips.mjs",
     "check:budget": "node scripts/check-budget.mjs",
     "test:sim": "cargo test --manifest-path crates/sim/Cargo.toml",
-    "test": "node --test src/core/careerStats.test.mjs",
+    "test": "node --test src/core/careerStats.test.mjs src/horror/zombieAnimatorState.test.mjs src/game/viewmodelAnimatorState.test.mjs src/core/playerCollision.test.mjs src/core/dynamicAim.test.mjs src/core/staminaSystem.test.mjs src/core/zombieNavigation.test.mjs src/core/grenadePhysics.test.mjs",
     "verify": "npm run test && npm run test:sim && npm run build && npm run check:budget"
   },
   "dependencies": {
