@@ -231,11 +231,13 @@ export class WarehouseAudioEngine {
       }
     });
 
-    if (!this.horrorAudioLoading) {
+      if (!this.horrorAudioLoading) {
       this.horrorAudioLoading = true;
       void this.loadHorrorAudioBuffers(this.ctx);
     }
-    this.startAmbience();
+    if (this.ctx.state === 'running') {
+      this.startAmbience();
+    }
   }
 
   /**
@@ -270,7 +272,9 @@ export class WarehouseAudioEngine {
         this.prewarmed = true;
       }
 
-      this.startAmbience();
+      if (this.ctx.state === 'running') {
+        this.startAmbience();
+      }
     } catch {
       // Never crash gameplay loop if browser restricts audio creation before gesture
     }
@@ -1388,7 +1392,8 @@ export class WarehouseAudioEngine {
   }
 
   playReload(weaponKind = 0): void {
-    if (!this.ctx || !this.masterGain || !this.reverbSend || !this.noiseBuffer) return;
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain || !this.reverbSend || !this.noiseBuffer) return;
     const sample =
       weaponKind === 2
         ? this.shotgunPumpBuffer
@@ -1402,7 +1407,7 @@ export class WarehouseAudioEngine {
     const now = this.ctx.currentTime;
 
     const clickAt = (offset: number, freq: number, dur: number, vol: number) => {
-      if (!this.ctx || !this.masterGain || !this.reverbSend || !this.noiseBuffer) return;
+      if (!this.ctx || !this.sfxGain || !this.reverbSend || !this.noiseBuffer) return;
       const src = this.ctx.createBufferSource();
       src.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
@@ -1414,7 +1419,7 @@ export class WarehouseAudioEngine {
       g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
       src.connect(bp);
       bp.connect(g);
-      g.connect(this.masterGain);
+      g.connect(this.sfxGain);
       g.connect(this.reverbSend);
       src.start(now + offset);
       src.stop(now + offset + dur + 0.01);
@@ -1426,7 +1431,8 @@ export class WarehouseAudioEngine {
   }
 
   playDryFire(): void {
-    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -1438,7 +1444,7 @@ export class WarehouseAudioEngine {
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
     src.connect(hp);
     hp.connect(g);
-    g.connect(this.masterGain);
+    g.connect(this.sfxGain);
     src.start(now);
     src.stop(now + 0.035);
   }
@@ -1868,6 +1874,7 @@ export class WarehouseAudioEngine {
   }
 
   playFootstep(speed = 3.5, crouched = false, surface: 'stone' | 'sand' = 'stone'): void {
+    this.ensureRunning();
     if (!this.ctx || !this.sfxGain || !this.reverbSend || !this.noiseBuffer) return;
     const stepGain = crouched
       ? 0.09
