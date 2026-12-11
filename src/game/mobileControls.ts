@@ -6,6 +6,7 @@ export interface MobileControlCallbacks {
   onInteract(): void;
   onToggleFlashlight(): void;
   onToggleMap(): void;
+  onToggleKit(): void;
   onHeal(): void;
   onGrenade(): void;
   onMelee(): void;
@@ -42,6 +43,8 @@ export class MobileTouchControls {
   private readonly fragCntEl: HTMLElement;
   private readonly lampBtn: HTMLButtonElement;
   private readonly mapBtn: HTMLButtonElement;
+  private readonly kitBtn: HTMLButtonElement | null;
+  private readonly kitCntEl: HTMLElement | null;
   private readonly pauseBtn: HTMLButtonElement;
   private readonly fsBtn: HTMLButtonElement | null;
   private readonly useBtn: HTMLButtonElement;
@@ -88,6 +91,8 @@ export class MobileTouchControls {
     this.fragCntEl = document.getElementById('mob-frag-cnt')!;
     this.lampBtn = document.getElementById('mob-lamp-btn') as HTMLButtonElement;
     this.mapBtn = document.getElementById('mob-map-btn') as HTMLButtonElement;
+    this.kitBtn = document.getElementById('mob-kit-btn') as HTMLButtonElement | null;
+    this.kitCntEl = document.getElementById('mob-kit-cnt');
     this.pauseBtn = document.getElementById('mob-pause-btn') as HTMLButtonElement;
     this.fsBtn = document.getElementById('mob-fs-btn') as HTMLButtonElement | null;
     this.useBtn = document.getElementById('mob-use-btn') as HTMLButtonElement;
@@ -136,10 +141,16 @@ export class MobileTouchControls {
     grenades: number;
     flashlightOn: boolean;
     interactPrompt: string | null;
+    scrap?: number;
+    canAffordKit?: boolean;
   }): void {
     if (!this.enabled) return;
     this.healCntEl.textContent = String(state.syringes);
     this.fragCntEl.textContent = String(state.grenades);
+    if (this.kitCntEl && state.scrap !== undefined) {
+      this.kitCntEl.textContent = String(state.scrap);
+    }
+    this.kitBtn?.classList.toggle('ready', Boolean(state.canAffordKit));
     this.lampBtn.classList.toggle('active', state.flashlightOn);
     this.fsBtn?.classList.toggle('active', Boolean(document.fullscreenElement));
     this.adsBtn.classList.toggle('active', this.input.isTouchAds());
@@ -343,6 +354,9 @@ export class MobileTouchControls {
     bindTap(this.fragBtn, () => this.callbacks.onGrenade());
     bindTap(this.lampBtn, () => this.callbacks.onToggleFlashlight());
     bindTap(this.mapBtn, () => this.callbacks.onToggleMap());
+    if (this.kitBtn) {
+      bindTap(this.kitBtn, () => this.callbacks.onToggleKit());
+    }
     bindTap(this.useBtn, () => this.callbacks.onInteract());
     bindTap(this.pauseBtn, () => this.callbacks.onPause());
     if (this.fsBtn) {

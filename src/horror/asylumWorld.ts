@@ -28,6 +28,8 @@ export interface AsylumWorldHandle {
   spawnEnemies: (sim: SimEngineHandle) => void;
   setWarmupVisible: (visible: boolean) => void;
   triggerPowerSurge: () => void;
+  triggerBlackout: (durationSec: number) => void;
+  setExtractionAlert: (active: boolean) => void;
   update: (
     dt: number,
     elapsed: number,
@@ -1290,10 +1292,16 @@ export async function buildAsylumWorld(
     [1, 8.5, 0, -61.5, -1.1],
   ];
 
+  const ambushReserveKinds = [1, 1, 1, 1, 0, 0, 2, 3];
+
   const spawnEnemies = (targetSim: SimEngineHandle) => {
     targetSim.clear_bots();
     for (const [kind, x, y, z, yaw] of enemyRoster) {
       targetSim.add_enemy(kind, x, y, z, yaw);
+    }
+    // Pre-allocate 8 dormant ambush reserves (zero runtime GLTF clone hitches on mobile)
+    for (const kind of ambushReserveKinds) {
+      targetSim.add_dormant_enemy?.(kind, 0, -25, 0, 0);
     }
   };
   spawnEnemies(sim);
@@ -1309,11 +1317,24 @@ export async function buildAsylumWorld(
 
   let doorOpenAngle = 0;
   let powerSurgeTimer = 0;
+  let blackoutTimer = 0;
+  let extractionAlert = false;
   let nextLightningAt = 9.5;
   let lightningTimer = 0;
 
   const triggerPowerSurge = () => {
     powerSurgeTimer = 0.95;
+  };
+
+  const triggerBlackout = (durationSec: number) => {
+    blackoutTimer = Math.max(blackoutTimer, durationSec);
+  };
+
+  const setExtractionAlert = (active: boolean) => {
+    extractionAlert = active;
+    if (!active) {
+      blackoutTimer = 0;
+    }
   };
 
   const setWarmupVisible = (visible: boolean) => {
@@ -1347,12 +1368,28 @@ export async function buildAsylumWorld(
     if (powerSurgeTimer > 0) {
       powerSurgeTimer = Math.max(0, powerSurgeTimer - dt);
     }
+    if (blackoutTimer > 0) {
+      blackoutTimer = Math.max(0, blackoutTimer - dt);
+    }
+    let blackoutScale = 1.0;
+    if (blackoutTimer > 0) {
+      // Total darkness during blackout with violent electrical spark recovery in the last 0.55s
+      blackoutScale =
+        blackoutTimer < 0.55
+          ? Math.sin(blackoutTimer * 52.0) > 0.25
+            ? 0.85
+            : 0.03
+          : 0.02;
+    }
     const surgeScale =
-      powerSurgeTimer > 0
+      (powerSurgeTimer > 0
         ? Math.sin(powerSurgeTimer * 48.0) > 0.1
           ? 2.15
           : 0.06
-        : 1.0;
+        : 1.0) * blackoutScale;
+    const klaxonStrobe = extractionAlert
+      ? 0.35 + Math.pow(0.5 + 0.5 * Math.sin(elapsed * 5.2), 2) * 1.55
+      : 1.0;
 
     // 1. Distance-based zone culling (36m on mobile GPU Fast vs 58m desktop)
     const zoneCullPad = mobileFast ? 36 : 58;
@@ -1373,12 +1410,18 @@ export async function buildAsylumWorld(
       rockingChair.rotation.x = Math.sin(elapsed * 1.15) * 0.075;
     }
 
-    // 4. Flicker practical light halos smoothly
+    // 4. Flicker practical light halos smoothly (or pulse arterial crimson during extraction lockdown)
     for (const h of flickeringHalos) {
-      h.sprite.material.opacity =
-        h.baseOpacity *
-        (0.82 + Math.sin(elapsed * 12.5 + h.phase) * 0.12 + Math.sin(elapsed * 29.0) * 0.06) *
-        Math.min(1.4, surgeScale);
+      if (extractionAlert && blackoutTimer <= 0) {
+        h.sprite.material.color.setHex(0xd42222);
+        h.sprite.material.opacity = h.baseOpacity * (0.45 + 0.75 * Math.max(0, Math.sin(elapsed * 5.2 + h.phase * 0.4)));
+      } else {
+        h.sprite.material.color.setHex(0xffffff);
+        h.sprite.material.opacity =
+          h.baseOpacity *
+          (0.82 + Math.sin(elapsed * 12.5 + h.phase) * 0.12 + Math.sin(elapsed * 29.0) * 0.06) *
+          Math.min(1.4, surgeScale);
+      }
     }
 
     // 5. Breaker LED colors
@@ -1415,12 +1458,12 @@ export async function buildAsylumWorld(
       }
       const a = item.anchor;
       slot.position.set(a.x, a.y, a.z);
-      slot.color.setHex(a.color);
-      slot.distance = a.distance;
+      slot.color.setHex(extractionAlert && blackoutTimer <= 0 ? 0xc81c1e : a.color);
+      slot.distance = extractionAlert ? Math.max(a.distance, 18.0) : a.distance;
       const flicker = a.flicker
         ? 0.78 + Math.sin(elapsed * 13.7 + i * 2.1) * 0.14 + Math.sin(elapsed * 37.3) * 0.08
         : 1.0;
-      slot.intensity = a.baseIntensity * flicker * surgeScale;
+      slot.intensity = a.baseIntensity * flicker * surgeScale * klaxonStrobe;
     }
 
     // 7. Rain & sheet-lightning outdoors; floating dust motes & oppressive darkness indoors
@@ -1507,6 +1550,8 @@ export async function buildAsylumWorld(
     spawnEnemies,
     setWarmupVisible,
     triggerPowerSurge,
+    triggerBlackout,
+    setExtractionAlert,
     update,
     getZoneName,
   };

@@ -11,6 +11,7 @@ export const EnemyKind = {
   Stalker: 1,
   Brute: 2,
   Howler: 3,
+  Boss: 4,
 } as const;
 export type EnemyKind = (typeof EnemyKind)[keyof typeof EnemyKind];
 
@@ -29,7 +30,7 @@ export interface EnemyArchetypeConfig {
   attackCooldownSec: number;
   packAlertRadius: number;
   knockbackResist: number;
-  /** True if a silent rear stealth takedown instantly kills this archetype (Brutes take heavy ambush stun instead). */
+  /** True if a silent rear stealth takedown instantly kills this archetype (Brutes/Boss take heavy ambush stun instead). */
   stealthOneShot: boolean;
   stealthAmbushDamage: number;
 }
@@ -107,23 +108,43 @@ export const ENEMY_ARCHETYPES: Record<EnemyKind, EnemyArchetypeConfig> = {
     stealthOneShot: true,
     stealthAmbushDamage: 175,
   },
+  [EnemyKind.Boss]: {
+    kind: EnemyKind.Boss,
+    name: 'SUBJECT ZERO',
+    maxHp: 1150,
+    legHp: 460,
+    radius: 0.48,
+    scaleMult: 1.54,
+    chaseSpeed: 2.72,
+    patrolSpeed: 1.45,
+    lungeReach: 2.55,
+    meleeDamage: 36,
+    attackWindupSec: 0.5,
+    attackCooldownSec: 1.25,
+    packAlertRadius: 28.0,
+    knockbackResist: 0.16,
+    stealthOneShot: false,
+    stealthAmbushDamage: 185,
+  },
 };
 
 export function getEnemyArchetype(kind: number): EnemyArchetypeConfig {
   if (kind === EnemyKind.Stalker) return ENEMY_ARCHETYPES[EnemyKind.Stalker];
   if (kind === EnemyKind.Brute) return ENEMY_ARCHETYPES[EnemyKind.Brute];
   if (kind === EnemyKind.Howler) return ENEMY_ARCHETYPES[EnemyKind.Howler];
+  if (kind === EnemyKind.Boss) return ENEMY_ARCHETYPES[EnemyKind.Boss];
   return ENEMY_ARCHETYPES[EnemyKind.Shambler];
 }
 
 /**
  * Special active combat phase per enemy (exposed to renderer for unmistakable visual telegraphs).
  *   0 = None
- *   1 = Brute Charge Windup (roaring & bracing)
- *   2 = Brute Bull-Rush Charge (high-speed corridor slam)
- *   3 = Brute Wall-Stunned (vulnerable 1.5x critical window)
+ *   1 = Brute / Boss Charge Windup (roaring & bracing)
+ *   2 = Brute / Boss Bull-Rush Charge (high-speed corridor slam)
+ *   3 = Brute / Boss Wall-Stunned (vulnerable 1.5x critical window)
  *   4 = Howler Shriek Windup (flaring crimson-amber vocal pustules — headshot to interrupt!)
  *   5 = Stalker Leap Pounce Burst
+ *   6 = Electro-Stunned by High-Voltage Arc Relay (2.0x critical window!)
  */
 export const EnemySpecialPhase = {
   None: 0,
@@ -132,6 +153,7 @@ export const EnemySpecialPhase = {
   BruteStunned: 3,
   HowlerShriekWindup: 4,
   StalkerLeap: 5,
+  ElectroStunned: 6,
 } as const;
 export type EnemySpecialPhase = (typeof EnemySpecialPhase)[keyof typeof EnemySpecialPhase];
 

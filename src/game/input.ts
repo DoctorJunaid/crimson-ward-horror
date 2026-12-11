@@ -8,6 +8,7 @@ export interface InputCallbacks {
   onToggleFlashlight(): void;
   onToggleMapExpand(): void;
   onToggleJournal(): void;
+  onToggleKit(): void;
   onArmorPlate(): void;
   onThrowGrenade(): void;
   onMelee(): void;
@@ -262,6 +263,7 @@ export class TacticalInput {
     else if (e.code === 'KeyF') this.callbacks.onToggleFlashlight();
     else if (e.code === 'KeyM') this.callbacks.onToggleMapExpand();
     else if (e.code === 'KeyJ') this.callbacks.onToggleJournal();
+    else if (e.code === 'KeyB') this.callbacks.onToggleKit();
     else if (e.code === 'KeyV') this.callbacks.onArmorPlate();
     else if (e.code === 'KeyG') this.callbacks.onThrowGrenade();
     else if (e.code === 'KeyT') this.callbacks.onMelee();

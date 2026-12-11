@@ -535,6 +535,8 @@ export class ZombieManager {
         head
       );
 
+      const initAlive = sim.bot_state(i) !== 4;
+      root.visible = initAlive;
       this.scene.add(root);
       this.slots.push({
         root,
@@ -546,8 +548,8 @@ export class ZombieManager {
         animator,
         contactShadow,
         kind,
-        wasAlive: true,
-        spawnedPool: false,
+        wasAlive: initAlive,
+        spawnedPool: !initAlive,
         strideAccum: 0,
         nextGroanAt: 2.5 + (i % 7) * 1.4,
         lastYaw: sim.bot_yaw(i),
@@ -645,6 +647,19 @@ export class ZombieManager {
       const bx = sim.bot_x(i);
       const by = sim.bot_y(i);
       const bz = sim.bot_z(i);
+
+      // Hide dormant ambush reserve slots parked below floor until deployed
+      if (by < -5.0) {
+        s.root.visible = false;
+        s.wasAlive = false;
+        s.spawnedPool = true;
+        if (s.castingShadow) {
+          s.castingShadow = false;
+          for (const m of s.meshes) m.castShadow = false;
+        }
+        continue;
+      }
+
       const dx = bx - px;
       const dz = bz - pz;
       const distSq = dx * dx + dz * dz;

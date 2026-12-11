@@ -28,6 +28,8 @@ export interface SimEngineHandle {
   clear_bots(): void;
   add_bot(x: number, y: number, z: number, peekX: number, peekZ: number, yaw: number): void;
   add_enemy(kind: number, x: number, y: number, z: number, yaw: number): void;
+  add_dormant_enemy?(kind: number, x: number, y: number, z: number, yaw: number): void;
+  deploy_ambush_bot?(kind: number, x: number, y: number, z: number, yaw: number): boolean;
   alert_enemies_in_radius(x: number, y: number, z: number, radius: number): void;
   clear_barrels(): void;
   add_barrel(x: number, y: number, z: number): void;
@@ -87,6 +89,8 @@ export interface SimEngineHandle {
   is_exhausted?(): boolean;
   take_exhausted_trigger?(): boolean;
   set_difficulty?(mode: 'survival' | 'nightmare'): void;
+  set_upgrade_tiers?(carbine: number, sidearm: number, shotgun: number, conditioning: number): void;
+  player_max_hp?(): number;
   nearest_alert_bot_dist?(): number;
   take_spot_sting?(): boolean;
   has_los(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean;
@@ -246,6 +250,13 @@ export interface SimEngineHandle {
   last_cue_x?(): number;
   last_cue_y?(): number;
   last_cue_z?(): number;
+  apply_arc_shock?(x: number, z: number, radius: number): number;
+  boss_index?(): number;
+  boss_hp?(): number;
+  boss_max_hp?(): number;
+  boss_engaged?(): boolean;
+  boss_enraged?(): boolean;
+  boss_stunned?(): boolean;
   events_ptr(): number;
   events_len(): number;
   event_stride(): number;

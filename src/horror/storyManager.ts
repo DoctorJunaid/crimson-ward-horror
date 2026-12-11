@@ -43,6 +43,7 @@ export interface StoryInteractResult {
   detail: string;
   tape?: TapeLogDef;
   powerSurge?: boolean;
+  breakerKey?: 'A' | 'B' | 'C';
 }
 
 export interface ZoneDispatch {
@@ -173,7 +174,10 @@ export class StoryManager {
   private readonly visitedZones = new Set<string>();
 
   private readonly tapeMeshes: THREE.Group[] = [];
-  private readonly extractionBeacon: THREE.Mesh;
+  private readonly extractionBeacon: THREE.Group;
+  private readonly extractionFlareBeam: THREE.Mesh;
+  private readonly extractionFlareRing: THREE.Mesh;
+  private readonly extractionFlareLight: THREE.PointLight;
   private readonly morgueDoorColliderId: number;
 
   private constructor(
@@ -296,12 +300,55 @@ export class StoryManager {
       this.pickups.push({ ...p, collected: false, mesh });
     }
 
-    // Extraction flare beacon at South Gate
-    this.extractionBeacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.18, 0.24, 0.5, 12),
-      new THREE.MeshBasicMaterial({ color: 0x3b8f5e })
+    // Extraction rescue flare pillar & beacon at South Gate (visible down Arrival Road & Courtyard)
+    this.extractionBeacon = new THREE.Group();
+    const canister = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.22, 0.45, 12),
+      new THREE.MeshStandardMaterial({
+        color: 0x26342a,
+        emissive: 0x2f9b58,
+        emissiveIntensity: 1.4,
+        roughness: 0.45,
+        metalness: 0.4,
+      })
     );
-    this.extractionBeacon.position.set(this.extractionPoint.x, 0.25, this.extractionPoint.z);
+    canister.position.y = 0.22;
+    this.extractionBeacon.add(canister);
+
+    this.extractionFlareBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.72, 22, 12, 1, true),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ae082,
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.extractionFlareBeam.position.y = 11.2;
+    this.extractionBeacon.add(this.extractionFlareBeam);
+
+    this.extractionFlareRing = new THREE.Mesh(
+      new THREE.RingGeometry(0.45, 2.35, 24),
+      new THREE.MeshBasicMaterial({
+        color: 0x4ae082,
+        transparent: true,
+        opacity: 0.42,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    );
+    this.extractionFlareRing.rotation.x = -Math.PI / 2;
+    this.extractionFlareRing.position.y = 0.06;
+    this.extractionBeacon.add(this.extractionFlareRing);
+
+    this.extractionFlareLight = new THREE.PointLight(0x4ae082, 7.5, 28, 1.5);
+    this.extractionFlareLight.position.y = 1.6;
+    this.extractionBeacon.add(this.extractionFlareLight);
+
+    this.extractionBeacon.position.set(this.extractionPoint.x, 0, this.extractionPoint.z);
     this.extractionBeacon.visible = false;
     scene.add(this.extractionBeacon);
   }
@@ -369,6 +416,17 @@ export class StoryManager {
       if (!p.collected) {
         p.mesh.rotation.y = elapsed * 0.8 + i * 0.4;
       }
+    }
+    if (this.extractionBeacon.visible) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsed * 7.5);
+      const flareFlicker = 0.84 + Math.sin(elapsed * 27.0) * 0.1 + Math.cos(elapsed * 19.3) * 0.06;
+      const beamMat = this.extractionFlareBeam.material as THREE.MeshBasicMaterial;
+      beamMat.opacity = (0.24 + pulse * 0.16) * flareFlicker;
+      this.extractionFlareBeam.rotation.y = elapsed * 0.55;
+      const ringSc = 0.92 + pulse * 0.24;
+      this.extractionFlareRing.scale.set(ringSc, ringSc, 1);
+      (this.extractionFlareRing.material as THREE.MeshBasicMaterial).opacity = 0.26 + pulse * 0.28;
+      this.extractionFlareLight.intensity = (6.0 + pulse * 3.2) * flareFlicker;
     }
 
     if (this.tapeTimer > 0) {
@@ -449,6 +507,7 @@ export class StoryManager {
           audio.playGateUnlock();
           return {
             kind: 'breaker',
+            breakerKey: b.key,
             headline: `${b.label} ONLINE`,
             detail: 'Morgue bulkhead unsealed. Breach North Wing and restore Breaker C.',
             powerSurge: true,
@@ -460,14 +519,16 @@ export class StoryManager {
           audio.playGateUnlock();
           return {
             kind: 'breaker',
-            headline: 'NORTH GENERATOR RESTORED',
-            detail: 'Extraction floodlight lit at South Arrival Gate. Escape now!',
+            breakerKey: 'C',
+            headline: 'CONTAINMENT LOCKDOWN INITIATED',
+            detail: 'South Gate rescue flare lit — escape before the perimeter bulkhead seals!',
             powerSurge: true,
           };
         }
 
         return {
           kind: 'breaker',
+          breakerKey: b.key,
           headline: `${b.label} ONLINE`,
           detail: 'Emergency circuit restored. Flip the remaining wing breaker.',
           powerSurge: true,
@@ -558,5 +619,13 @@ export class StoryManager {
 
   activatedBreakerCount(): number {
     return this.breakers.filter((b) => b.activated).length;
+  }
+
+  /** Helper for deterministic `?pose=extraction` verification: powers A & B and unseals Morgue. */
+  unlockForExtractionPose(sim: SimEngineHandle): void {
+    this.breakers[0].activated = true;
+    this.breakers[1].activated = true;
+    this.morgueDoorOpen = true;
+    sim.set_collider_enabled(this.morgueDoorColliderId, false);
   }
 }

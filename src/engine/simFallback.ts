@@ -60,6 +60,17 @@ import {
   type StealthBotSnapshot,
   type StealthPlayerState,
 } from '../core/stealthSystem.ts';
+import { computeUpgradeModifiers } from '../core/survivalCrafting.ts';
+import {
+  ARC_TRAP_CRIT_MULT,
+  BOSS_MAX_HP,
+  BOSS_SLAM_COOLDOWN_SEC,
+  BOSS_SLAM_DAMAGE,
+  BOSS_SLAM_RADIUS,
+  computeArcShockImpact,
+  computeBossPhase,
+  shouldBossTriggerSlam,
+} from '../core/bossEncounter.ts';
 
 interface Aabb {
   minX: number;
@@ -108,6 +119,9 @@ interface SimBot {
   stuckCheckX: number;
   stuckCheckZ: number;
   stuckTimer: number;
+  dormantReserve: boolean;
+  bossEnraged: boolean;
+  slamCooldown: number;
 }
 
 interface SimBarrel {
@@ -241,6 +255,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
   let exhaustedTriggered = false;
   let spotStingTriggered = false;
   let difficultyMode: 'survival' | 'nightmare' = 'survival';
+  let upgradeMods = computeUpgradeModifiers({ carbine: 0, sidearm: 0, shotgun: 0, conditioning: 0 });
   let nearestAlertDist = 999;
   let flashlightOn = true;
   let maxSuspicion = 0;
@@ -318,7 +333,15 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     return { x: -Math.sin(ay) * cp, y: Math.sin(ap), z: -Math.cos(ay) * cp };
   };
 
-  const makeBot = (id: number, kind: number, x: number, y: number, z: number, byaw: number): SimBot => {
+  const makeBot = (
+    id: number,
+    kind: number,
+    x: number,
+    y: number,
+    z: number,
+    byaw: number,
+    dormantReserve = false
+  ): SimBot => {
     const arch = getEnemyArchetype(kind);
     return {
       id,
@@ -330,16 +353,16 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       homeY: y,
       homeZ: z,
       yaw: byaw,
-      hp: arch.maxHp,
+      hp: dormantReserve ? 0 : arch.maxHp,
       maxHp: arch.maxHp,
       legHp: arch.legHp,
       crippled: false,
       alerted: false,
       suspicion: 0,
-      state: 0,
+      state: dormantReserve ? 4 : 0,
       speed: 0,
       flinch: 0,
-      deathProg: 0,
+      deathProg: dormantReserve ? 1 : 0,
       lastZone: 0,
       windup: 0,
       attackCooldown: 0,
@@ -357,6 +380,9 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       stuckCheckX: x,
       stuckCheckZ: z,
       stuckTimer: 0,
+      dormantReserve,
+      bossEnraged: false,
+      slamCooldown: 3.5,
     };
   };
 
@@ -451,8 +477,8 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     dz: number
   ): { zone: number; t: number } | null => {
     if (bot.state === 4) return null;
-    const s = bot.kind === 2 ? 1.25 : bot.kind === 1 ? 0.92 : 1.0;
-    const rad = 0.38 * s;
+    const s = bot.kind === EnemyKind.Boss ? 1.54 : bot.kind === 2 ? 1.25 : bot.kind === 1 ? 0.92 : 1.0;
+    const rad = bot.kind === EnemyKind.Boss ? 0.48 : 0.38 * s;
     const hScale = bot.crippled ? 0.55 : 1.0;
     const zones: { zone: number; minY: number; maxY: number; r: number }[] = [
       { zone: 2, minY: bot.y + 1.45 * s * hScale, maxY: bot.y + 1.88 * s * hScale, r: rad * 0.65 },
@@ -522,8 +548,8 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
 
       // Swept non-phasing blast impulse
       const kbFactor = Math.max(0.25, 1 - bDist / radius);
-      const kbDist = kbFactor * (b.kind === 2 ? 1.15 : 2.1);
-      const bRad = b.kind === 2 ? 0.43 : 0.35;
+      const kbDist = kbFactor * (b.kind === EnemyKind.Boss ? 0.55 : b.kind === 2 ? 1.15 : 2.1);
+      const bRad = getEnemyArchetype(b.kind).radius;
       const pushed = safeKnockbackBot(b.x, b.z, dirX, dirZ, kbDist, bRad, colliders);
       b.x = pushed.x;
       b.z = pushed.z;
@@ -606,7 +632,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       const stamRes = staminaCtrl.step({
         wantsSprint,
         isMoving: isMovingIntent,
-        dt: FIXED_DT,
+        dt: wantsSprint ? FIXED_DT : FIXED_DT * upgradeMods.staminaRegenMult,
       });
       if (stamRes.justExhausted) exhaustedTriggered = true;
       const targetSprint = stamRes.canSprint ? 1 : 0;
@@ -700,7 +726,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         plateDone = true;
         if (syringes > 0) {
           syringes--;
-          playerHp = Math.min(100, playerHp + 45);
+          playerHp = Math.min(upgradeMods.maxPlayerHp, playerHp + 45);
         }
       }
     }
@@ -800,6 +826,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         const bRad = arch.radius;
         b.flinch = Math.max(0, b.flinch - FIXED_DT * 3.0);
         if (b.specialCooldown > 0) b.specialCooldown = Math.max(0, b.specialCooldown - FIXED_DT);
+        if (b.slamCooldown > 0) b.slamCooldown = Math.max(0, b.slamCooldown - FIXED_DT);
 
         if (b.state === 4) {
           b.speed = 0;
@@ -888,13 +915,42 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           suspicion: b.suspicion,
         });
 
-        const lungeReach = arch.lungeReach;
-        const meleeDmg = Math.round(arch.meleeDamage * dmgScale);
-        const chaseSpd = arch.chaseSpeed * spdScale * (b.crippled ? 0.42 : 1.0);
-        const patrolSpd = arch.patrolSpeed * spdScale * (b.crippled ? 0.42 : 1.0);
+        // Subject Zero Boss Phase II Enrage Overdrive transition (<= 55% HP)
+        if (b.kind === EnemyKind.Boss && !b.bossEnraged && computeBossPhase(b.hp, b.maxHp) === 2) {
+          b.bossEnraged = true;
+          b.alerted = true;
+          b.suspicion = 1;
+          b.flinch = 0.85;
+          b.slamCooldown = 1.4;
+          pushCue(6, b.x, b.y + 2.2, b.z);
+          const alertR2 = 28.0 * 28.0;
+          for (let oi = 0; oi < bots.length; oi++) {
+            const ob = bots[oi];
+            if (ob.state !== 4 && (ob.x - b.x) ** 2 + (ob.z - b.z) ** 2 <= alertR2) {
+              ob.alerted = true;
+              ob.suspicion = 1;
+            }
+          }
+          if (dist < 24.0) {
+            const prox = Math.max(0.25, 1 - dist / 24.0);
+            camShake = Math.min(1.5, camShake + 0.55 * prox);
+            fovImpulse = Math.min(7.5, fovImpulse + 4.2 * prox);
+            suppression = Math.min(1.0, suppression + 0.45 * prox);
+          }
+        }
 
-        // --- ARCHETYPE SPECIAL PHASES (Brute Bull-Rush / Wall-Stun, Howler Bio-Shriek, Stalker Leap) ---
-        if (b.specialPhase === EnemySpecialPhase.BruteStunned) {
+        const bossRageSpd = b.kind === EnemyKind.Boss && b.bossEnraged ? 1.24 : 1.0;
+        const bossRageDmg = b.kind === EnemyKind.Boss && b.bossEnraged ? 1.25 : 1.0;
+        const lungeReach = arch.lungeReach;
+        const meleeDmg = Math.round(arch.meleeDamage * dmgScale * bossRageDmg);
+        const chaseSpd = arch.chaseSpeed * spdScale * bossRageSpd * (b.crippled ? 0.48 : 1.0);
+        const patrolSpd = arch.patrolSpeed * spdScale * bossRageSpd * (b.crippled ? 0.48 : 1.0);
+
+        // --- ARCHETYPE SPECIAL PHASES (ElectroStunned, Brute/Boss Bull-Rush, Wall-Stun, Howler Bio-Shriek, Stalker Leap) ---
+        if (
+          b.specialPhase === EnemySpecialPhase.BruteStunned ||
+          b.specialPhase === EnemySpecialPhase.ElectroStunned
+        ) {
           b.speed = 0;
           b.state = 0;
           b.specialTimer -= FIXED_DT;
@@ -939,11 +995,11 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           b.speed = res.moved / FIXED_DT;
 
           const postDist = Math.hypot(px - b.x, pz - b.z);
-          if (postDist <= 1.32 && isSegmentClear(b.x, b.z, px, pz, colliders, 0.16)) {
+          if (postDist <= (b.kind === EnemyKind.Boss ? 1.55 : 1.32) && isSegmentClear(b.x, b.z, px, pz, colliders, 0.16)) {
             const awayLen = postDist > 1e-4 ? postDist : 1;
             const ax = (px - b.x) / awayLen;
             const az = (pz - b.z) / awayLen;
-            const slamDmg = Math.round(38 * dmgScale);
+            const slamDmg = Math.round((b.kind === EnemyKind.Boss ? 44 : 38) * dmgScale);
             playerHp = Math.max(0, playerHp - slamDmg);
             timeSinceDmg = 0;
             damageFlash = 1.0;
@@ -1038,14 +1094,47 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           }
         } else if (
           b.alerted &&
-          b.kind === EnemyKind.Brute &&
+          b.kind === EnemyKind.Boss &&
+          b.bossEnraged &&
+          shouldBossTriggerSlam(2, dist, b.slamCooldown, clearLine)
+        ) {
+          // Subject Zero Phase II Shockwave Cleaver Ground Slam!
+          b.slamCooldown = BOSS_SLAM_COOLDOWN_SEC;
+          b.attackCooldown = 1.25;
+          b.speed = 0;
+          b.state = 2;
+          b.yaw = Math.atan2(dx, dz);
+          pushCue(7, b.x, b.y + 0.4, b.z);
+          pushEvent(SimEvKind.BotAttackStart, b.id, b.x, b.y + 1.8, b.z, dx / Math.max(0.1, dist), 0, dz / Math.max(0.1, dist), 1.6, 0);
+          if (dist <= BOSS_SLAM_RADIUS && isSegmentClear(b.x, b.z, px, pz, colliders, 0.22)) {
+            const awayLen = dist > 1e-4 ? dist : 1;
+            const ax = (px - b.x) / awayLen;
+            const az = (pz - b.z) / awayLen;
+            const falloff = Math.max(0.45, 1.0 - dist / BOSS_SLAM_RADIUS);
+            const slamDmg = Math.round(BOSS_SLAM_DAMAGE * falloff * dmgScale);
+            playerHp = Math.max(0, playerHp - slamDmg);
+            timeSinceDmg = 0;
+            damageFlash = Math.min(1.0, damageFlash + 0.9);
+            camShake = Math.min(1.6, camShake + 0.78 * falloff);
+            fovImpulse = Math.min(7.5, fovImpulse + 4.4 * falloff);
+            vx += ax * 5.8 * falloff;
+            vz += az * 5.8 * falloff;
+            hurtRoll = Math.max(-0.22, Math.min(0.22, -ax * 0.19));
+            pushEvent(SimEvKind.BotAttackHit, b.id, b.x, b.y + 0.8, b.z, -ax, 0, -az, slamDmg, 0);
+            pushEvent(SimEvKind.PlayerHurt, b.id, b.x, b.y + 0.8, b.z, ax, 0, az, 1.4, 0);
+          } else if (dist < 14.0) {
+            camShake = Math.min(1.4, camShake + 0.35 * (1 - dist / 14.0));
+          }
+        } else if (
+          b.alerted &&
+          (b.kind === EnemyKind.Brute || b.kind === EnemyKind.Boss) &&
           shouldBruteStartCharge(dist, clearLine, b.specialCooldown, b.crippled)
         ) {
           b.specialPhase = EnemySpecialPhase.BruteChargeWindup;
-          b.specialTimer = BRUTE_CHARGE_WINDUP_SEC;
+          b.specialTimer = b.kind === EnemyKind.Boss && b.bossEnraged ? BRUTE_CHARGE_WINDUP_SEC * 0.78 : BRUTE_CHARGE_WINDUP_SEC;
           b.yaw = Math.atan2(dx, dz);
           b.speed = 0;
-          pushCue(1, b.x, b.y + 1.6, b.z);
+          pushCue(1, b.x, b.y + (b.kind === EnemyKind.Boss ? 2.1 : 1.6), b.z);
           pushEvent(SimEvKind.BotAttackStart, b.id, b.x, b.y + 1.5, b.z, dx / Math.max(0.1, dist), 0, dz / Math.max(0.1, dist), 1.35, 0);
         } else if (
           b.alerted &&
@@ -1262,7 +1351,53 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     add_destructible: () => {},
     clear_bots: () => { bots.length = 0; },
     add_bot: (x, y, z, _px, _pz, byaw) => { bots.push(makeBot(bots.length, 0, x, y, z, byaw)); },
-    add_enemy: (kind, x, y, z, byaw) => { bots.push(makeBot(bots.length, kind, x, y, z, byaw)); },
+    add_enemy: (kind, x, y, z, byaw) => { bots.push(makeBot(bots.length, kind, x, y, z, byaw, false)); },
+    add_dormant_enemy: (kind, x, y, z, byaw) => { bots.push(makeBot(bots.length, kind, x, y, z, byaw, true)); },
+    deploy_ambush_bot: (kind, x, y, z, byaw) => {
+      // 1. Prefer an unused dormant reserve slot matching exact archetype (zero visual hitch)
+      let slot = bots.find((b) => b.dormantReserve && b.state === 4 && b.kind === kind);
+      // 2. Fallback: recycle a distant killed enemy of the exact same archetype (>16m from player)
+      if (!slot) {
+        slot = bots.find(
+          (b) =>
+            b.state === 4 &&
+            b.kind === kind &&
+            (b.x - px) ** 2 + (b.z - pz) ** 2 > 16.0 * 16.0
+        );
+      }
+      if (!slot) return false;
+      const arch = getEnemyArchetype(slot.kind);
+      slot.x = x;
+      slot.y = y;
+      slot.z = z;
+      slot.yaw = byaw;
+      slot.hp = arch.maxHp;
+      slot.maxHp = arch.maxHp;
+      slot.legHp = arch.legHp;
+      slot.crippled = false;
+      slot.alerted = true;
+      slot.suspicion = 1.0;
+      slot.state = 1;
+      slot.speed = 0;
+      slot.flinch = 0;
+      slot.deathProg = 0;
+      slot.lastZone = 0;
+      slot.windup = 0;
+      slot.attackCooldown = 0.5;
+      slot.attackFired = false;
+      slot.specialPhase = EnemySpecialPhase.None;
+      slot.specialTimer = 0;
+      slot.specialCooldown = 2.0;
+      slot.investigateX = px;
+      slot.investigateZ = pz;
+      slot.wpX = x;
+      slot.wpZ = z;
+      slot.navTimer = 0;
+      slot.stuckCheckX = x;
+      slot.stuckCheckZ = z;
+      slot.stuckTimer = 0;
+      return true;
+    },
     alert_enemies_in_radius: (x, _y, z, radius) => {
       const r2 = radius * radius;
       for (const b of bots) {
@@ -1321,7 +1456,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     armor_plates: () => syringes,
     set_armor_plates: (p) => { syringes = Math.min(6, p); },
     start_armor_plate: () => {
-      if (plateTimer > 0 || syringes === 0 || playerHp <= 0 || playerHp >= 99.5) return false;
+      if (plateTimer > 0 || syringes === 0 || playerHp <= 0 || playerHp >= upgradeMods.maxPlayerHp - 0.5) return false;
       plateTimer = 1.05;
       return true;
     },
@@ -1358,11 +1493,13 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         if (b.state === 4) continue;
         const dist = Math.hypot(b.x - px, b.z - pz);
         if (dist < 2.2 && isSegmentClear(px, pz, b.x, b.z, colliders, 0.16)) {
-          b.hp -= 24;
+          const meleeMult = b.specialPhase === EnemySpecialPhase.ElectroStunned ? ARC_TRAP_CRIT_MULT : 1.0;
+          b.hp -= Math.round(24 * meleeMult);
           b.alerted = true;
           b.flinch = 1;
-          const bRad = b.kind === 2 ? 0.43 : 0.35;
-          const pushed = safeKnockbackBot(b.x, b.z, d.x, d.z, 0.75, bRad, colliders);
+          const bRad = getEnemyArchetype(b.kind).radius;
+          const kbAmt = b.kind === EnemyKind.Boss ? 0.25 : 0.75;
+          const pushed = safeKnockbackBot(b.x, b.z, d.x, d.z, kbAmt, bRad, colliders);
           b.x = pushed.x;
           b.z = pushed.z;
           lastHitX = b.x; lastHitY = b.y + 1.2; lastHitZ = b.z;
@@ -1505,6 +1642,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       activeGrenades.length = 0; pendingBarrelChains.length = 0; grenadeBounceFlag = false;
       throwCooldown = 0; tinnitusLevel = 0; explosions.length = 0; curExp = null;
       playerHp = 100; syringes = difficultyMode === 'nightmare' ? 2 : 3; grenades = difficultyMode === 'nightmare' ? 2 : 4; plateTimer = 0; plateDone = false;
+      upgradeMods = computeUpgradeModifiers({ carbine: 0, sidearm: 0, shotgun: 0, conditioning: 0 });
       reloadTimer = 0; fireCooldown = 0; missionTime = 0; missionCleared = false; missionActive = true;
       shotsFired = 0; shotsHit = 0; headshots = 0; kills = 0; eventCount = 0;
       const resScale = difficultyMode === 'nightmare' ? 0.75 : 1.0;
@@ -1516,7 +1654,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       for (const br of barrels) { br.state = 0; br.hp = 35; }
       for (let i = 0; i < bots.length; i++) {
         const b = bots[i];
-        bots[i] = makeBot(b.id, b.kind, b.homeX, b.homeY, b.homeZ, 0);
+        bots[i] = makeBot(b.id, b.kind, b.homeX, b.homeY, b.homeZ, 0, b.dormantReserve);
       }
     },
     set_input: (fwd, strafe, sprint, crouch, jump, ads, lean, dyaw, dpitch) => {
@@ -1576,8 +1714,9 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         fireCooldown = 0.25;
         pushEvent(SimEvKind.DryFire, weaponKind, px, eyeY(), pz, 0, 0, 0, 1, 0);
         if (reserve[weaponKind] > 0) {
-          reloadDur = cfg.reloadSec;
-          reloadTimer = cfg.reloadSec;
+          const rSec = weaponKind === 1 ? cfg.reloadSec * upgradeMods.sidearmReloadMult : cfg.reloadSec;
+          reloadDur = rSec;
+          reloadTimer = rSec;
           autoReloadFlag = true;
           pushEvent(SimEvKind.Reload, weaponKind, px, eyeY(), pz, 0, 0, 0, 1, 0);
         }
@@ -1588,10 +1727,11 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       fireCooldown = 60 / cfg.rpm;
       muzzleFlash = cfg.muzzleFlashScale;
       expFlash = Math.max(expFlash, weaponKind === 2 ? 0.92 : weaponKind === 1 ? 0.34 : 0.48);
-      camShake = Math.min(1.4, camShake + cfg.shakeImpulse);
-      recKick = Math.min(0.16, recKick + cfg.recoilKick);
-      recRoll = (shotsFired % 2 === 0 ? 1 : -1) * (weaponKind === 2 ? 0.048 : weaponKind === 1 ? 0.016 : 0.022);
-      pitch = Math.min(1.45, pitch + cfg.recoilPitchRad);
+      const recScale = weaponKind === 0 ? upgradeMods.carbineRecoilMult : 1.0;
+      camShake = Math.min(1.4, camShake + cfg.shakeImpulse * recScale);
+      recKick = Math.min(0.16, recKick + cfg.recoilKick * recScale);
+      recRoll = (shotsFired % 2 === 0 ? 1 : -1) * (weaponKind === 2 ? 0.048 : weaponKind === 1 ? 0.016 : 0.022) * recScale;
+      pitch = Math.min(1.45, pitch + cfg.recoilPitchRad * recScale);
 
       const oy = eyeY();
       const d = aimDir();
@@ -1600,10 +1740,11 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
 
       // True dynamic aim accuracy: standing still = laser focus; moving/running = cone bloom;
       // Model 12 12G fires a devastating 10-pellet buckshot spread matching the live circular ring!
+      const effectiveSpread = weaponKind === 2 ? dynamicSpreadRad * upgradeMods.shotgunSpreadMult : dynamicSpreadRad;
       const rays =
         cfg.pelletCount > 1
-          ? buildBuckshotSpreadRays(d.x, d.y, d.z, shotsFired, adsBlend, cfg.pelletCount, dynamicSpreadRad)
-          : [applyAimDispersion(d.x, d.y, d.z, dynamicSpreadRad, shotsFired)];
+          ? buildBuckshotSpreadRays(d.x, d.y, d.z, shotsFired, adsBlend, cfg.pelletCount, effectiveSpread)
+          : [applyAimDispersion(d.x, d.y, d.z, effectiveSpread, shotsFired)];
 
       // Accumulate multi-pellet hits per bot so all pellets combine cleanly
       const botAccum = new Map<
@@ -1667,8 +1808,15 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           const { bot, zone, t } = bestBot;
           // Weapon-unique damage profiles & realistic CQB shotgun falloff
           const falloff = weaponKind === 2 ? Math.max(0.30, Math.min(1.0, 1.0 - Math.max(0, t - 9.5) / 20)) : 1.0;
-          const mult = zone === 2 ? cfg.headMult : zone === 3 ? cfg.legMult : 1.0;
-          const pelletDmg = cfg.baseDamage * mult * falloff;
+          const headMult = weaponKind === 1 ? cfg.headMult + upgradeMods.sidearmHeadMultBonus : cfg.headMult;
+          const mult = zone === 2 ? headMult : zone === 3 ? cfg.legMult : 1.0;
+          const dmgUpgrade =
+            weaponKind === 0
+              ? upgradeMods.carbineDamageMult
+              : weaponKind === 2
+                ? upgradeMods.shotgunDamageMult
+                : 1.0;
+          const pelletDmg = cfg.baseDamage * dmgUpgrade * mult * falloff;
           const existing = botAccum.get(bot);
           const hx = px + r.dx * t;
           const hy = oy + r.dy * t;
@@ -1705,9 +1853,13 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         let primaryHit: { bot: SimBot; info: { rawDmg: number; legDmg: number; bestZone: number; bestT: number; hx: number; hy: number; hz: number; rdx: number; rdy: number; rdz: number }; crippled: boolean } | null = null;
 
         for (const [bot, info] of botAccum.entries()) {
-          // Wall-stunned Brute takes 1.5x critical punishment!
+          // Electro-stunned targets take 2.0x critical damage; wall-stunned Brutes/Boss take 1.5x!
           const stunnedBonus =
-            bot.specialPhase === EnemySpecialPhase.BruteStunned ? BRUTE_STUN_DMG_MULT : 1.0;
+            bot.specialPhase === EnemySpecialPhase.ElectroStunned
+              ? ARC_TRAP_CRIT_MULT
+              : bot.specialPhase === EnemySpecialPhase.BruteStunned
+                ? BRUTE_STUN_DMG_MULT
+                : 1.0;
           // Enforce Hard Rule #1: no 1-hit kills on healthy full-HP infected
           const cappedDmg = computeShotgunDamage(info.rawDmg * stunnedBonus, bot.hp, bot.maxHp);
           bot.hp = Math.max(0, bot.hp - cappedDmg);
@@ -1805,8 +1957,9 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     reload: () => {
       const cfg = getWeaponProfile(weaponKind);
       if (reloadTimer > 0 || ammo[weaponKind] >= cfg.magSize || reserve[weaponKind] <= 0) return false;
-      reloadDur = cfg.reloadSec;
-      reloadTimer = cfg.reloadSec;
+      const rSec = weaponKind === 1 ? cfg.reloadSec * upgradeMods.sidearmReloadMult : cfg.reloadSec;
+      reloadDur = rSec;
+      reloadTimer = rSec;
       pushEvent(SimEvKind.Reload, weaponKind, px, eyeY(), pz, 0, 0, 0, 1, 0);
       return true;
     },
@@ -1853,6 +2006,14 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     muzzle_flash: () => muzzleFlash, exposure_spike: () => expFlash,
     camera_shake: () => camShake, tinnitus: () => tinnitusLevel,
     player_hp: () => playerHp, damage_flash: () => damageFlash,
+    player_max_hp: () => upgradeMods.maxPlayerHp,
+    set_upgrade_tiers: (carbine, sidearm, shotgun, conditioning) => {
+      const prevMax = upgradeMods.maxPlayerHp;
+      upgradeMods = computeUpgradeModifiers({ carbine, sidearm, shotgun, conditioning });
+      if (upgradeMods.maxPlayerHp > prevMax && playerHp > 0) {
+        playerHp = Math.min(upgradeMods.maxPlayerHp, playerHp + (upgradeMods.maxPlayerHp - prevMax));
+      }
+    },
     mission_time: () => missionTime, mission_cleared: () => missionCleared,
     shots_fired: () => shotsFired, shots_hit: () => shotsHit,
     headshots: () => headshots, kills: () => kills,
@@ -1995,6 +2156,68 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     clear_events: () => { eventCount = 0; },
     emit_world_event: (kind, id, x, y, z, dx, dy, dz, mag, zone) => {
       pushEvent(kind as SimEvKind, id, x, y, z, dx, dy, dz, mag, zone);
+    },
+    apply_arc_shock: (ax, az, radius) => {
+      let hitCount = 0;
+      for (let i = 0; i < bots.length; i++) {
+        const b = bots[i];
+        if (b.state === 4) continue;
+        const dist = Math.hypot(b.x - ax, b.z - az);
+        if (dist > radius) continue;
+        if (dist > 2.4 && !hasBlastLineOfSight(ax, 1.45, az, b.x, b.y + 1.15, b.z, colliders)) continue;
+        const isHeavy = b.kind === EnemyKind.Brute || b.kind === EnemyKind.Boss;
+        const { damage, stunSec } = computeArcShockImpact(dist, isHeavy, b.hp, b.maxHp);
+        if (damage <= 0) continue;
+        b.hp = Math.max(0, b.hp - damage);
+        b.alerted = true;
+        b.suspicion = 1;
+        b.flinch = 1.0;
+        b.windup = 0;
+        b.specialPhase = EnemySpecialPhase.ElectroStunned;
+        b.specialTimer = stunSec;
+        b.lastZone = 1;
+        hitCount++;
+        const invD = dist > 1e-4 ? 1 / dist : 1;
+        const dx = (b.x - ax) * invD;
+        const dz = (b.z - az) * invD;
+        pushEvent(SimEvKind.BotHit, b.id, b.x, b.y + 1.25, b.z, dx, 0.35, dz, Math.min(2.0, damage / 42), 1);
+        if (b.hp <= 0) {
+          b.state = 4;
+          kills++;
+          pushEvent(SimEvKind.BotKilled, b.id, b.x, b.y + 1.15, b.z, dx, 0.35, dz, 1.5, 1);
+        }
+      }
+      // Subtle shockwave tremor for player if close to arc relay
+      const pDist = Math.hypot(px - ax, pz - az);
+      if (pDist < 12.0) {
+        const prox = 1 - pDist / 12.0;
+        camShake = Math.min(1.4, camShake + 0.28 * prox);
+        expFlash = Math.max(expFlash, 0.36 * prox);
+      }
+      return hitCount;
+    },
+    boss_index: () => bots.findIndex((b) => b.kind === EnemyKind.Boss),
+    boss_hp: () => {
+      const b = bots.find((x) => x.kind === EnemyKind.Boss);
+      return b ? b.hp : 0;
+    },
+    boss_max_hp: () => {
+      const b = bots.find((x) => x.kind === EnemyKind.Boss);
+      return b ? b.maxHp : BOSS_MAX_HP;
+    },
+    boss_engaged: () => {
+      const b = bots.find((x) => x.kind === EnemyKind.Boss);
+      if (!b || b.state === 4) return false;
+      const dist = Math.hypot(px - b.x, pz - b.z);
+      return b.alerted || dist < 17.5 || pz < -33.5;
+    },
+    boss_enraged: () => {
+      const b = bots.find((x) => x.kind === EnemyKind.Boss);
+      return Boolean(b && b.state !== 4 && b.bossEnraged);
+    },
+    boss_stunned: () => {
+      const b = bots.find((x) => x.kind === EnemyKind.Boss);
+      return Boolean(b && b.state !== 4 && b.specialPhase === EnemySpecialPhase.ElectroStunned);
     },
   };
 

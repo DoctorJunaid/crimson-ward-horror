@@ -2046,3 +2046,289 @@ body.touch-mode .hud-toast {
     bottom: max(162px, calc(env(safe-area-inset-bottom) + 158px));
   }
 }
+
+/* Phase 3: Containment Lockdown Extraction Countdown Banner */
+.extraction-banner {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 7px 18px 8px;
+  background: rgba(7, 8, 9, 0.88);
+  border: 1px solid rgba(184, 36, 36, 0.78);
+  border-top: 2px solid var(--crimson-bright);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.68);
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.extraction-banner.hidden {
+  display: none;
+}
+
+.extraction-banner .ext-kicker {
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  color: #e05454;
+  white-space: nowrap;
+}
+
+.extraction-banner .ext-row {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.extraction-banner .ext-timer {
+  font-size: 21px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  color: var(--bone-bright);
+}
+
+.extraction-banner .ext-dist {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: #56c978;
+}
+
+.extraction-banner.urgent {
+  border-color: #e02828;
+  background: rgba(42, 6, 8, 0.92);
+  animation: extUrgentPulse 0.7s ease-in-out infinite;
+}
+
+.extraction-banner.urgent .ext-timer {
+  color: #ff6b6b;
+}
+
+@keyframes extUrgentPulse {
+  0%, 100% { box-shadow: 0 0 12px rgba(184, 36, 36, 0.45); }
+  50% { box-shadow: 0 0 24px rgba(224, 40, 40, 0.85); }
+}
+
+body.touch-mode .extraction-banner {
+  top: max(38px, calc(env(safe-area-inset-top) + 34px));
+  padding: 4px 12px 5px;
+}
+
+body.touch-mode .extraction-banner .ext-kicker {
+  font-size: 7.5px;
+  letter-spacing: 0.14em;
+}
+
+body.touch-mode .extraction-banner .ext-timer {
+  font-size: 15px;
+}
+
+body.touch-mode .extraction-banner .ext-dist {
+  font-size: 9px;
+}
+
+/* Phase 4: Salvage Parts Indicator & Field Kit / Upgrade Bench Modal */
+.scrap-tag {
+  color: var(--amber);
+}
+
+.mob-kit-btn.ready {
+  border-color: var(--amber);
+  color: var(--amber);
+  background: rgba(201, 138, 59, 0.16);
+}
+
+.mob-kit-cnt {
+  margin-left: 3px;
+  color: var(--amber);
+  font-weight: 600;
+}
+
+.kit-frame {
+  width: min(860px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  background: rgba(9, 10, 12, 0.96);
+  border: 1px solid rgba(207, 200, 186, 0.22);
+  border-top: 2px solid var(--amber);
+  padding: 20px 24px 22px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.85);
+}
+
+.kit-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(207, 200, 186, 0.14);
+}
+
+.kit-head-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.kit-scrap-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 11px;
+  background: rgba(201, 138, 59, 0.12);
+  border: 1px solid rgba(201, 138, 59, 0.55);
+  color: var(--bone);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+}
+
+.kit-scrap-badge strong {
+  color: var(--amber);
+  font-size: 15px;
+}
+
+.kit-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px;
+}
+
+.kit-section-title {
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: var(--ash);
+  margin-bottom: 10px;
+}
+
+.kit-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.kit-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  background: rgba(18, 20, 23, 0.9);
+  border: 1px solid rgba(207, 200, 186, 0.14);
+}
+
+.kit-card.maxed {
+  border-color: rgba(86, 163, 94, 0.45);
+}
+
+.kit-card-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.kit-card-meta {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: var(--ash);
+}
+
+.kit-card-name {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: var(--bone-bright);
+}
+
+.kit-card-desc {
+  font-size: 11px;
+  color: var(--bone);
+  opacity: 0.85;
+}
+
+.kit-pips {
+  display: inline-flex;
+  gap: 4px;
+  margin-top: 3px;
+}
+
+.kit-pip {
+  width: 18px;
+  height: 4px;
+  background: rgba(207, 200, 186, 0.16);
+}
+
+.kit-pip.filled {
+  background: var(--amber);
+}
+
+.kit-action-btn {
+  flex-shrink: 0;
+  padding: 7px 11px;
+  background: rgba(140, 20, 25, 0.28);
+  border: 1px solid rgba(184, 36, 36, 0.72);
+  color: var(--bone-bright);
+  font-size: 10px;
+  letter-spacing: 0.14em;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.kit-action-btn:hover:not(:disabled) {
+  background: rgba(184, 36, 36, 0.56);
+  border-color: var(--amber);
+}
+
+.kit-action-btn:disabled {
+  opacity: 0.36;
+  cursor: not-allowed;
+  background: rgba(18, 20, 23, 0.65);
+  border-color: rgba(207, 200, 186, 0.16);
+}
+
+.kit-action-btn.maxed {
+  opacity: 0.85;
+  color: #6bd487;
+  border-color: rgba(86, 163, 94, 0.6);
+  background: rgba(34, 68, 42, 0.3);
+}
+
+@media (max-height: 460px) {
+  .kit-frame {
+    width: min(760px, 95vw);
+    max-height: 92vh;
+    padding: 10px 14px 12px;
+  }
+  .kit-head {
+    margin-bottom: 8px;
+    padding-bottom: 8px;
+  }
+  .kit-head h2 {
+    font-size: 16px;
+  }
+  .kit-columns {
+    gap: 10px;
+  }
+  .kit-list {
+    gap: 5px;
+  }
+  .kit-card {
+    padding: 6px 9px;
+  }
+  .kit-card-name {
+    font-size: 11px;
+  }
+  .kit-card-desc {
+    font-size: 9.5px;
+  }
+  .kit-action-btn {
+    padding: 5px 8px;
+    font-size: 9px;
+  }
+}
+
+

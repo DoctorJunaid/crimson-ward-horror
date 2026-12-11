@@ -14,6 +14,23 @@ import { buildBuckshotSpreadRays } from './core/shotgunBallistics.ts';
 import { SimSnapshot } from './core/simSnapshot.ts';
 import { getEnemyArchetype } from './core/enemyArchetypes.ts';
 import { shouldShowRotatePrompt } from './core/mobileViewport.ts';
+import {
+  EXTRACTION_GATE_X,
+  EXTRACTION_GATE_Z,
+  ScareDirector,
+  formatExtractionCountdown,
+  pickAmbushSpawnPoints,
+  type ScareCommand,
+} from './core/scareDirector.ts';
+import { ASYLUM_NAV_NODES } from './core/zombieNavigation.ts';
+import {
+  CRAFT_RECIPES,
+  UPGRADE_DEFS,
+  SurvivalCraftingState,
+  computeEnemySalvageDrop,
+  type CraftRecipeId,
+  type UpgradeId,
+} from './core/survivalCrafting.ts';
 import { getWeaponProfile, type WeaponId } from './core/weaponProfiles.ts';
 import { AssetStore } from './engine/assets.ts';
 import { WarehouseAudioEngine } from './engine/audio.ts';
@@ -35,6 +52,7 @@ import {
 import { AsylumMap } from './horror/asylumMap.ts';
 import { buildAsylumWorld } from './horror/asylumWorld.ts';
 import { BloodFxManager } from './horror/bloodFx.ts';
+import { SalvageManager } from './horror/salvageManager.ts';
 import { StoryManager } from './horror/storyManager.ts';
 import { ZombieManager } from './horror/zombieManager.ts';
 
@@ -116,6 +134,7 @@ async function boot(): Promise<void> {
   setBootProgress(2, 46, 'BUILDING 160M ST. JUDE ASYLUM COMPOUND...');
   const assets = new AssetStore(unified.maxAnisotropy);
   const bloodFx = await BloodFxManager.create(scene);
+  const salvage = new SalvageManager(scene);
   const world = await buildAsylumWorld(scene, sim, assets, bloodFx);
   const story = await StoryManager.create(scene, assets, world.morgueDoorColliderId);
 
@@ -199,6 +218,9 @@ async function boot(): Promise<void> {
   const tapesEl = document.getElementById('hud-tapes')!;
   const clockEl = document.getElementById('hud-clock')!;
   const fpsEl = document.getElementById('hud-fps')!;
+  const extractionBannerEl = document.getElementById('hud-extraction-banner')!;
+  const extTimerEl = document.getElementById('ext-timer')!;
+  const extDistEl = document.getElementById('ext-dist')!;
   const stealthEyeEl = document.getElementById('hud-stealth-eye')!;
   const stealthEyeLabel = document.getElementById('stealth-eye-label')!;
   const crosshair = document.getElementById('crosshair')!;
@@ -217,6 +239,7 @@ async function boot(): Promise<void> {
   const staminaFillEl = document.getElementById('stamina-fill')!;
   const syringesEl = document.getElementById('hud-syringes')!;
   const grenadesEl = document.getElementById('hud-grenades')!;
+  const scrapEl = document.getElementById('hud-scrap')!;
   const actionStatusEl = document.getElementById('hud-action-status')!;
   const weaponEl = document.getElementById('hud-weapon')!;
   const weaponRoleEl = document.getElementById('hud-weapon-role')!;
@@ -250,7 +273,14 @@ async function boot(): Promise<void> {
 
   const journalOverlay = document.getElementById('journal-overlay')!;
   const journalEntries = document.getElementById('journal-entries')!;
+  const kitOverlay = document.getElementById('kit-overlay')!;
+  const kitScrapVal = document.getElementById('kit-scrap-val')!;
+  const kitCloseBtn = document.getElementById('kit-close-btn')!;
+  const kitCraftList = document.getElementById('kit-craft-list')!;
+  const kitUpgradeList = document.getElementById('kit-upgrade-list')!;
   const deathScreen = document.getElementById('death-screen')!;
+  const deathKicker = document.getElementById('death-kicker')!;
+  const deathTitle = document.getElementById('death-title')!;
   const deathTime = document.getElementById('death-time')!;
   const deathKills = document.getElementById('death-kills')!;
   const deathTapes = document.getElementById('death-tapes')!;
@@ -269,6 +299,8 @@ async function boot(): Promise<void> {
   const camRig = new CameraRig(settings.baseFov);
   const dynamicAim = new DynamicAimController();
   const hudTelemetry = new HudTelemetry();
+  const scareDirector = new ScareDirector();
+  const crafting = new SurvivalCraftingState();
 
   const arcPath = (r: number, startDeg: number, endDeg: number) => {
     const a0 = (startDeg * Math.PI) / 180;
@@ -348,6 +380,7 @@ async function boot(): Promise<void> {
   let hasEnteredOnce = virtualPlaying;
   let chapterOver = false;
   let journalOpen = false;
+  let kitOpen = false;
   let toastTimer = 0;
   let bloodDropsOverlay = 0;
   let prevGrenadeCount = sim.grenade_count();
@@ -397,10 +430,108 @@ async function boot(): Promise<void> {
     journalOpen = open;
     journalOverlay.classList.toggle('hidden', !open);
     if (open) {
+      kitOpen = false;
+      kitOverlay.classList.add('hidden');
       renderJournal();
       input.releaseLock();
     }
   };
+
+  const renderKitModal = () => {
+    kitScrapVal.textContent = String(crafting.scrap);
+    kitCraftList.innerHTML = CRAFT_RECIPES.map((r) => {
+      const can = crafting.canCraft(r.id);
+      return `<div class="kit-card">
+        <div class="kit-card-info">
+          <div class="kit-card-name">${r.label}</div>
+          <div class="kit-card-desc">${r.detail}</div>
+        </div>
+        <button class="kit-action-btn mono" data-craft="${r.id}" type="button"${can ? '' : ' disabled'}>CRAFT (${r.cost})</button>
+      </div>`;
+    }).join('');
+
+    kitUpgradeList.innerHTML = UPGRADE_DEFS.map((u) => {
+      const tier = crafting.tiers[u.id];
+      const nextCost = crafting.getNextUpgradeCost(u.id);
+      const can = crafting.canUpgrade(u.id);
+      const isMax = nextCost === null;
+      const desc = isMax
+        ? `MAXED · ${u.tierEffects[u.maxTier - 1]}`
+        : `TIER ${tier + 1}: ${u.tierEffects[tier]}`;
+      const pips = Array.from({ length: u.maxTier }, (_, idx) =>
+        `<span class="kit-pip${idx < tier ? ' filled' : ''}"></span>`
+      ).join('');
+      return `<div class="kit-card${isMax ? ' maxed' : ''}">
+        <div class="kit-card-info">
+          <div class="kit-card-meta mono">${u.slotTag}</div>
+          <div class="kit-card-name">${u.label}</div>
+          <div class="kit-card-desc">${desc}</div>
+          <div class="kit-pips">${pips}</div>
+        </div>
+        <button class="kit-action-btn mono${isMax ? ' maxed' : ''}" data-upgrade="${u.id}" type="button"${!can ? ' disabled' : ''}>${isMax ? 'MAXED' : `INSTALL (${nextCost})`}</button>
+      </div>`;
+    }).join('');
+  };
+
+  const setKitOpen = (open: boolean) => {
+    kitOpen = open;
+    kitOverlay.classList.toggle('hidden', !open);
+    if (open) {
+      journalOpen = false;
+      journalOverlay.classList.add('hidden');
+      renderKitModal();
+      input.releaseLock();
+    }
+  };
+
+  kitCraftList.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-craft]');
+    if (!btn || btn.disabled) return;
+    const id = btn.dataset.craft as CraftRecipeId;
+    const crafted = crafting.tryCraft(id);
+    if (!crafted) return;
+    if (id === 'craft_syringe') {
+      sim.set_armor_plates(Math.min(6, sim.armor_plates() + crafted.amount));
+    } else if (id === 'craft_frag') {
+      sim.add_ammo_and_bombs(0, crafted.amount);
+    } else if (id === 'craft_ammo_556') {
+      sim.add_weapon_ammo(0, crafted.amount);
+    } else if (id === 'craft_ammo_12g') {
+      sim.add_weapon_ammo(2, crafted.amount);
+    }
+    audio.playCraftComplete(false);
+    showToast(`CRAFTED ${crafted.label}`, 2.2);
+    renderKitModal();
+  });
+
+  kitUpgradeList.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-upgrade]');
+    if (!btn || btn.disabled) return;
+    const id = btn.dataset.upgrade as UpgradeId;
+    const res = crafting.tryUpgrade(id);
+    if (!res) return;
+    sim.set_upgrade_tiers?.(
+      crafting.tiers.carbine_comp,
+      crafting.tiers.sidearm_hp,
+      crafting.tiers.shotgun_choke,
+      crafting.tiers.trauma_kit
+    );
+    audio.playCraftComplete(true);
+    showToast(`${res.def.label} — TIER ${res.newTier} INSTALLED`, 2.6);
+    renderKitModal();
+  });
+
+  kitCloseBtn.addEventListener('click', () => {
+    setKitOpen(false);
+    if (!virtualPlaying && !settings.touchControls) input.requestLock();
+  });
+
+  kitOverlay.addEventListener('click', (e) => {
+    if (e.target === kitOverlay) {
+      setKitOpen(false);
+      if (!virtualPlaying && !settings.touchControls) input.requestLock();
+    }
+  });
 
   const restartChapter = (keepPaused = false) => {
     chapterOver = false;
@@ -409,9 +540,18 @@ async function boot(): Promise<void> {
     lastCrouch = false;
     lastZoneName = '';
     deathScreen.classList.add('hidden');
+    deathKicker.textContent = 'SIGNAL SEVERED';
+    deathTitle.textContent = 'YOU ARE DEAD';
     debriefScreen.classList.add('hidden');
+    extractionBannerEl.classList.add('hidden');
+    extractionBannerEl.classList.remove('urgent');
+    scareDirector.reset();
+    crafting.reset();
+    salvage.reset();
+    world.setExtractionAlert(false);
     blueprint.setOpen(false);
     setJournalOpen(false);
+    setKitOpen(false);
 
     sim.set_difficulty?.(settings.difficulty);
     sim.reset();
@@ -470,6 +610,7 @@ async function boot(): Promise<void> {
       crouchToggle: settings.crouchToggle,
       invertY: settings.invertY,
     });
+    audio.setMobileMode(settings.touchControls || unified.isMobileGpu);
     audio.setVolumes(settings.masterVol, settings.sfxVol, settings.ambienceVol);
     letterTop.classList.toggle('hidden', !settings.letterbox);
     letterBottom.classList.toggle('hidden', !settings.letterbox);
@@ -627,6 +768,59 @@ async function boot(): Promise<void> {
     return true;
   };
 
+  const executeScareCommands = (cmds: ScareCommand[]) => {
+    for (const cmd of cmds) {
+      if (cmd.type === 'blackout') {
+        world.triggerBlackout(cmd.durationSec);
+        audio.playPowerBlackout();
+        camRig.addTrauma(cmd.reason === 'breaker' ? 0.34 : 0.14);
+      } else if (cmd.type === 'phantom_audio') {
+        const ang = snap.camYaw + cmd.offsetAngleRad;
+        const sx = snap.camX - Math.sin(ang) * cmd.dist;
+        const sz = snap.camZ - Math.cos(ang) * cmd.dist;
+        audio.playPhantomScare(cmd.kind, sx, snap.camY, sz);
+      } else if (cmd.type === 'flashlight_sputter') {
+        audio.playFlashlightClick();
+      } else if (cmd.type === 'klaxon_pulse') {
+        audio.playExtractionKlaxon();
+      } else if (cmd.type === 'ambush_wave') {
+        const pts = pickAmbushSpawnPoints(
+          cmd.anchorX,
+          cmd.anchorZ,
+          cmd.biasTargetX,
+          cmd.biasTargetZ,
+          ASYLUM_NAV_NODES,
+          cmd.kinds.length
+        );
+        let deployed = 0;
+        for (let i = 0; i < Math.min(pts.length, cmd.kinds.length); i++) {
+          const pt = pts[i];
+          const faceYaw = Math.atan2(snap.camX - pt.x, snap.camZ - pt.z);
+          if (sim.deploy_ambush_bot?.(cmd.kinds[i], pt.x, 0, pt.z, faceYaw)) {
+            deployed++;
+          }
+        }
+        sim.alert_enemies_in_radius(snap.camX, 0, snap.camZ, 48.0);
+        if (deployed > 0) {
+          audio.playHorrorSting();
+        }
+      } else if (cmd.type === 'extraction_failed') {
+        chapterOver = true;
+        virtualPlaying = false;
+        world.setExtractionAlert(false);
+        extractionBannerEl.classList.add('hidden');
+        document.body.dataset.state = 'gameover';
+        input.releaseLock();
+        deathKicker.textContent = 'PERIMETER SEALED';
+        deathTitle.textContent = 'CONTAINMENT LOCKDOWN';
+        deathTime.textContent = formatTimer(runElapsed);
+        deathKills.textContent = String(sim.kills());
+        deathTapes.textContent = `${story.collectedTapeCount()} / ${story.tapes.length}`;
+        deathScreen.classList.remove('hidden');
+      }
+    }
+  };
+
   const inputCallbacks: InputCallbacks = {
     onFire: fireShot,
     onReload: () => {
@@ -650,15 +844,30 @@ async function boot(): Promise<void> {
       );
       if (res.kind !== 'none') {
         input.suppressRightLean(260);
-        showToast(`${res.headline} — ${res.detail}`, 3.5);
+        showToast(`${res.headline} — ${res.detail}`, 3.8);
         if (res.powerSurge) {
           world.triggerPowerSurge();
           camRig.addTrauma(0.24);
           audio.playHorrorSting();
         }
+        if (res.kind === 'breaker' && res.breakerKey) {
+          const scareCmds = scareDirector.onBreakerActivated(
+            res.breakerKey,
+            snap.camX,
+            snap.camZ,
+            settings.difficulty === 'nightmare'
+          );
+          if (res.breakerKey === 'C') {
+            world.setExtractionAlert(true);
+          }
+          executeScareCommands(scareCmds);
+        }
       }
       if (res.kind === 'extract') {
         chapterOver = true;
+        scareDirector.reset();
+        world.setExtractionAlert(false);
+        extractionBannerEl.classList.add('hidden');
         input.releaseLock();
         careerStats = recordSoloRun(careerStats, {
           cleared: true,
@@ -687,8 +896,13 @@ async function boot(): Promise<void> {
       }
     },
     onToggleJournal: () => {
-      if (!chapterOver && hasEnteredOnce) {
+      if (!chapterOver && (hasEnteredOnce || virtualPlaying)) {
         setJournalOpen(!journalOpen);
+      }
+    },
+    onToggleKit: () => {
+      if (!chapterOver && (hasEnteredOnce || virtualPlaying)) {
+        setKitOpen(!kitOpen);
       }
     },
     onArmorPlate: () => {
@@ -764,8 +978,9 @@ async function boot(): Promise<void> {
         deployScreen.classList.add('hidden');
         hud.classList.remove('hidden');
         setJournalOpen(false);
+        setKitOpen(false);
         document.body.dataset.state = 'playing';
-      } else if (!chapterOver && !journalOpen && !virtualPlaying) {
+      } else if (!chapterOver && !journalOpen && !kitOpen && !virtualPlaying) {
         deployBtnLabel.textContent = hasEnteredOnce ? 'RESUME NIGHTMARE' : 'ENTER THE COMPOUND';
         restartMenuBtn.classList.toggle('hidden', !hasEnteredOnce);
         deployScreen.classList.remove('hidden');
@@ -866,11 +1081,13 @@ async function boot(): Promise<void> {
   };
 
   rotateEnterBtn?.addEventListener('click', () => {
+    audio.ensureRunning();
     void enterMobileFullscreenAndLandscape().finally(() => {
       syncViewportSize(true);
     });
   });
   rotateDismissBtn?.addEventListener('click', () => {
+    audio.ensureRunning();
     rotateGateDismissed = true;
     rotateGateEl?.classList.add('hidden');
     void enterMobileFullscreenAndLandscape();
@@ -881,6 +1098,7 @@ async function boot(): Promise<void> {
     onInteract: () => inputCallbacks.onInteract(),
     onToggleFlashlight: () => inputCallbacks.onToggleFlashlight(),
     onToggleMap: () => inputCallbacks.onToggleMapExpand(),
+    onToggleKit: () => inputCallbacks.onToggleKit(),
     onHeal: () => inputCallbacks.onArmorPlate(),
     onGrenade: () => inputCallbacks.onThrowGrenade(),
     onMelee: () => inputCallbacks.onMelee(),
@@ -970,6 +1188,8 @@ async function boot(): Promise<void> {
   });
 
   const startOrResumeGame = async () => {
+    // Unlock Web Audio synchronously FIRST inside the click gesture (before fullscreen/orientation lock)
+    audio.ensureRunning();
     setActiveDrawer(null);
     deployBtn.blur();
     if (settings.touchControls) {
@@ -1054,6 +1274,23 @@ async function boot(): Promise<void> {
   document.addEventListener('fullscreenchange', scheduleViewportSync);
   window.visualViewport?.addEventListener('resize', () => syncViewportSize(false));
 
+  // Global non-blocking audio unlock & auto-resume on ANY user gesture, tab return, or fullscreen transition
+  const resumeAudioOnGesture = () => {
+    audio.ensureRunning();
+  };
+  window.addEventListener('pointerdown', resumeAudioOnGesture, { capture: true, passive: true });
+  window.addEventListener('touchstart', resumeAudioOnGesture, { capture: true, passive: true });
+  window.addEventListener('keydown', resumeAudioOnGesture, { capture: true, passive: true });
+  window.addEventListener('click', resumeAudioOnGesture, { capture: true, passive: true });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') {
+      audio.ensureRunning();
+    }
+  });
+  document.addEventListener('fullscreenchange', () => {
+    audio.ensureRunning();
+  });
+
   // Lazy fullscreen handshake on first touch inside gameplay if URL bar reappeared
   window.addEventListener(
     'pointerdown',
@@ -1103,6 +1340,9 @@ async function boot(): Promise<void> {
       sim.set_player_pose(18.8, 0, -11.9, -Math.PI / 2);
     } else if (spawnPose === 'stealth') {
       sim.set_player_pose(0.0, 0, -22.65, Math.PI);
+    } else if (spawnPose === 'extraction') {
+      story.unlockForExtractionPose(sim);
+      sim.set_player_pose(0.0, 0, -65.4, 0.0);
     }
   } else {
     bootScreen.classList.add('fade-out');
@@ -1153,7 +1393,7 @@ async function boot(): Promise<void> {
       fpsTimer = 0;
     }
 
-    const playingActive = (input.isLocked() || virtualPlaying) && !chapterOver && !journalOpen;
+    const playingActive = (input.isLocked() || virtualPlaying) && !chapterOver && !journalOpen && !kitOpen;
     if (hitstopTimer > 0) {
       hitstopTimer = Math.max(0, hitstopTimer - dt);
     }
@@ -1186,6 +1426,25 @@ async function boot(): Promise<void> {
       }
       if (sim.take_spot_sting?.()) {
         audio.playHorrorSting();
+        // Spatialize the spotting infected's feral alert shriek from the nearest active bot
+        let bestDist = Infinity;
+        let sx = snap.camX - Math.sin(snap.camYaw) * 6;
+        let sz = snap.camZ - Math.cos(snap.camYaw) * 6;
+        let sKind = 0;
+        const bCount = sim.bot_count();
+        for (let i = 0; i < bCount; i++) {
+          if (sim.bot_hp(i) <= 0) continue;
+          const bx = sim.bot_x(i);
+          const bz = sim.bot_z(i);
+          const d = Math.hypot(bx - snap.camX, bz - snap.camZ);
+          if (d < bestDist) {
+            bestDist = d;
+            sx = bx;
+            sz = bz;
+            sKind = sim.bot_kind(i);
+          }
+        }
+        audio.playZombieSpotScream(sx, 1.5, sz, sKind);
       }
     }
 
@@ -1210,6 +1469,7 @@ async function boot(): Promise<void> {
         audio.playHowlerShriek(cx, cy, cz, false);
         showToast('BIO-SHRIEK — NEARBY INFECTED ALERTED!', 2.5);
       } else if (cueCode === 5) {
+        audio.playHowlerInterrupt(cx, cy, cz);
         triggerHitMarker(false, 'head');
         showToast('HOWLER SHRIEK INTERRUPTED!', 2.0);
       }
@@ -1293,10 +1553,15 @@ async function boot(): Promise<void> {
         },
         onBotKilled: (ev) => {
           zombies.handleBotKilled(ev, bloodFx);
+          const killedKind = sim.bot_kind(ev.id | 0);
+          audio.playZombieDeathScream(ev.x, ev.y, ev.z, killedKind, ev.zone === 2);
+          const dropAmt = computeEnemySalvageDrop(killedKind, ev.zone === 2, ev.mag >= 1.2);
+          salvage.spawnDrop(ev.x, ev.z, dropAmt);
         },
         onBotAttackStart: (ev) => {
           zombies.handleBotAttackStart(ev);
-          if (playingActive) audio.playZombieAttack(ev.x, ev.y, ev.z, 0, false);
+          const atkKind = sim.bot_kind(ev.id | 0);
+          if (playingActive) audio.playZombieAttack(ev.x, ev.y, ev.z, atkKind, false);
         },
       }
     );
@@ -1327,11 +1592,36 @@ async function boot(): Promise<void> {
       deathScreen.classList.remove('hidden');
     }
 
-    // Flashlight battery drain & sputter
+    // Phase 3 Scare Director & Containment Lockdown Climax tick
+    if (playingActive) {
+      const playerIndoors =
+        (Math.abs(snap.camX) < 56 && snap.camZ <= 2 && snap.camZ >= -28) ||
+        (Math.abs(snap.camX) < 17 && snap.camZ < -28 && snap.camZ >= -52);
+      const scareCmds = scareDirector.update({
+        dt,
+        playerHp: snap.playerHp,
+        flashlightBattery: story.battery,
+        flashlightOn: viewmodel.isFlashlightEnabled(),
+        indoors: playerIndoors,
+        stealthState: sim.stealth_state?.() ?? 0,
+        nearestThreatDist: sim.nearest_alert_bot_dist?.() ?? 999,
+        playerX: snap.camX,
+        playerZ: snap.camZ,
+        isNightmare: settings.difficulty === 'nightmare',
+        extracted: story.extracted,
+      });
+      if (scareCmds.length > 0) {
+        executeScareCommands(scareCmds);
+      }
+    }
+
+    // Flashlight battery drain & EMI sputter
     const batFactor = playingActive
       ? story.update(dt, elapsedSec, viewmodel.isFlashlightEnabled())
       : 1.0;
-    viewmodel.setFlashlightBatteryFactor(batFactor);
+    viewmodel.setFlashlightBatteryFactor(
+      batFactor * scareDirector.getFlashlightEmiFactor(elapsedSec)
+    );
 
     // Camera & World updates
     const { showViewmodel } = camRig.update({
@@ -1368,7 +1658,7 @@ async function boot(): Promise<void> {
       elapsedSec,
       {
         onZombieAttack: (zx, zy, zz, kind) => {
-          if (playingActive) audio.playZombieGroan(zx, zy, zz, kind, false);
+          if (playingActive) audio.playZombieAttack(zx, zy, zz, kind, false);
         },
         onZombieFootstep: (zx, zy, zz) => {
           audio.playRemoteFootstep(zx, zy, zz, false, false);
@@ -1381,6 +1671,13 @@ async function boot(): Promise<void> {
     );
 
     bloodFx.update(dt);
+    if (playingActive) {
+      salvage.update(dt, elapsedSec, snap.camX, snap.camZ, (amount) => {
+        crafting.addScrap(amount);
+        audio.playSalvagePickup();
+        showToast(`+${amount} SALVAGE PARTS (${crafting.scrap} TOTAL · [B] KIT)`, 2.0);
+      });
+    }
     ballistics.update(dt, {
       onCasingBounce: (cx, cy, cz, intensity) => {
         audio.playCasingBounce(cx, cy, cz, intensity);
@@ -1457,13 +1754,15 @@ async function boot(): Promise<void> {
       tapesEl.textContent = `TAPES ${story.collectedTapeCount()}/${story.tapes.length}`;
       clockEl.textContent = formatClock(runElapsed);
 
+      const maxHpVal = sim.player_max_hp?.() ?? 100;
       const hpVal = Math.max(0, Math.round(snap.playerHp));
+      const hpPct = Math.min(100, (hpVal / Math.max(1, maxHpVal)) * 100);
       hpNumEl.textContent = String(hpVal);
-      hpFillEl.style.width = `${hpVal}%`;
-      if (hpVal < hpGhostValue) {
-        hpGhostValue = Math.max(hpVal, hpGhostValue - dt * 18);
+      hpFillEl.style.width = `${hpPct.toFixed(1)}%`;
+      if (hpPct < hpGhostValue) {
+        hpGhostValue = Math.max(hpPct, hpGhostValue - dt * 18);
       } else {
-        hpGhostValue = hpVal;
+        hpGhostValue = hpPct;
       }
       hpGhostEl.style.width = `${hpGhostValue.toFixed(1)}%`;
 
@@ -1578,13 +1877,34 @@ async function boot(): Promise<void> {
         grenadeWarnEl.classList.add('hidden');
       }
 
+      scrapEl.textContent = `[B] KIT · ${crafting.scrap} SCRAP`;
+      document.body.dataset.scrap = String(crafting.scrap);
       mobileControls.syncHud({
         weaponKind: wKind,
         syringes: snap.armorPlates,
         grenades: prevGrenadeCount,
         flashlightOn: viewmodel.isFlashlightEnabled(),
         interactPrompt: takedownPrompt || prompt,
+        scrap: crafting.scrap,
+        canAffordKit: crafting.hasAffordableAction(),
       });
+
+      if (scareDirector.extractionActive && !story.extracted && !chapterOver) {
+        extractionBannerEl.classList.remove('hidden');
+        extractionBannerEl.classList.toggle('urgent', scareDirector.extractionRemainingSec <= 20.0);
+        extTimerEl.textContent = formatExtractionCountdown(scareDirector.extractionRemainingSec);
+        const gateDist = Math.round(
+          Math.hypot(snap.camX - EXTRACTION_GATE_X, snap.camZ - EXTRACTION_GATE_Z)
+        );
+        extDistEl.textContent = `${gateDist}M SOUTH`;
+      } else {
+        extractionBannerEl.classList.add('hidden');
+      }
+      document.body.dataset.extraction = scareDirector.extractionActive ? 'active' : 'off';
+      document.body.dataset.activeBots = String(sim.active_bot_count());
+      const audioDiag = audio.getDiagnostics();
+      document.body.dataset.audioState = audioDiag.state;
+      document.body.dataset.audioCutoff = String(audioDiag.cutoffHz);
 
       if (toastTimer > 0) {
         toastTimer = Math.max(0, toastTimer - dt);
