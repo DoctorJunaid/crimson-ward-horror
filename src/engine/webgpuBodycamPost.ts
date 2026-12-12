@@ -33,6 +33,12 @@ export class WebGpuBodycamPostPipeline {
   private readonly uDistortion = uniform(1);
   private readonly uGrain = uniform(1);
   private readonly uAspect = uniform(window.innerWidth / Math.max(1, window.innerHeight));
+  private readonly uTexelSize = uniform(
+    new THREE.Vector2(
+      1 / Math.max(1, Math.floor(window.innerWidth * (window.devicePixelRatio || 1))),
+      1 / Math.max(1, Math.floor(window.innerHeight * (window.devicePixelRatio || 1)))
+    )
+  );
   private failed = false;
 
   constructor(
@@ -44,6 +50,7 @@ export class WebGpuBodycamPostPipeline {
     // Prevent WebGPU PostProcessing from double-tonemapping & double-gamma-darkening our graded sRGB output
     this.post.outputColorTransform = false;
     const scenePass = pass(scene, camera);
+    scenePass.setResolutionScale(1);
 
     const screenUv = uv();
     const centered = screenUv.mul(2.0).sub(1.0);
@@ -55,22 +62,32 @@ export class WebGpuBodycamPostPipeline {
       .mul(r.negate().mul(2.2).exp())
       .mul(this.uShockwave)
       .mul(0.014);
-    const barrel = float(1.0).add(float(0.048).mul(this.uDistortion).mul(r2)).add(wave);
+    const barrel = float(1.0).add(float(0.036).mul(this.uDistortion).mul(r2)).add(wave);
     const warpedUv = clamp(centered.mul(barrel).mul(0.5).add(0.5), 0.001, 0.999);
 
     const caOffset = centered.mul(
-      float(0.0018)
+      float(0.0007)
         .mul(this.uDistortion)
         .mul(r2)
-        .add(this.uShockwave.mul(0.0035))
-        .add(this.uSuppression.mul(0.0024).mul(r2))
+        .add(this.uShockwave.mul(0.0028))
+        .add(this.uSuppression.mul(0.0020).mul(r2))
     );
 
     const tex = scenePass.getTextureNode('output');
     const colR = tex.sample(clamp(warpedUv.add(caOffset), 0.001, 0.999)).r;
     const colG = tex.sample(warpedUv).g;
     const colB = tex.sample(clamp(warpedUv.sub(caOffset), 0.001, 0.999)).b;
-    const hdr = vec3(colR, colG, colB).mul(float(1.28).add(this.uExposureSpike.mul(0.42)));
+    const baseHdr = vec3(colR, colG, colB);
+
+    // 5-tap Contrast-Adaptive Sharpening to eliminate barrel-warp bilinear softening on WebGPU
+    const nTap = tex.sample(clamp(warpedUv.add(vec2(0.0, this.uTexelSize.y)), 0.001, 0.999)).rgb;
+    const sTap = tex.sample(clamp(warpedUv.sub(vec2(0.0, this.uTexelSize.y)), 0.001, 0.999)).rgb;
+    const eTap = tex.sample(clamp(warpedUv.add(vec2(this.uTexelSize.x, 0.0)), 0.001, 0.999)).rgb;
+    const wTap = tex.sample(clamp(warpedUv.sub(vec2(this.uTexelSize.x, 0.0)), 0.001, 0.999)).rgb;
+    const avgNbr = nTap.add(sTap).add(eTap).add(wTap).mul(0.25);
+    const detail = clamp(baseHdr.sub(avgNbr), vec3(-0.22), vec3(0.22));
+    const sharpHdr = baseHdr.add(detail.mul(0.48)).max(vec3(0.0));
+    const hdr = sharpHdr.mul(float(1.28).add(this.uExposureSpike.mul(0.42)));
 
     // ACES Filmic curve + single sRGB gamma transform matching WebGL2 and Fast preset luminance
     const acesNum = hdr.mul(hdr.mul(2.51).add(0.03));
@@ -95,8 +112,11 @@ export class WebGpuBodycamPostPipeline {
     this.post.outputNode = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
   }
 
-  resize(width: number, height: number, _dpr: number): void {
+  resize(width: number, height: number, dpr: number): void {
+    const pw = Math.max(1, Math.floor(width * dpr));
+    const ph = Math.max(1, Math.floor(height * dpr));
     this.uAspect.value = width / Math.max(1, height);
+    this.uTexelSize.value.set(1 / pw, 1 / ph);
   }
 
   render(

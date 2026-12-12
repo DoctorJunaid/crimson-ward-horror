@@ -125,6 +125,12 @@
             <span id="deploy-btn-label">ENTER THE COMPOUND</span>
           </button>
 
+          <button id="mode-toggle-btn" class="ew-nav-item" type="button">
+            <span class="ew-slash" aria-hidden="true"></span>
+            <span>OPERATION MODE</span>
+            <span id="mode-val" class="ew-nav-meta mono">STORY</span>
+          </button>
+
           <button id="difficulty-toggle-btn" class="ew-nav-item" type="button">
             <span class="ew-slash" aria-hidden="true"></span>
             <span>DIFFICULTY</span>
@@ -143,13 +149,22 @@
           </button>
         </nav>
 
+        <!-- Challenge Modifiers Strip (stackable for Story & Ward Survival) -->
+        <div id="modifier-strip" class="modifier-strip mono" role="group" aria-label="Challenge Modifiers">
+          <span class="mod-label">MODIFIERS</span>
+          <button class="mod-toggle" data-mod="blackout" type="button">BLACKOUT</button>
+          <button class="mod-toggle" data-mod="sidearm_only" type="button">SIDEARM ONLY</button>
+          <button class="mod-toggle" data-mod="glass_cannon" type="button">GLASS CANNON</button>
+        </div>
+
         <p id="difficulty-desc" class="title-briefing">
           No rescue team answered the 02:14 distress signal. Restore Breakers A &amp; B to unseal the North Morgue, power the generator yard, and survive back to extraction.
         </p>
 
         <div class="title-record mono">
-          <span>BEST EXTRACTION</span>
-          <span id="best-time-val">--:--.-</span>
+          <span class="record-pair"><span>BEST EXTRACTION</span> <strong id="best-time-val">--:--.-</strong></span>
+          <span class="record-sep" aria-hidden="true">&middot;</span>
+          <span class="record-pair"><span>WARD SURVIVAL</span> <strong id="best-endless-val">W0 &middot; 0</strong></span>
         </div>
 
         <!-- Clean Proportional Optics & Audio Panel -->
@@ -218,7 +233,7 @@
 
       <!-- Flat Borderless Bottom Control Line -->
       <div class="title-controls-strip mono">
-        WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; RMB Aim &nbsp;&middot;&nbsp; 1-3 Weapons &nbsp;&middot;&nbsp; G Frag &nbsp;&middot;&nbsp; F Lamp &nbsp;&middot;&nbsp; V Syringe &nbsp;&middot;&nbsp; E Interact &nbsp;&middot;&nbsp; M Map
+        WASD Move &nbsp;&middot;&nbsp; Shift Sprint &nbsp;&middot;&nbsp; LMB Fire &nbsp;&middot;&nbsp; RMB Aim &nbsp;&middot;&nbsp; 1-4 Weapons &nbsp;&middot;&nbsp; X 180° Turn &nbsp;&middot;&nbsp; H Fire Shells &nbsp;&middot;&nbsp; G Frag &nbsp;&middot;&nbsp; F Lamp &nbsp;&middot;&nbsp; V Syringe &nbsp;&middot;&nbsp; E Interact
       </div>
     </div>
 
@@ -272,6 +287,26 @@
           <div id="boss-hp-fill" class="boss-hp-fill"></div>
           <div class="boss-phase-notch" aria-hidden="true"></div>
         </div>
+      </div>
+
+      <!-- Setpiece: North Morgue Hydraulic Holdout & Power Blackout Banner -->
+      <div id="hud-holdout-banner" class="holdout-banner hidden mono" role="status" aria-live="polite">
+        <div id="holdout-kicker" class="holdout-kicker">HYDRAULIC BULKHEAD OVERRIDE &mdash; HOLD POSITION</div>
+        <div class="holdout-row">
+          <div class="holdout-track"><div id="holdout-fill" class="holdout-fill"></div></div>
+          <span id="holdout-timer" class="holdout-timer">20.0s</span>
+        </div>
+      </div>
+
+      <!-- Endless Ward Survival HUD Bar -->
+      <div id="hud-endless-bar" class="endless-bar hidden mono" role="status" aria-live="polite">
+        <div class="endless-cell"><span class="endless-cap">WAVE</span><strong id="endless-wave">1</strong></div>
+        <div class="endless-sep" aria-hidden="true"></div>
+        <div class="endless-cell"><span class="endless-cap">HOSTILES</span><strong id="endless-rem">0</strong></div>
+        <div class="endless-sep" aria-hidden="true"></div>
+        <div class="endless-cell"><span class="endless-cap">SCORE</span><strong id="endless-score">0</strong></div>
+        <div class="endless-sep" aria-hidden="true"></div>
+        <div class="endless-cell"><span class="endless-cap">COMBO</span><strong id="endless-combo" class="combo-val">1x</strong></div>
       </div>
 
       <!-- Diegetic Evil Within Stealth Eye Indicator (visible when crouched or sensing danger) -->
@@ -404,6 +439,7 @@
           <span id="slot-0" class="wslot active">1 M4A1</span>
           <span id="slot-1" class="wslot">2 PM</span>
           <span id="slot-2" class="wslot">3 12G</span>
+          <span id="slot-3" class="wslot hidden">4 .357</span>
         </div>
         <div class="weapon-header">
           <span id="hud-weapon-role" class="weapon-role mono">FULL-AUTO CARBINE</span>
@@ -413,6 +449,10 @@
         <div id="hud-ammo" class="ammo-readout mono">
           <span id="ammo-cur">24</span><span class="ammo-sep">/</span><span id="ammo-res">48</span>
         </div>
+        <div id="hud-incendiary" class="incendiary-row mono hidden">
+          <span id="hud-incendiary-label">[H] DRAGON'S BREATH</span>
+          <strong id="hud-incendiary-cnt">0</strong>
+        </div>
         <div class="battery-row mono">
           <span id="hud-flashlight">[F] LAMP ON</span>
           <span id="hud-battery">100%</span>
@@ -420,7 +460,7 @@
       </div>
 
       <div id="hud-keyhints" class="hud-keyhints mono">
-        1-3 Weapon &middot; B Field Kit &middot; C Stealth &middot; T Takedown &middot; G Frag &middot; F Lamp &middot; V Syringe &middot; E Interact &middot; M Map
+        1-4 Weapon &middot; X 180° &middot; H Fire 12G &middot; B Kit &middot; C Stealth &middot; T Finisher &middot; G Frag &middot; F Lamp &middot; V Syringe &middot; E Interact
       </div>
 
       <!-- PUBG Mobile-Style Ergonomic Multi-Touch Control Overlay -->
@@ -510,6 +550,9 @@
               <path d="M5 19L19 5M14 5h5v5M7 13l4 4" />
             </svg>
           </button>
+          <button id="mob-turn180-btn" class="mob-btn mob-turn180 mono" type="button" aria-label="180 Quick Turn">
+            180°
+          </button>
           <!-- Large Primary Fire Trigger (supports drag-to-aim while holding fire, PUBG style!) -->
           <button id="mob-fire-btn" class="mob-btn mob-fire-primary" type="button" aria-label="Fire Weapon">
             <svg viewBox="0 0 32 32" width="30" height="30" fill="none" stroke="currentColor" stroke-width="2">
@@ -533,6 +576,10 @@
           <button class="mob-wslot" data-wslot="2" type="button">
             <span class="mob-wname">12G</span>
             <span class="mob-wtype">PUMP</span>
+          </button>
+          <button class="mob-wslot hidden" data-wslot="3" type="button">
+            <span class="mob-wname">.357</span>
+            <span class="mob-wtype">MAG</span>
           </button>
         </div>
       </div>
@@ -591,6 +638,41 @@
             <div class="kit-section-title mono">WEAPON &amp; TRAUMA UPGRADES</div>
             <div id="kit-upgrade-list" class="kit-list"></div>
           </section>
+        </div>
+      </div>
+    </div>
+
+    <!-- Supply Safe Combination Keypad Modal -->
+    <div id="safe-modal" class="modal-backdrop hidden" role="dialog" aria-label="St. Jude Combination Safe">
+      <div class="safe-frame">
+        <div class="modal-head">
+          <div>
+            <div id="safe-location" class="kicker">SECURITY LOCKBOX &middot; ENTER 3-DIGIT CODE</div>
+            <h2 id="safe-title">ADMINISTRATION SAFE</h2>
+          </div>
+          <button id="safe-close-btn" class="drawer-close mono" type="button">CLOSE [ESC]</button>
+        </div>
+        <div id="safe-clue-box" class="safe-clue-box">
+          <div class="safe-clue-label mono">RECOVERED CLUE</div>
+          <p id="safe-clue-text">No code note recovered yet. Search nearby plaques or cassette dossiers.</p>
+        </div>
+        <div class="safe-led-wrap mono">
+          <div id="safe-display" class="safe-display">_ _ _</div>
+          <div id="safe-feedback" class="safe-feedback">AWAITING COMBINATION</div>
+        </div>
+        <div class="safe-keypad mono" role="group" aria-label="Combination Keypad">
+          <button class="safe-key" data-digit="1" type="button">1</button>
+          <button class="safe-key" data-digit="2" type="button">2</button>
+          <button class="safe-key" data-digit="3" type="button">3</button>
+          <button class="safe-key" data-digit="4" type="button">4</button>
+          <button class="safe-key" data-digit="5" type="button">5</button>
+          <button class="safe-key" data-digit="6" type="button">6</button>
+          <button class="safe-key" data-digit="7" type="button">7</button>
+          <button class="safe-key" data-digit="8" type="button">8</button>
+          <button class="safe-key" data-digit="9" type="button">9</button>
+          <button id="safe-clear-btn" class="safe-key safe-key-fn" type="button">CLR</button>
+          <button class="safe-key" data-digit="0" type="button">0</button>
+          <button id="safe-submit-btn" class="safe-key safe-key-ok" type="button">OPEN</button>
         </div>
       </div>
     </div>

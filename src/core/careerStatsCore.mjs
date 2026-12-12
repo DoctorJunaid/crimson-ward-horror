@@ -8,6 +8,8 @@ export function getDefaultCareerStats() {
     soloClears: 0,
     bestSoloClearSec: null,
     bestStreak: 0,
+    bestEndlessWave: 0,
+    bestEndlessScore: 0,
   };
 }
 
@@ -38,6 +40,8 @@ export function loadCareerStats() {
           ? parsed.bestSoloClearSec
           : null,
       bestStreak: toSafeCount(parsed.bestStreak, 0),
+      bestEndlessWave: toSafeCount(parsed.bestEndlessWave, 0),
+      bestEndlessScore: toSafeCount(parsed.bestEndlessScore, 0),
     };
   } catch {
     return def;
@@ -71,6 +75,19 @@ export function recordSoloRun(stats, run) {
     soloClears: stats.soloClears + (cleared ? 1 : 0),
     bestSoloClearSec,
     bestStreak: Math.max(stats.bestStreak, toSafeCount(run.maxStreak, 0)),
+    bestEndlessWave: toSafeCount(stats.bestEndlessWave, 0),
+    bestEndlessScore: toSafeCount(stats.bestEndlessScore, 0),
+  };
+}
+
+export function recordEndlessRun(stats, run) {
+  return {
+    ...stats,
+    totalKills: stats.totalKills + toSafeCount(run.kills, 0),
+    totalHeadshots: stats.totalHeadshots + toSafeCount(run.headshots, 0),
+    bestStreak: Math.max(stats.bestStreak, toSafeCount(run.maxCombo, 0)),
+    bestEndlessWave: Math.max(toSafeCount(stats.bestEndlessWave, 0), toSafeCount(run.wave, 0)),
+    bestEndlessScore: Math.max(toSafeCount(stats.bestEndlessScore, 0), toSafeCount(run.score, 0)),
   };
 }
 

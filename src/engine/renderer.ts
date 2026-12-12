@@ -95,14 +95,19 @@ export async function createUnifiedRenderer(
         const syncSize = (w: number, h: number) => {
           lastCssW = w;
           lastCssH = h;
+          const nativeDpr = window.devicePixelRatio || 1;
           const metrics = computeViewportMetrics(
             w,
             h,
-            window.devicePixelRatio || 1,
+            nativeDpr,
             activePresetCfg.dprCap,
             false
           );
-          currentDpr = Math.max(0.65, Number((metrics.effectiveDpr * resScale).toFixed(3)));
+          const minNativeDpr = Math.min(nativeDpr, 1.0);
+          currentDpr = Math.max(
+            minNativeDpr,
+            Number((metrics.effectiveDpr * resScale).toFixed(3))
+          );
           webgpu.setPixelRatio(currentDpr);
           webgpu.setSize(metrics.cssWidth, metrics.cssHeight, false);
         };
@@ -120,12 +125,12 @@ export async function createUnifiedRenderer(
           backendName,
           isSoftwareGl: false,
           isMobileGpu: false,
-          maxAnisotropy: 8,
+          maxAnisotropy: 16,
           webglRenderer: null,
           webgpuRenderer: webgpu,
           getPixelRatio: () => currentDpr,
           setResolutionScale(scale: number) {
-            const clamped = Math.max(0.7, Math.min(1.0, scale));
+            const clamped = Math.max(0.88, Math.min(1.0, scale));
             if (Math.abs(clamped - resScale) < 0.01) return;
             resScale = clamped;
             syncSize(lastCssW, lastCssH);
@@ -155,7 +160,7 @@ export async function createUnifiedRenderer(
 
   const webgl = new THREE.WebGLRenderer({
     canvas,
-    antialias: !isSoftwareGl && !isMobileGpu && cfg.antialias,
+    antialias: !isSoftwareGl && cfg.antialias,
     powerPreference: 'high-performance',
     stencil: false,
     depth: true,
@@ -177,17 +182,19 @@ export async function createUnifiedRenderer(
   const syncSize = (w: number, h: number) => {
     lastCssW = w;
     lastCssH = h;
+    const nativeDpr = isSoftwareGl ? 1 : window.devicePixelRatio || 1;
     const mobileFast = isMobileGpu && activePresetCfg.id === 'Fast';
     const metrics = computeViewportMetrics(
       w,
       h,
-      isSoftwareGl ? 1 : window.devicePixelRatio || 1,
+      nativeDpr,
       isSoftwareGl ? 1 : activePresetCfg.dprCap,
       mobileFast
     );
+    const minNativeDpr = Math.min(nativeDpr, 1.0);
     currentDpr = isSoftwareGl
       ? 1
-      : Math.max(0.62, Number((metrics.effectiveDpr * resScale).toFixed(3)));
+      : Math.max(minNativeDpr, Number((metrics.effectiveDpr * resScale).toFixed(3)));
     webgl.setPixelRatio(currentDpr);
     webgl.setSize(metrics.cssWidth, metrics.cssHeight, false);
   };
@@ -210,14 +217,14 @@ export async function createUnifiedRenderer(
     maxAnisotropy: isSoftwareGl
       ? 1
       : isMobileGpu
-        ? Math.min(2, webgl.capabilities.getMaxAnisotropy())
-        : Math.min(8, webgl.capabilities.getMaxAnisotropy()),
+        ? Math.min(8, webgl.capabilities.getMaxAnisotropy())
+        : Math.min(16, webgl.capabilities.getMaxAnisotropy()),
     webglRenderer: webgl,
     webgpuRenderer: null,
     getPixelRatio: () => currentDpr,
     setResolutionScale(scale: number) {
       if (isSoftwareGl) return;
-      const clamped = Math.max(0.7, Math.min(1.0, scale));
+      const clamped = Math.max(0.88, Math.min(1.0, scale));
       if (Math.abs(clamped - resScale) < 0.01) return;
       resScale = clamped;
       syncSize(lastCssW, lastCssH);

@@ -12,8 +12,10 @@ export interface InputCallbacks {
   onArmorPlate(): void;
   onThrowGrenade(): void;
   onMelee(): void;
+  onQuickTurn(): void;
+  onToggleIncendiary(): void;
   onInspect(): void;
-  onSwitchWeapon(kind: 0 | 1 | 2): void;
+  onSwitchWeapon(kind: 0 | 1 | 2 | 3): void;
   onCycleWeapon(delta: 1 | -1): void;
   onRestart(): void;
   onUnstuck(): void;
@@ -258,6 +260,10 @@ export class TacticalInput {
       this.crouchToggled = false;
     }
 
+    if (document.body.classList.contains('safe-modal-open')) {
+      return;
+    }
+
     if (e.code === 'KeyR') this.callbacks.onReload();
     else if (e.code === 'KeyE') this.callbacks.onInteract();
     else if (e.code === 'KeyF') this.callbacks.onToggleFlashlight();
@@ -267,12 +273,15 @@ export class TacticalInput {
     else if (e.code === 'KeyV') this.callbacks.onArmorPlate();
     else if (e.code === 'KeyG') this.callbacks.onThrowGrenade();
     else if (e.code === 'KeyT') this.callbacks.onMelee();
+    else if (e.code === 'KeyX') this.callbacks.onQuickTurn();
+    else if (e.code === 'KeyH') this.callbacks.onToggleIncendiary();
     else if (e.code === 'KeyI') this.callbacks.onInspect();
     else if (e.code === 'KeyU') this.callbacks.onUnstuck();
     else if (e.code === 'KeyK') this.callbacks.onRestart();
     else if (e.code === 'Digit1') this.callbacks.onSwitchWeapon(0);
     else if (e.code === 'Digit2') this.callbacks.onSwitchWeapon(1);
     else if (e.code === 'Digit3') this.callbacks.onSwitchWeapon(2);
+    else if (e.code === 'Digit4') this.callbacks.onSwitchWeapon(3);
     else if (e.code === 'F1') {
       e.preventDefault();
       this.callbacks.onPreset('Photoreal');

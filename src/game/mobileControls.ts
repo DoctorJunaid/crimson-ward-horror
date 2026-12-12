@@ -10,7 +10,8 @@ export interface MobileControlCallbacks {
   onHeal(): void;
   onGrenade(): void;
   onMelee(): void;
-  onSwitchWeapon(kind: 0 | 1 | 2): void;
+  onQuickTurn(): void;
+  onSwitchWeapon(kind: 0 | 1 | 2 | 3): void;
   onPause(): void;
   onToggleFullscreen(): void;
 }
@@ -45,6 +46,7 @@ export class MobileTouchControls {
   private readonly mapBtn: HTMLButtonElement;
   private readonly kitBtn: HTMLButtonElement | null;
   private readonly kitCntEl: HTMLElement | null;
+  private readonly quickTurnBtn: HTMLButtonElement | null;
   private readonly pauseBtn: HTMLButtonElement;
   private readonly fsBtn: HTMLButtonElement | null;
   private readonly useBtn: HTMLButtonElement;
@@ -93,6 +95,7 @@ export class MobileTouchControls {
     this.mapBtn = document.getElementById('mob-map-btn') as HTMLButtonElement;
     this.kitBtn = document.getElementById('mob-kit-btn') as HTMLButtonElement | null;
     this.kitCntEl = document.getElementById('mob-kit-cnt');
+    this.quickTurnBtn = document.getElementById('mob-turn180-btn') as HTMLButtonElement | null;
     this.pauseBtn = document.getElementById('mob-pause-btn') as HTMLButtonElement;
     this.fsBtn = document.getElementById('mob-fs-btn') as HTMLButtonElement | null;
     this.useBtn = document.getElementById('mob-use-btn') as HTMLButtonElement;
@@ -143,6 +146,7 @@ export class MobileTouchControls {
     interactPrompt: string | null;
     scrap?: number;
     canAffordKit?: boolean;
+    magnumUnlocked?: boolean;
   }): void {
     if (!this.enabled) return;
     this.healCntEl.textContent = String(state.syringes);
@@ -157,7 +161,12 @@ export class MobileTouchControls {
     this.crouchBtn.classList.toggle('active', this.input.isTouchCrouch());
 
     for (let i = 0; i < this.weaponBtns.length; i++) {
-      this.weaponBtns[i].classList.toggle('active', i === state.weaponKind);
+      const btn = this.weaponBtns[i];
+      const slot = Number(btn.dataset.wslot ?? i);
+      if (slot === 3) {
+        btn.classList.toggle('hidden', !state.magnumUnlocked);
+      }
+      btn.classList.toggle('active', slot === state.weaponKind);
     }
 
     if (state.interactPrompt) {
@@ -366,6 +375,9 @@ export class MobileTouchControls {
     if (this.kitBtn) {
       bindTap(this.kitBtn, () => this.callbacks.onToggleKit());
     }
+    if (this.quickTurnBtn) {
+      bindTap(this.quickTurnBtn, () => this.callbacks.onQuickTurn());
+    }
     bindTap(this.useBtn, () => this.callbacks.onInteract());
     bindTap(this.pauseBtn, () => this.callbacks.onPause());
     if (this.fsBtn) {
@@ -374,7 +386,7 @@ export class MobileTouchControls {
 
     for (const btn of this.weaponBtns) {
       bindTap(btn, () => {
-        const slot = Number(btn.dataset.wslot ?? 0) as 0 | 1 | 2;
+        const slot = Number(btn.dataset.wslot ?? 0) as 0 | 1 | 2 | 3;
         this.callbacks.onSwitchWeapon(slot);
       });
     }

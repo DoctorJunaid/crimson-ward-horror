@@ -2,7 +2,9 @@ export type CraftRecipeId =
   | 'craft_syringe'
   | 'craft_frag'
   | 'craft_ammo_556'
-  | 'craft_ammo_12g';
+  | 'craft_ammo_12g'
+  | 'craft_dragons_breath'
+  | 'craft_ammo_357';
 
 export type UpgradeId =
   | 'carbine_comp'
@@ -68,6 +70,20 @@ export const CRAFT_RECIPES: readonly CraftRecipeDef[] = [
     detail: '+8 Model 12 Shells',
     cost: 2,
     amount: 8,
+  },
+  {
+    id: 'craft_dragons_breath',
+    label: 'DRAGON’S BREATH 12G',
+    detail: '+6 Incendiary Shells (Ignites Enemies & Oil)',
+    cost: 4,
+    amount: 6,
+  },
+  {
+    id: 'craft_ammo_357',
+    label: '.357 MAGNUM CARTRIDGES',
+    detail: '+12 M357 Revolver Rounds',
+    cost: 3,
+    amount: 12,
   },
 ];
 

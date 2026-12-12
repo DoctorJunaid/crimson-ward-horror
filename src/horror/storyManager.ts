@@ -44,6 +44,7 @@ export interface StoryInteractResult {
   tape?: TapeLogDef;
   powerSurge?: boolean;
   breakerKey?: 'A' | 'B' | 'C';
+  morgueHoldoutStart?: boolean;
 }
 
 export interface ZoneDispatch {
@@ -393,6 +394,13 @@ export class StoryManager {
     }
   }
 
+  completeMorgueHoldout(sim: SimEngineHandle, audio?: WarehouseAudioEngine): void {
+    if (this.morgueDoorOpen) return;
+    this.morgueDoorOpen = true;
+    sim.set_collider_enabled(this.morgueDoorColliderId, false);
+    audio?.playGateUnlock();
+  }
+
   onEnterZone(zoneName: string): void {
     if (this.visitedZones.has(zoneName)) return;
     this.visitedZones.add(zoneName);
@@ -500,17 +508,16 @@ export class StoryManager {
         audio.playBreakerSwitch();
         sim.alert_enemies_in_radius(px, 0, pz, 28.0);
 
-        // Auto-unseal North Morgue when A & B are both active
+        // Trigger 20-second hydraulic bulkhead holdout when Breakers A & B are both online
         if (this.breakers[0].activated && this.breakers[1].activated && !this.morgueDoorOpen) {
-          this.morgueDoorOpen = true;
-          sim.set_collider_enabled(this.morgueDoorColliderId, false);
           audio.playGateUnlock();
           return {
             kind: 'breaker',
             breakerKey: b.key,
-            headline: `${b.label} ONLINE`,
-            detail: 'Morgue bulkhead unsealed. Breach North Wing and restore Breaker C.',
+            headline: `${b.label} ONLINE — HYDRAULICS ENGAGED`,
+            detail: 'Morgue bulkhead grinding open (20s) — hold off incoming infected!',
             powerSurge: true,
+            morgueHoldoutStart: true,
           };
         }
 

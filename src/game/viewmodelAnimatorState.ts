@@ -12,8 +12,8 @@ export interface ViewmodelAnimCommand {
 
 export interface ViewmodelAnimatorSnapshot {
   mode: ViewmodelAnimMode;
-  activeKind: 0 | 1 | 2;
-  pendingKind: (0 | 1 | 2) | null;
+  activeKind: 0 | 1 | 2 | 3;
+  pendingKind: (0 | 1 | 2 | 3) | null;
   activeClip: ViewmodelClipName;
   stateTimer: number;
 }
@@ -33,8 +33,8 @@ const CLIP_DURATIONS_SEC: Record<ViewmodelClipName, number> = {
  */
 export class ViewmodelAnimatorState {
   mode: ViewmodelAnimMode = 'draw';
-  activeKind: 0 | 1 | 2 = 0;
-  pendingKind: (0 | 1 | 2) | null = null;
+  activeKind: 0 | 1 | 2 | 3 = 0;
+  pendingKind: (0 | 1 | 2 | 3) | null = null;
   activeClip: ViewmodelClipName = 'Draw';
   stateTimer = 0.55;
 
@@ -58,7 +58,7 @@ export class ViewmodelAnimatorState {
   }
 
   onInitialEquip(kind: number): ViewmodelAnimCommand {
-    const k = Math.max(0, Math.min(2, kind | 0)) as 0 | 1 | 2;
+    const k = Math.max(0, Math.min(3, kind | 0)) as 0 | 1 | 2 | 3;
     this.activeKind = k;
     this.pendingKind = null;
     this.mode = 'draw';
@@ -74,7 +74,7 @@ export class ViewmodelAnimatorState {
   }
 
   onWeaponSwitch(nextKind: number): ViewmodelAnimCommand | null {
-    const k = Math.max(0, Math.min(2, nextKind | 0)) as 0 | 1 | 2;
+    const k = Math.max(0, Math.min(3, nextKind | 0)) as 0 | 1 | 2 | 3;
     if (k === this.activeKind && this.pendingKind === null) {
       return null;
     }
@@ -95,12 +95,12 @@ export class ViewmodelAnimatorState {
   }
 
   onShot(weaponKind: number): ViewmodelAnimCommand {
-    const k = Math.max(0, Math.min(2, weaponKind | 0)) as 0 | 1 | 2;
+    const k = Math.max(0, Math.min(3, weaponKind | 0)) as 0 | 1 | 2 | 3;
     this.activeKind = k;
     this.pendingKind = null;
     this.mode = 'fire';
     this.activeClip = 'Fire';
-    const timeScale = k === 2 ? 0.72 : k === 1 ? 1.65 : 1.5;
+    const timeScale = k === 2 ? 0.72 : k === 3 ? 0.92 : k === 1 ? 1.65 : 1.5;
     this.stateTimer = Math.min(0.55, this.clipDurations.Fire / timeScale);
     return {
       clip: 'Fire',
@@ -130,7 +130,7 @@ export class ViewmodelAnimatorState {
   }
 
   step(dt: number, isSimReloading: boolean): {
-    swapVisualKindTo: (0 | 1 | 2) | null;
+    swapVisualKindTo: (0 | 1 | 2 | 3) | null;
     command: ViewmodelAnimCommand | null;
   } {
     const safeDt = Math.max(0, Math.min(0.1, dt));

@@ -504,6 +504,139 @@ function normalizeWeaponAttachment(
   return holder;
 }
 
+/**
+ * Multi-part composite M357 Magnum 6-inch Revolver (Slot 4 unlockable):
+ * brushed satin steel ventilated barrel, rotating 6-chamber fluted cylinder,
+ * hammer spur, full underlug, and checkered walnut grip with left-hand IK anchor.
+ */
+function buildCompositeMagnum(): {
+  group: THREE.Group;
+  cylinder: THREE.Group;
+  leftHandAnchor: THREE.Object3D;
+} {
+  const g = new THREE.Group();
+  const brushedSteel = new THREE.MeshStandardMaterial({
+    color: 0x9aa2ab,
+    roughness: 0.28,
+    metalness: 0.88,
+  });
+  const darkSteel = new THREE.MeshStandardMaterial({
+    color: 0x262a30,
+    roughness: 0.42,
+    metalness: 0.82,
+  });
+  const walnut = new THREE.MeshStandardMaterial({
+    map: createWalnutTexture(),
+    color: 0x6b3e24,
+    roughness: 0.68,
+    metalness: 0.06,
+  });
+  const tritiumAmber = new THREE.MeshBasicMaterial({ color: 0xe8a445 });
+
+  // Main frame + recoil shield
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.056, 0.115), brushedSteel);
+  frame.position.set(0, 0.012, -0.025);
+  g.add(frame);
+
+  // Top strap over cylinder
+  const topStrap = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.014, 0.095), brushedSteel);
+  topStrap.position.set(0, 0.044, -0.048);
+  g.add(topStrap);
+
+  // Heavy 6-inch ventilated rib barrel + full underlug shroud
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.185, 14), brushedSteel);
+  barrel.rotation.x = Math.PI / 2;
+  barrel.position.set(0, 0.034, -0.175);
+  g.add(barrel);
+
+  const bore = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.014, 10), darkSteel);
+  bore.rotation.x = Math.PI / 2;
+  bore.position.set(0, 0.034, -0.264);
+  g.add(bore);
+
+  const underlug = new THREE.Mesh(new THREE.BoxGeometry(0.019, 0.024, 0.176), brushedSteel);
+  underlug.position.set(0, 0.017, -0.172);
+  g.add(underlug);
+
+  const topRib = new THREE.Mesh(new THREE.BoxGeometry(0.015, 0.012, 0.182), darkSteel);
+  topRib.position.set(0, 0.048, -0.175);
+  g.add(topRib);
+
+  // Ventilated rib cutouts (3 dark vent slots)
+  for (const vz of [-0.125, -0.172, -0.218]) {
+    const vent = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.006, 0.028), darkSteel);
+    vent.position.set(0, 0.044, vz);
+    g.add(vent);
+  }
+
+  // Front ramp sight + glowing tritium amber pip & rear notch sight
+  const frontRamp = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.016, 0.022), darkSteel);
+  frontRamp.position.set(0, 0.058, -0.252);
+  g.add(frontRamp);
+  const frontPip = new THREE.Mesh(new THREE.BoxGeometry(0.004, 0.006, 0.004), tritiumAmber);
+  frontPip.position.set(0, 0.062, -0.242);
+  g.add(frontPip);
+
+  const rearSight = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.012, 0.014), darkSteel);
+  rearSight.position.set(0, 0.055, -0.012);
+  g.add(rearSight);
+
+  // Rotating 6-chamber fluted steel cylinder
+  const cylinder = new THREE.Group();
+  cylinder.position.set(0, 0.016, -0.052);
+  const cylDrum = new THREE.Mesh(new THREE.CylinderGeometry(0.0235, 0.0235, 0.054, 16), brushedSteel);
+  cylDrum.rotation.x = Math.PI / 2;
+  cylinder.add(cylDrum);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const flute = new THREE.Mesh(new THREE.CylinderGeometry(0.0052, 0.0052, 0.055, 8), darkSteel);
+    flute.rotation.x = Math.PI / 2;
+    flute.position.set(Math.cos(a) * 0.017, Math.sin(a) * 0.017, 0);
+    cylinder.add(flute);
+  }
+  g.add(cylinder);
+
+  // Exposed hammer spur
+  const hammer = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.024, 0.018), darkSteel);
+  hammer.position.set(0, 0.044, 0.036);
+  hammer.rotation.x = -0.35;
+  g.add(hammer);
+
+  // Trigger guard & trigger
+  const guard = new THREE.Mesh(new THREE.TorusGeometry(0.02, 0.0036, 8, 14), darkSteel);
+  guard.rotation.y = Math.PI / 2;
+  guard.position.set(0, -0.024, -0.032);
+  g.add(guard);
+  const trigger = new THREE.Mesh(new THREE.BoxGeometry(0.005, 0.022, 0.007), darkSteel);
+  trigger.position.set(0, -0.022, -0.028);
+  trigger.rotation.x = 0.25;
+  g.add(trigger);
+
+  // Heavy contoured walnut revolver grip
+  const grip = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.112, 0.052), walnut);
+  grip.position.set(0, -0.052, 0.046);
+  grip.rotation.x = -0.32;
+  g.add(grip);
+
+  const gripCap = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.012, 0.055), brushedSteel);
+  gripCap.position.set(0, -0.105, 0.064);
+  gripCap.rotation.x = -0.32;
+  g.add(gripCap);
+
+  const leftHandAnchor = new THREE.Object3D();
+  leftHandAnchor.position.set(-0.044, -0.072, 0.044);
+  g.add(leftHandAnchor);
+
+  g.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      obj.frustumCulled = false;
+      obj.castShadow = false;
+      obj.receiveShadow = true;
+    }
+  });
+  return { group: g, cylinder, leftHandAnchor };
+}
+
 export class RifleViewmodel {
   readonly rootPivot = new THREE.Group();
   readonly weaponGroup = new THREE.Group();
@@ -528,7 +661,7 @@ export class RifleViewmodel {
   private readonly animState: ViewmodelAnimatorState;
   private currentAction: THREE.AnimationAction | null = null;
 
-  // Slot 0 = M4 meshes inside rigged Main_j_049; Slot 1 = Makarov; Slot 2 = Model 12 Shotgun
+  // Slot 0 = M4 meshes inside rigged Main_j_049; Slot 1 = Makarov; Slot 2 = Model 12 Shotgun; Slot 3 = .357 Magnum
   private readonly m4WeaponMeshes: THREE.Object3D[] = [];
   private readonly makarovGroup: THREE.Group;
   private readonly makarovSlide: THREE.Group | null = null;
@@ -536,8 +669,11 @@ export class RifleViewmodel {
   private readonly shotgunGroup: THREE.Group;
   private readonly shotgunPump: THREE.Group | null = null;
   private readonly shotgunLeftHandAnchor: THREE.Object3D | null = null;
+  private readonly magnumGroup: THREE.Group;
+  private readonly magnumCylinder: THREE.Group;
+  private readonly magnumLeftHandAnchor: THREE.Object3D;
 
-  // Rigged left-arm bones for analytic 2-bone IK (Makarov two-handed grip & Model 12 pump forend)
+  // Rigged left-arm bones for analytic 2-bone IK (Makarov/Magnum two-handed grip & Model 12 pump forend)
   private readonly leftShoulderBone: THREE.Object3D | null = null;
   private readonly leftElbowBone: THREE.Object3D | null = null;
   private readonly leftWristBone: THREE.Object3D | null = null;
@@ -549,13 +685,16 @@ export class RifleViewmodel {
 
   private flashlightEnabled = false;
   private batteryScale = 1.0;
-  private activeKind: 0 | 1 | 2 = 0;
+  private activeKind: 0 | 1 | 2 | 3 = 0;
   private magDroppedThisReload = false;
   private grenadeAnimTimer = 0;
   private inspectTimer = 0;
   private pumpAnimTimer = 0;
   private pumpShellEjected = false;
   private slideKickTimer = 0;
+  private cylinderTargetAngle = 0;
+  private cylinderAngle = 0;
+  private incendiaryFlash = false;
 
   // Reusable scratch math objects for per-frame 2-bone left-arm IK (zero allocations)
   private readonly _ikS = new THREE.Vector3();
@@ -730,6 +869,16 @@ export class RifleViewmodel {
     this.shotgunGroup.position.set(0, 0.012, -0.115);
     this.shotgunGroup.visible = false;
     secondarySocket.add(this.shotgunGroup);
+
+    // Slot 3: .357 Magnum Heavy Revolver (unlockable via Foyer Safe or Endless Mode)
+    const builtMagnum = buildCompositeMagnum();
+    this.magnumGroup = builtMagnum.group;
+    this.magnumGroup.scale.setScalar(1.16);
+    this.magnumGroup.position.set(0, 0.004, 0.032);
+    this.magnumGroup.visible = false;
+    this.magnumCylinder = builtMagnum.cylinder;
+    this.magnumLeftHandAnchor = builtMagnum.leftHandAnchor;
+    secondarySocket.add(this.magnumGroup);
 
     // Epinephrine medical syringe attached directly to real rigged LeftHand bone during [V] injection
     this.plateMesh = new THREE.Group();
@@ -939,17 +1088,18 @@ export class RifleViewmodel {
     this.currentAction = nextAction;
   }
 
-  private applyVisualKind(idx: 0 | 1 | 2): void {
+  private applyVisualKind(idx: 0 | 1 | 2 | 3): void {
     this.activeKind = idx;
     for (const m of this.m4WeaponMeshes) {
       m.visible = idx === 0;
     }
     this.makarovGroup.visible = idx === 1;
     this.shotgunGroup.visible = idx === 2;
+    this.magnumGroup.visible = idx === 3;
 
-    const muzzleZ = idx === 0 ? -0.68 : idx === 1 ? -0.46 : -0.99;
-    const muzzleX = idx === 0 ? 0.065 : idx === 1 ? 0.055 : 0.065;
-    const muzzleY = idx === 0 ? -0.085 : idx === 1 ? -0.095 : -0.075;
+    const muzzleZ = idx === 0 ? -0.68 : idx === 1 ? -0.46 : idx === 3 ? -0.58 : -0.99;
+    const muzzleX = idx === 0 ? 0.065 : idx === 1 || idx === 3 ? 0.055 : 0.065;
+    const muzzleY = idx === 0 ? -0.085 : idx === 1 || idx === 3 ? -0.09 : -0.075;
     this.muzzleAnchor.position.set(muzzleX, muzzleY, muzzleZ);
     this.muzzleSprite.position.copy(this.muzzleAnchor.position);
     // Position muzzle flash light & halogen lamp cleanly ahead of the barrel crown so brass bead/barrel tip never catches a specular bloom star
@@ -964,7 +1114,7 @@ export class RifleViewmodel {
   }
 
   setWeaponKind(kind: number, immediate = false): void {
-    const idx = Math.max(0, Math.min(2, kind | 0)) as 0 | 1 | 2;
+    const idx = Math.max(0, Math.min(3, kind | 0)) as 0 | 1 | 2 | 3;
     this.inspectTimer = 0;
     if (immediate) {
       this.applyVisualKind(idx);
@@ -982,7 +1132,7 @@ export class RifleViewmodel {
   triggerReloadAnim(weaponKind?: number): void {
     const wasEmpty = this.lastKnownAmmo <= 0;
     const kind = weaponKind ?? this.activeKind;
-    const simReloadSec = kind === 2 ? 2.15 : kind === 1 ? 1.55 : 2.1;
+    const simReloadSec = kind === 2 ? 2.15 : kind === 3 ? 2.2 : kind === 1 ? 1.55 : 2.1;
     const cmd = this.animState.onReload(wasEmpty, simReloadSec);
     this.applyAnimCommand(cmd);
   }
@@ -1040,11 +1190,12 @@ export class RifleViewmodel {
     return this.flashlightEnabled;
   }
 
-  triggerShotImpulse(weaponKind: number, adsBlend: number): void {
-    const k = Math.max(0, Math.min(2, weaponKind | 0)) as 0 | 1 | 2;
+  triggerShotImpulse(weaponKind: number, adsBlend: number, incendiary = false): void {
+    const k = Math.max(0, Math.min(3, weaponKind | 0)) as 0 | 1 | 2 | 3;
     if (this.activeKind !== k) {
       this.applyVisualKind(k);
     }
+    this.incendiaryFlash = incendiary;
     const adsScale = THREE.MathUtils.lerp(1.0, 0.58, adsBlend);
     this.recZVel += FEEL_CONFIG.viewmodel.kickBackZ[k] * 14.0 * adsScale;
     this.recPitchVel += FEEL_CONFIG.viewmodel.kickPitchRad[k] * 14.0 * adsScale;
@@ -1057,6 +1208,8 @@ export class RifleViewmodel {
     } else if (k === 2) {
       this.pumpAnimTimer = 0.66;
       this.pumpShellEjected = false;
+    } else if (k === 3) {
+      this.cylinderTargetAngle += Math.PI / 3;
     }
     this.applyAnimCommand(this.animState.onShot(k));
   }
@@ -1101,6 +1254,7 @@ export class RifleViewmodel {
       for (const m of this.m4WeaponMeshes) m.visible = true;
       this.makarovGroup.visible = true;
       this.shotgunGroup.visible = true;
+      this.magnumGroup.visible = true;
       this.muzzleSprite.visible = true;
       this.muzzleMat.opacity = 0.4;
       this.muzzleLight.intensity = 10;
@@ -1288,6 +1442,10 @@ export class RifleViewmodel {
       } else {
         this.makarovSlide.position.z = this.boltLocked && this.activeKind === 1 ? 0.024 : 0;
       }
+    }
+    if (Math.abs(this.cylinderTargetAngle - this.cylinderAngle) > 0.002) {
+      this.cylinderAngle += (this.cylinderTargetAngle - this.cylinderAngle) * Math.min(1, subDt * 24);
+      this.magnumCylinder.rotation.z = this.cylinderAngle;
     }
     let pumpTiltAmt = 0;
     if (this.shotgunPump) {
@@ -1500,9 +1658,9 @@ export class RifleViewmodel {
     this.weaponGroup.position.set(px, py, pz);
     this.weaponGroup.rotation.set(rx, ry, rz);
 
-    // Apply analytic 2-bone left-arm IK so Makarov has a solid two-handed grip and Model 12 left hand racks the moving forend
+    // Apply analytic 2-bone left-arm IK so Makarov/Magnum have a solid two-handed grip and Model 12 left hand racks the moving forend
     const wantsLeftIk =
-      (this.activeKind === 1 || this.activeKind === 2) &&
+      (this.activeKind === 1 || this.activeKind === 2 || this.activeKind === 3) &&
       !params.isReloading &&
       !params.isPlating &&
       this.grenadeAnimTimer <= 0 &&
@@ -1511,7 +1669,12 @@ export class RifleViewmodel {
     const targetIk = wantsLeftIk ? 1.0 : 0.0;
     this.leftArmIkBlend += (targetIk - this.leftArmIkBlend) * Math.min(1, subDt * 18);
     if (this.leftArmIkBlend > 0.005) {
-      const anchor = this.activeKind === 1 ? this.makarovLeftHandAnchor : this.shotgunLeftHandAnchor;
+      const anchor =
+        this.activeKind === 1
+          ? this.makarovLeftHandAnchor
+          : this.activeKind === 3
+            ? this.magnumLeftHandAnchor
+            : this.shotgunLeftHandAnchor;
       if (anchor) {
         this.solveLeftArmTwoBoneIK(anchor, params.camera, this.leftArmIkBlend);
       }
@@ -1521,12 +1684,24 @@ export class RifleViewmodel {
       (params.postFxActive ? 0.38 : 0.30) * (this.flashlightEnabled ? this.batteryScale : 0);
 
     if (params.muzzleFlash > 0.02) {
-      this.muzzleLight.intensity = params.muzzleFlash * (this.activeKind === 2 ? 20.0 : 14.0);
+      const isDragon = this.incendiaryFlash && this.activeKind === 2;
+      this.muzzleLight.color.setHex(isDragon ? 0xff5a12 : 0xffb35c);
+      this.muzzleMat.color.setHex(isDragon ? 0xff7020 : 0xffffff);
+      this.muzzleLight.intensity =
+        params.muzzleFlash * (isDragon ? 32.0 : this.activeKind === 2 || this.activeKind === 3 ? 21.0 : 14.0);
       this.muzzleSprite.visible = true;
-      const flashScale = this.activeKind === 2 ? 1.12 : this.activeKind === 1 ? 0.62 : 0.86;
+      const flashScale = isDragon
+        ? 1.55
+        : this.activeKind === 2
+          ? 1.12
+          : this.activeKind === 3
+            ? 1.05
+            : this.activeKind === 1
+              ? 0.62
+              : 0.86;
       this.muzzleSprite.scale.setScalar(flashScale);
       this.muzzleSprite.rotation.z += 0.95;
-      this.muzzleMat.opacity = Math.min(0.88, params.muzzleFlash * 0.82);
+      this.muzzleMat.opacity = Math.min(0.92, params.muzzleFlash * (isDragon ? 0.96 : 0.82));
     } else {
       this.muzzleLight.intensity = 0;
       this.muzzleSprite.visible = false;

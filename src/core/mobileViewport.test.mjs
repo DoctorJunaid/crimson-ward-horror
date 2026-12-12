@@ -7,9 +7,9 @@ import {
   shouldShowRotatePrompt,
 } from './mobileViewport.ts';
 
-test('computeViewportMetrics preserves exact widescreen aspect ratio and caps mobile GPU pixel budget', () => {
+test('computeViewportMetrics preserves exact widescreen aspect ratio and caps mobile GPU pixel budget cleanly at HD', () => {
   // High-DPR modern Android phone in landscape (e.g. 915x412 @ 3x DPR)
-  const m = computeViewportMetrics(915, 412, 3.0, 0.9, true);
+  const m = computeViewportMetrics(915, 412, 3.0, 1.5, true);
   assert.equal(m.isLandscape, true);
   assert.ok(Math.abs(m.aspect - 915 / 412) < 1e-6, 'aspect ratio must exactly match CSS viewport');
   assert.ok(
@@ -17,8 +17,12 @@ test('computeViewportMetrics preserves exact widescreen aspect ratio and caps mo
     'render buffer aspect must match CSS viewport without stretching'
   );
   assert.ok(
-    m.bufferWidth * m.bufferHeight <= 680_000,
-    `mobile Fast pixel budget should stay lean for 60fps, got ${m.bufferWidth}x${m.bufferHeight}`
+    m.effectiveDpr >= 1.0,
+    `mobile effective DPR must stay >= 1.0 for crisp visuals, got ${m.effectiveDpr}`
+  );
+  assert.ok(
+    m.bufferWidth * m.bufferHeight <= 1_450_000,
+    `mobile Fast pixel budget should stay capped below 4K over-shading, got ${m.bufferWidth}x${m.bufferHeight}`
   );
 });
 

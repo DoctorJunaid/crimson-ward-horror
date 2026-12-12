@@ -37,7 +37,9 @@ export interface AsylumWorldHandle {
     breakers: { a: boolean; b: boolean; c: boolean },
     morgueDoorOpen: boolean,
     mobileFast?: boolean,
-    allowOverheadShadows?: boolean
+    allowOverheadShadows?: boolean,
+    permanentBlackout?: boolean,
+    holdoutDoorProgress?: number
   ) => void;
   getZoneName: (x: number, z: number) => string;
 }
@@ -284,7 +286,7 @@ export async function buildAsylumWorld(
   scene.environment = hdr;
   scene.environmentIntensity = 0.11;
   scene.background = new THREE.Color(0x030507);
-  const nightFog = new THREE.FogExp2(0x040609, 0.044);
+  const nightFog = new THREE.FogExp2(0x040609, 0.022);
   scene.fog = nightFog;
 
   const skyMat = new THREE.ShaderMaterial({
@@ -1383,7 +1385,9 @@ export async function buildAsylumWorld(
     breakers: { a: boolean; b: boolean; c: boolean },
     morgueDoorOpen: boolean,
     mobileFast = false,
-    allowOverheadShadows = true
+    allowOverheadShadows = true,
+    permanentBlackout = false,
+    holdoutDoorProgress = 0
   ) => {
     skyDome.position.copy(camPos);
     skyMat.uniforms.uTime.value = elapsed;
@@ -1394,11 +1398,11 @@ export async function buildAsylumWorld(
     if (blackoutTimer > 0) {
       blackoutTimer = Math.max(0, blackoutTimer - dt);
     }
-    let blackoutScale = 1.0;
+    let blackoutScale = permanentBlackout ? 0.02 : 1.0;
     if (blackoutTimer > 0) {
       // Total darkness during blackout with violent electrical spark recovery in the last 0.55s
       blackoutScale =
-        blackoutTimer < 0.55
+        blackoutTimer < 0.55 && !permanentBlackout
           ? Math.sin(blackoutTimer * 52.0) > 0.25
             ? 0.85
             : 0.03
@@ -1423,8 +1427,12 @@ export async function buildAsylumWorld(
       z.group.visible = dx * dx + dz * dz <= maxD * maxD;
     }
 
-    // 2. Swing open North Morgue door smoothly once unlocked
-    const targetAngle = morgueDoorOpen ? -1.45 : 0;
+    // 2. Swing open North Morgue door smoothly during 20s hydraulic holdout or once unlocked
+    const targetAngle = morgueDoorOpen
+      ? -1.45
+      : holdoutDoorProgress > 0
+        ? -1.45 * Math.max(0, Math.min(1, holdoutDoorProgress))
+        : 0;
     if (Math.abs(doorOpenAngle - targetAngle) > 0.001) {
       doorOpenAngle = THREE.MathUtils.lerp(doorOpenAngle, targetAngle, Math.min(1, dt * 3.5));
       morgueDoorGroup.rotation.y = doorOpenAngle;
@@ -1534,7 +1542,7 @@ export async function buildAsylumWorld(
       indoors ? 0.04 : 0.14 + lightningBoost * 0.14,
       blend
     );
-    nightFog.density = THREE.MathUtils.lerp(nightFog.density, indoors ? 0.052 : 0.038, blend);
+    nightFog.density = THREE.MathUtils.lerp(nightFog.density, indoors ? 0.026 : 0.020, blend);
 
     particleFrame = (particleFrame + 1) & 1;
     const runParticles = !mobileFast || particleFrame === 0;

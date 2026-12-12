@@ -6,9 +6,9 @@ export type DifficultyMode = 'survival' | 'nightmare';
 export function detectTouchDevice(): boolean {
   if (typeof window === 'undefined') return false;
   const coarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  const hasTouch = 'ontouchstart' in window || (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
-  const narrow = window.innerWidth <= 920;
-  return coarse || (hasTouch && narrow);
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent || '' : '';
+  const mobileUa = /Android|iPhone|iPad|iPod|Mobile|HarmonyOS/i.test(ua);
+  return coarse || mobileUa;
 }
 
 export interface PlayerSettings {
@@ -22,7 +22,7 @@ export interface PlayerSettings {
   sfxVol: number; // 0..1
   ambienceVol: number; // 0..1
   preset: GraphicsPreset;
-  weaponKind: 0 | 1 | 2;
+  weaponKind: 0 | 1 | 2 | 3;
   difficulty: DifficultyMode;
   adsToggle: boolean;
   crouchToggle: boolean;
@@ -63,14 +63,25 @@ export function loadSettings(): PlayerSettings {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return def;
-    const parsed = JSON.parse(raw) as Partial<PlayerSettings> & { mobileOptV2?: boolean };
+    const parsed = JSON.parse(raw) as Partial<PlayerSettings> & {
+      mobileOptV2?: boolean;
+      resCrispV3?: boolean;
+    };
     const isTouch = def.touchControls;
     const needsMobileUpgrade = isTouch && !parsed.mobileOptV2;
+    const needsDesktopCrispRestore = !isTouch && !parsed.resCrispV3;
     return {
       ...def,
       ...parsed,
-      preset: needsMobileUpgrade ? 'Fast' : parsed.preset ?? def.preset,
-      weaponKind: parsed.weaponKind === 1 || parsed.weaponKind === 2 ? parsed.weaponKind : 0,
+      preset: needsMobileUpgrade
+        ? 'Fast'
+        : needsDesktopCrispRestore
+          ? 'High'
+          : parsed.preset ?? def.preset,
+      weaponKind:
+        parsed.weaponKind === 1 || parsed.weaponKind === 2 || parsed.weaponKind === 3
+          ? parsed.weaponKind
+          : 0,
       difficulty: parsed.difficulty === 'nightmare' ? 'nightmare' : 'survival',
       cameraMotion:
         typeof parsed.cameraMotion === 'number'
@@ -83,8 +94,11 @@ export function loadSettings(): PlayerSettings {
       voiceSynth: parsed.voiceSynth !== false,
       letterbox: needsMobileUpgrade ? false : parsed.letterbox !== false,
       grain: needsMobileUpgrade ? false : Boolean(parsed.grain),
-      touchControls:
-        typeof parsed.touchControls === 'boolean' ? parsed.touchControls : def.touchControls,
+      touchControls: needsDesktopCrispRestore
+        ? false
+        : typeof parsed.touchControls === 'boolean'
+          ? parsed.touchControls
+          : def.touchControls,
     };
   } catch {
     return def;
@@ -93,7 +107,10 @@ export function loadSettings(): PlayerSettings {
 
 export function saveSettings(s: PlayerSettings): void {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...s, mobileOptV2: true }));
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ ...s, mobileOptV2: true, resCrispV3: true })
+    );
   } catch {
     // Ignore storage quota errors
   }

@@ -15,8 +15,8 @@ export interface PresetConfig {
 export const PRESET_CONFIGS: Record<GraphicsPreset, PresetConfig> = {
   Photoreal: {
     id: 'Photoreal',
-    dprCap: 1.5,
-    shadowMapSize: 1024,
+    dprCap: 2.5,
+    shadowMapSize: 2048,
     flashlightShadows: true,
     overheadShadows: true,
     envIntensity: 0.95,
@@ -26,7 +26,7 @@ export const PRESET_CONFIGS: Record<GraphicsPreset, PresetConfig> = {
   },
   High: {
     id: 'High',
-    dprCap: 1.15,
+    dprCap: 2.0,
     shadowMapSize: 1024,
     flashlightShadows: true,
     overheadShadows: true,
@@ -37,14 +37,14 @@ export const PRESET_CONFIGS: Record<GraphicsPreset, PresetConfig> = {
   },
   Fast: {
     id: 'Fast',
-    dprCap: 0.9,
-    shadowMapSize: 512,
+    dprCap: 1.5,
+    shadowMapSize: 1024,
     flashlightShadows: false,
     overheadShadows: false,
     envIntensity: 0.95,
     dustCount: 80,
     postFx: false,
-    antialias: false,
+    antialias: true,
   },
 };
 

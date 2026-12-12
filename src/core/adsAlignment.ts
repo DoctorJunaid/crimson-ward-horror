@@ -36,7 +36,7 @@ export interface AdsPresentationState {
   reticleStyle: 'reflex' | 'tritium' | 'bead';
 }
 
-const WEAPON_ADS_POSES: Record<0 | 1 | 2, WeaponAdsPose> = {
+const WEAPON_ADS_POSES: Record<0 | 1 | 2 | 3, WeaponAdsPose> = {
   // M4A1 5.56 Carbine: forward-seated cheek-weld + slight CQB cant so opaque carry-handle never blocks center target
   0: {
     hipX: 0.024,
@@ -76,11 +76,25 @@ const WEAPON_ADS_POSES: Record<0 | 1 | 2, WeaponAdsPose> = {
     fovZoomDeg: 13,
     reticleStyle: 'bead',
   },
+  // M357 Magnum Revolver: high-precision heavy two-handed stance with deep optical focus & clean sightline
+  3: {
+    hipX: 0.012,
+    hipY: -0.014,
+    hipZ: -0.022,
+    adsX: -0.048,
+    adsY: 0.002,
+    adsZ: -0.062,
+    adsPitchRad: -0.006,
+    adsRollRad: 0.0,
+    fovZoomDeg: 17,
+    reticleStyle: 'tritium',
+  },
 };
 
 export function getWeaponAdsPose(weaponKind: number): WeaponAdsPose {
   if (weaponKind === 1) return WEAPON_ADS_POSES[1];
   if (weaponKind === 2) return WEAPON_ADS_POSES[2];
+  if (weaponKind === 3) return WEAPON_ADS_POSES[3];
   return WEAPON_ADS_POSES[0];
 }
 

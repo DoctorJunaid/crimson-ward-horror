@@ -34,13 +34,14 @@ export function computeViewportMetrics(
 
   let effectiveDpr = Math.min(safeDpr, presetDprCap);
   if (isMobileFast) {
-    // Cap effective pixel count to ~620,000 px (~1050x590 or ~960x540) for locked 60 FPS on phones
-    const maxPixels = 620_000;
+    // Crisp HD mobile budget (~1.35M px, ~1550x870) while preventing 3x+ phone screens from over-shading 4K
+    const maxPixels = 1_350_000;
     const rawPixels = cssWidth * cssHeight * effectiveDpr * effectiveDpr;
     if (rawPixels > maxPixels) {
       effectiveDpr = Math.sqrt(maxPixels / Math.max(1, cssWidth * cssHeight));
     }
-    effectiveDpr = Math.max(0.75, Math.min(1.05, effectiveDpr));
+    const minCrispDpr = Math.min(safeDpr, Math.max(1.0, Math.min(1.25, presetDprCap)));
+    effectiveDpr = Math.max(minCrispDpr, Math.min(presetDprCap, effectiveDpr));
   }
 
   return {

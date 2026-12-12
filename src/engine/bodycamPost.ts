@@ -39,18 +39,18 @@ const FRAGMENT_SHADER = /* glsl */ `
   }
 
   vec3 sampleBloom(vec2 uv, vec3 c0) {
-    vec2 s = uTexelSize * 4.2;
+    vec2 s = uTexelSize * 2.4;
     vec3 c1 = texture2D(tDiffuse, clamp(uv + vec2(-s.x, -s.y), 0.002, 0.998)).rgb;
     vec3 c2 = texture2D(tDiffuse, clamp(uv + vec2( s.x, -s.y), 0.002, 0.998)).rgb;
     vec3 c3 = texture2D(tDiffuse, clamp(uv + vec2(-s.x,  s.y), 0.002, 0.998)).rgb;
     vec3 c4 = texture2D(tDiffuse, clamp(uv + vec2( s.x,  s.y), 0.002, 0.998)).rgb;
     vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
-    vec3 bloom = c0 * max(0.0, dot(c0, lumaW) - 0.88)
-               + c1 * max(0.0, dot(c1, lumaW) - 0.88)
-               + c2 * max(0.0, dot(c2, lumaW) - 0.88)
-               + c3 * max(0.0, dot(c3, lumaW) - 0.88)
-               + c4 * max(0.0, dot(c4, lumaW) - 0.88);
-    return bloom * 0.24;
+    vec3 bloom = c0 * max(0.0, dot(c0, lumaW) - 0.98)
+               + c1 * max(0.0, dot(c1, lumaW) - 0.98)
+               + c2 * max(0.0, dot(c2, lumaW) - 0.98)
+               + c3 * max(0.0, dot(c3, lumaW) - 0.98)
+               + c4 * max(0.0, dot(c4, lumaW) - 0.98);
+    return bloom * 0.16;
   }
 
   float screenDroplets(vec2 uv, float edgeFactor) {
@@ -74,7 +74,7 @@ const FRAGMENT_SHADER = /* glsl */ `
 
     // Tunable Axon barrel distortion + blast shockwave ripple + edge blood droplet refraction
     float wave = sin(r * 18.0 - uTime * 36.0) * exp(-r * 2.2) * uShockwave * 0.016;
-    float barrel = 1.0 + (0.052 * uDistortion) * r2 + wave;
+    float barrel = 1.0 + (0.036 * uDistortion) * r2 + wave;
     vec2 warpedUv = (centered * barrel) * 0.5 + 0.5;
 
     if (warpedUv.x < 0.0 || warpedUv.x > 1.0 || warpedUv.y < 0.0 || warpedUv.y > 1.0) {
@@ -85,13 +85,22 @@ const FRAGMENT_SHADER = /* glsl */ `
     float drop = screenDroplets(vUv, r2);
     vec2 refrUv = clamp(warpedUv + centered * drop * 0.018, 0.001, 0.999);
 
-    // Chromatic aberration amplified by suppression / low HP / shockwave
-    float caScale = 0.0020 * uDistortion * r2 + uShockwave * 0.004 + uSuppression * 0.0028 * r2;
+    // Crisp subtle chromatic aberration (keeps center sight picture razor sharp)
+    float caScale = 0.0007 * uDistortion * r2 + uShockwave * 0.0028 + uSuppression * 0.0020 * r2;
     vec2 caOffset = centered * caScale;
     float red = texture2D(tDiffuse, clamp(refrUv + caOffset, 0.001, 0.999)).r;
     float green = texture2D(tDiffuse, refrUv).g;
     float blue = texture2D(tDiffuse, clamp(refrUv - caOffset, 0.001, 0.999)).b;
     vec3 hdr = vec3(red, green, blue);
+
+    // Contrast-Adaptive Sharpening (CAS-style clamped unsharp restore to counteract bilinear warp blur)
+    vec3 nTap = texture2D(tDiffuse, clamp(refrUv + vec2(0.0, uTexelSize.y), 0.001, 0.999)).rgb;
+    vec3 sTap = texture2D(tDiffuse, clamp(refrUv - vec2(0.0, uTexelSize.y), 0.001, 0.999)).rgb;
+    vec3 eTap = texture2D(tDiffuse, clamp(refrUv + vec2(uTexelSize.x, 0.0), 0.001, 0.999)).rgb;
+    vec3 wTap = texture2D(tDiffuse, clamp(refrUv - vec2(uTexelSize.x, 0.0), 0.001, 0.999)).rgb;
+    vec3 avgNbr = (nTap + sTap + eTap + wTap) * 0.25;
+    vec3 detail = clamp(hdr - avgNbr, vec3(-0.22), vec3(0.22));
+    hdr = max(vec3(0.0), hdr + detail * 0.48);
 
     // Suppression directional blur tap on perimeter
     if (uSuppression > 0.02) {
@@ -101,7 +110,7 @@ const FRAGMENT_SHADER = /* glsl */ `
       hdr = mix(hdr, blurred, 0.45 * uSuppression);
     }
 
-    hdr += sampleBloom(refrUv, hdr) * 0.32;
+    hdr += sampleBloom(refrUv, hdr) * 0.22;
     // Calibrated to match Fast preset ACESFilmic exposure without crushing shadows
     hdr *= (1.28 + uExposureSpike * 0.42);
 
@@ -157,6 +166,7 @@ export class BodycamPostPipeline {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       depthBuffer: true,
+      samples: renderer.capabilities.isWebGL2 ? 4 : 0,
     });
 
     const geo = new THREE.PlaneGeometry(2, 2);
@@ -186,8 +196,10 @@ export class BodycamPostPipeline {
   }
 
   resize(width: number, height: number, dpr: number): void {
-    const pw = Math.max(1, Math.floor(width * dpr));
-    const ph = Math.max(1, Math.floor(height * dpr));
+    const size = new THREE.Vector2();
+    this.renderer.getDrawingBufferSize(size);
+    const pw = Math.max(1, size.x || Math.floor(width * dpr));
+    const ph = Math.max(1, size.y || Math.floor(height * dpr));
     this.target.setSize(pw, ph);
     this.material.uniforms.uAspect.value = width / Math.max(1, height);
     (this.material.uniforms.uTexelSize.value as THREE.Vector2).set(1 / pw, 1 / ph);

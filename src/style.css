@@ -429,17 +429,28 @@ body {
 }
 
 .title-record {
-  display: inline-flex;
-  gap: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
   font-size: 10.5px;
-  letter-spacing: 0.2em;
+  letter-spacing: 0.16em;
   color: var(--ash);
   padding-top: 12px;
   border-top: 1px solid var(--hairline);
 }
 
-.title-record #best-time-val {
+.title-record .record-pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
+}
+
+.title-record #best-time-val,
+.title-record #best-endless-val {
   color: var(--bone);
+  font-weight: 500;
 }
 
 /* Clean Proportional Optics & Audio Panel (Zero Deformation on Desktop & Mobile) */
@@ -2615,6 +2626,313 @@ body.touch-mode.boss-active .hud-toast {
   color: var(--bone-bright);
   margin-top: 2px;
 }
+
+/* Challenge Modifier Strip on Title Screen */
+.modifier-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0 12px;
+}
+
+.mod-label {
+  font-size: 9.5px;
+  letter-spacing: 0.16em;
+  color: var(--ash);
+  margin-right: 4px;
+}
+
+.mod-toggle {
+  padding: 4px 9px;
+  background: rgba(18, 20, 23, 0.85);
+  border: 1px solid rgba(207, 200, 186, 0.22);
+  color: var(--ash);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.12em;
+  cursor: pointer;
+  transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
+}
+
+.mod-toggle:hover {
+  border-color: rgba(207, 200, 186, 0.55);
+  color: var(--bone-bright);
+}
+
+.mod-toggle.active {
+  background: rgba(140, 20, 25, 0.34);
+  border-color: var(--crimson-bright);
+  color: var(--bone-bright);
+}
+
+.record-sep {
+  opacity: 0.4;
+  margin: 0 4px;
+}
+
+/* Dragon's Breath 12G Ammo Strip */
+.incendiary-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--ash);
+}
+
+.incendiary-row.active {
+  color: #e87a24;
+}
+
+.incendiary-row strong {
+  color: var(--amber);
+  font-weight: 500;
+}
+
+.incendiary-row.active strong {
+  color: #ff9a3c;
+}
+
+/* North Morgue Hydraulic Holdout Banner */
+.holdout-banner {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(410px, 76vw);
+  padding: 8px 14px;
+  background: rgba(12, 14, 17, 0.9);
+  border: 1px solid rgba(201, 138, 59, 0.55);
+  border-left: 3px solid var(--crimson-bright);
+  z-index: 16;
+  pointer-events: none;
+}
+
+.holdout-kicker {
+  font-size: 10px;
+  letter-spacing: 0.15em;
+  color: var(--amber);
+  margin-bottom: 6px;
+}
+
+.holdout-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.holdout-track {
+  flex: 1;
+  height: 6px;
+  background: rgba(207, 200, 186, 0.12);
+  border: 1px solid rgba(207, 200, 186, 0.2);
+  overflow: hidden;
+}
+
+.holdout-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #8c1419 0%, #c98a3b 100%);
+  transition: width 0.1s linear;
+}
+
+.holdout-timer {
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--bone-bright);
+  min-width: 44px;
+  text-align: right;
+}
+
+/* Endless Ward Survival HUD Bar */
+.endless-bar {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 6px 16px;
+  background: rgba(10, 12, 15, 0.86);
+  border: 1px solid rgba(207, 200, 186, 0.22);
+  border-top: 2px solid var(--crimson-bright);
+  z-index: 15;
+  pointer-events: none;
+}
+
+.endless-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+}
+
+.endless-cap {
+  font-size: 8.5px;
+  letter-spacing: 0.16em;
+  color: var(--ash);
+}
+
+.endless-cell strong {
+  font-size: 14px;
+  letter-spacing: 0.08em;
+  color: var(--bone-bright);
+  font-weight: 500;
+}
+
+.endless-cell .combo-val {
+  color: var(--amber);
+}
+
+.endless-sep {
+  width: 1px;
+  height: 22px;
+  background: rgba(207, 200, 186, 0.16);
+}
+
+/* Interactive Safe Combination Keypad Modal */
+.safe-frame {
+  width: min(390px, 92vw);
+  background: #0d0f12;
+  border: 1px solid rgba(207, 200, 186, 0.24);
+  border-top: 2px solid var(--amber);
+  padding: 20px 22px 22px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.85);
+}
+
+.safe-clue-box {
+  margin: 12px 0;
+  padding: 10px 12px;
+  background: #121417;
+  border-left: 2px solid var(--amber);
+}
+
+.safe-clue-label {
+  font-size: 9.5px;
+  letter-spacing: 0.15em;
+  color: var(--amber);
+  margin-bottom: 4px;
+}
+
+.safe-clue-box p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--bone);
+}
+
+.safe-led-wrap {
+  margin: 12px 0 14px;
+  padding: 10px 12px;
+  background: #070809;
+  border: 1px solid rgba(207, 200, 186, 0.18);
+  text-align: center;
+}
+
+.safe-display {
+  font-size: 28px;
+  letter-spacing: 0.34em;
+  color: var(--amber);
+  font-weight: 500;
+}
+
+.safe-feedback {
+  margin-top: 4px;
+  font-size: 9.5px;
+  letter-spacing: 0.15em;
+  color: var(--ash);
+}
+
+.safe-feedback.error {
+  color: #d94c4c;
+}
+
+.safe-feedback.ok {
+  color: #6ab572;
+}
+
+.safe-keypad {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.safe-key {
+  height: 44px;
+  background: #14171b;
+  border: 1px solid rgba(207, 200, 186, 0.22);
+  color: var(--bone-bright);
+  font-family: var(--mono);
+  font-size: 15px;
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  transition: background 0.1s ease, border-color 0.1s ease;
+}
+
+.safe-key:hover {
+  background: #1d2127;
+  border-color: rgba(207, 200, 186, 0.5);
+}
+
+.safe-key:active {
+  background: rgba(201, 138, 59, 0.22);
+}
+
+.safe-key-fn {
+  font-size: 11px;
+  color: var(--ash);
+}
+
+.safe-key-ok {
+  font-size: 11px;
+  background: rgba(140, 20, 25, 0.35);
+  border-color: var(--crimson-bright);
+  color: var(--bone-bright);
+}
+
+.safe-key-ok:hover {
+  background: rgba(168, 24, 30, 0.55);
+}
+
+/* Mobile 180-degree Quick-Turn circular button */
+.mob-turn180 {
+  right: max(154px, calc(env(safe-area-inset-right) + 150px));
+  bottom: max(54px, calc(env(safe-area-inset-bottom) + 50px));
+  width: 38px;
+  height: 38px;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  font-weight: 500;
+}
+
+@media (max-height: 460px) {
+  .endless-bar {
+    top: 6px;
+    gap: 8px;
+    padding: 4px 10px;
+  }
+  .endless-cell strong {
+    font-size: 11px;
+  }
+  .holdout-banner {
+    top: 40px;
+    width: min(300px, 50vw);
+    padding: 5px 10px;
+  }
+  .modifier-strip {
+    margin: 2px 0 6px;
+    gap: 4px;
+  }
+  .mod-toggle {
+    padding: 3px 6px;
+    font-size: 8.5px;
+  }
+}
+
 
 
 

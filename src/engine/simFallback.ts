@@ -123,6 +123,8 @@ interface SimBot {
   dormantReserve: boolean;
   bossEnraged: boolean;
   slamCooldown: number;
+  burnTimer: number;
+  staggerTimer: number;
 }
 
 interface SimBarrel {
@@ -308,8 +310,28 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
   let inpLean = 0;
 
   let weaponKind = 0;
-  const ammo = [WEAPON_CFG[0].magSize, WEAPON_CFG[1].magSize, WEAPON_CFG[2].magSize];
-  const reserve = [WEAPON_CFG[0].startReserve, WEAPON_CFG[1].startReserve, WEAPON_CFG[2].startReserve];
+  const ammo = [
+    WEAPON_CFG[0].magSize,
+    WEAPON_CFG[1].magSize,
+    WEAPON_CFG[2].magSize,
+    WEAPON_CFG[3].magSize,
+  ];
+  const reserve = [
+    WEAPON_CFG[0].startReserve,
+    WEAPON_CFG[1].startReserve,
+    WEAPON_CFG[2].startReserve,
+    WEAPON_CFG[3].startReserve,
+  ];
+  let magnumUnlocked = false;
+  let incendiaryShells = 0;
+  let incendiaryMode = true;
+  let lastShotIncendiary = false;
+  let sidearmOnlyMode = false;
+  let glassCannonMode = false;
+  let stealthDarknessMult = 1.0;
+  let quickTurnRemaining = 0;
+  let finisherTargetId = -1;
+  let finisherTargetKind = -1;
   let dynamicSpreadRad = (WEAPON_CFG[0].stillSpreadDeg * Math.PI) / 180;
   let fireCooldown = 0;
   let reloadTimer = 0;
@@ -415,6 +437,8 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       dormantReserve,
       bossEnraged: false,
       slamCooldown: 3.5,
+      burnTimer: 0,
+      staggerTimer: 0,
     };
   };
 
@@ -739,6 +763,14 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       }
     }
 
+    // Smooth 180° Quick-Turn whip-pan sweep
+    if (quickTurnRemaining > 0) {
+      const turnRate = Math.PI / 0.17;
+      const stepYaw = Math.min(quickTurnRemaining, turnRate * FIXED_DT);
+      yaw += stepYaw;
+      quickTurnRemaining = Math.max(0, quickTurnRemaining - stepYaw);
+    }
+
     // Weapon timers & decay
     if (fireCooldown > 0) fireCooldown = Math.max(0, fireCooldown - FIXED_DT);
     if (drawProgress < 1) drawProgress = Math.min(1, drawProgress + FIXED_DT * 2.6);
@@ -837,7 +869,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     maxSuspicion = 0;
     const isNightmare = difficultyMode === 'nightmare';
     const spdScale = isNightmare ? 1.18 : 1.0;
-    const dmgScale = isNightmare ? 1.35 : 1.0;
+    const dmgScale = (isNightmare ? 1.35 : 1.0) * (glassCannonMode ? 2.0 : 1.0);
     const simElapsedSec = Number(ticks) * FIXED_DT;
 
     stealthPlayerBuf.x = px;
@@ -857,6 +889,9 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     }
 
     let snapCount = 0;
+    finisherTargetId = -1;
+    finisherTargetKind = -1;
+    let bestFinisherDist2 = 2.45 * 2.45;
 
     if (missionActive && playerHp > 0) {
       for (let bi = 0; bi < bots.length; bi++) {
@@ -866,14 +901,32 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         b.flinch = Math.max(0, b.flinch - AI_DT * 3.0);
         if (b.specialCooldown > 0) b.specialCooldown = Math.max(0, b.specialCooldown - AI_DT);
         if (b.slamCooldown > 0) b.slamCooldown = Math.max(0, b.slamCooldown - AI_DT);
+        if (b.staggerTimer > 0) b.staggerTimer = Math.max(0, b.staggerTimer - AI_DT);
 
         if (b.state === 4) {
           b.speed = 0;
+          b.burnTimer = Math.max(0, b.burnTimer - AI_DT * 1.5);
           b.specialPhase = EnemySpecialPhase.None;
           if (b.deathProg < 1) {
             b.deathProg = Math.min(1, b.deathProg + AI_DT * 0.95);
           }
           continue;
+        }
+
+        // Fire burn damage-over-time (Dragon's Breath 12G / burning oil slicks)
+        if (b.burnTimer > 0) {
+          b.burnTimer = Math.max(0, b.burnTimer - AI_DT);
+          b.alerted = true;
+          b.suspicion = 1;
+          const burnTickDmg = 24.0 * AI_DT * (glassCannonMode ? 1.5 : 1.0);
+          b.hp = Math.max(0, b.hp - burnTickDmg);
+          if (b.flinch < 0.25) b.flinch = 0.28;
+          if (b.hp <= 0) {
+            b.state = 4;
+            kills++;
+            pushEvent(SimEvKind.BotKilled, b.id, b.x, b.y + 1.1, b.z, 0, 1, 0, 1.15, 1);
+            continue;
+          }
         }
 
         const dx = px - b.x;
@@ -911,9 +964,9 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           const det = evaluateBotDetection(
             detectBotBuf,
             stealthPlayerBuf,
-            clearLine,
+            clearLine && (stealthDarknessMult >= 0.95 || dist < 12.5 || flashlightOn),
             isNightmare,
-            stepDt
+            stepDt * stealthDarknessMult
           );
           b.suspicion = det.suspicion;
           if (det.suspicion > maxSuspicion && dist < 26.0) {
@@ -972,6 +1025,21 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           snapObj.alerted = b.alerted;
           snapObj.suspicion = b.suspicion;
           snapCount++;
+        }
+
+        // Track closest staggered / crippled / electro-stunned enemy eligible for a brutal combat finisher
+        if (distSq < bestFinisherDist2 && clearLine) {
+          const isFinishable =
+            b.crippled ||
+            b.staggerTimer > 0 ||
+            b.specialPhase === EnemySpecialPhase.ElectroStunned ||
+            b.specialPhase === EnemySpecialPhase.BruteStunned ||
+            (b.burnTimer > 0 && b.hp <= b.maxHp * 0.6);
+          if (isFinishable) {
+            bestFinisherDist2 = distSq;
+            finisherTargetId = b.id;
+            finisherTargetKind = b.kind;
+          }
         }
 
         // Subject Zero Boss Phase II Enrage Overdrive transition (<= 55% HP)
@@ -1516,6 +1584,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       ammo[0] = WEAPON_CFG[0].magSize; reserve[0] = WEAPON_CFG[0].startReserve;
       ammo[1] = WEAPON_CFG[1].magSize; reserve[1] = WEAPON_CFG[1].startReserve;
       ammo[2] = WEAPON_CFG[2].magSize; reserve[2] = WEAPON_CFG[2].startReserve;
+      ammo[3] = WEAPON_CFG[3].magSize; reserve[3] = WEAPON_CFG[3].startReserve;
       syringes = 3; grenades = 4;
     },
     player_armor: () => 0,
@@ -1540,7 +1609,9 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     vault_blend: () => 0,
     take_vault_triggered: () => false,
     set_weapon_kind: (kind) => {
-      const k = Math.max(0, Math.min(2, kind | 0));
+      const k = Math.max(0, Math.min(3, kind | 0));
+      if (k === 3 && !magnumUnlocked) return false;
+      if (sidearmOnlyMode && k !== 1 && k !== 3) return false;
       if (k === weaponKind) return false;
       weaponKind = k;
       reloadTimer = 0;
@@ -1648,7 +1719,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       grenades = Math.min(12, grenades + extraBombs);
     },
     add_weapon_ammo: (kind, amount) => {
-      const k = Math.max(0, Math.min(2, kind | 0));
+      const k = Math.max(0, Math.min(3, kind | 0));
       reserve[k] += amount;
     },
     force_breach_destructible: () => false,
@@ -1716,6 +1787,17 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       ammo[0] = WEAPON_CFG[0].magSize; reserve[0] = Math.round(WEAPON_CFG[0].startReserve * resScale);
       ammo[1] = WEAPON_CFG[1].magSize; reserve[1] = Math.round(WEAPON_CFG[1].startReserve * resScale);
       ammo[2] = WEAPON_CFG[2].magSize; reserve[2] = Math.round(WEAPON_CFG[2].startReserve * resScale);
+      ammo[3] = WEAPON_CFG[3].magSize; reserve[3] = Math.round(WEAPON_CFG[3].startReserve * resScale);
+      magnumUnlocked = false;
+      incendiaryShells = 0;
+      incendiaryMode = true;
+      lastShotIncendiary = false;
+      sidearmOnlyMode = false;
+      glassCannonMode = false;
+      stealthDarknessMult = 1.0;
+      quickTurnRemaining = 0;
+      finisherTargetId = -1;
+      finisherTargetKind = -1;
       dynamicSpreadRad = (getWeaponProfile(weaponKind).stillSpreadDeg * Math.PI) / 180;
       for (const c of colliders) c.enabled = true;
       navCollidersDirty = true;
@@ -1790,20 +1872,28 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         }
         return 3;
       }
+      const firedIncendiary = weaponKind === 2 && incendiaryMode && incendiaryShells > 0;
+      lastShotIncendiary = firedIncendiary;
+      if (firedIncendiary) {
+        incendiaryShells = Math.max(0, incendiaryShells - 1);
+      }
       ammo[weaponKind]--;
       shotsFired++;
       fireCooldown = 60 / cfg.rpm;
-      muzzleFlash = cfg.muzzleFlashScale;
-      expFlash = Math.max(expFlash, weaponKind === 2 ? 0.92 : weaponKind === 1 ? 0.34 : 0.48);
+      muzzleFlash = firedIncendiary ? cfg.muzzleFlashScale * 1.45 : cfg.muzzleFlashScale;
+      expFlash = Math.max(
+        expFlash,
+        firedIncendiary ? 1.15 : weaponKind === 2 ? 0.92 : weaponKind === 3 ? 0.85 : weaponKind === 1 ? 0.34 : 0.48
+      );
       const recScale = weaponKind === 0 ? upgradeMods.carbineRecoilMult : 1.0;
       camShake = Math.min(1.4, camShake + cfg.shakeImpulse * recScale);
       recKick = Math.min(0.16, recKick + cfg.recoilKick * recScale);
-      recRoll = (shotsFired % 2 === 0 ? 1 : -1) * (weaponKind === 2 ? 0.048 : weaponKind === 1 ? 0.016 : 0.022) * recScale;
+      recRoll = (shotsFired % 2 === 0 ? 1 : -1) * (weaponKind === 2 || weaponKind === 3 ? 0.048 : weaponKind === 1 ? 0.016 : 0.022) * recScale;
       pitch = Math.min(1.45, pitch + cfg.recoilPitchRad * recScale);
 
       const oy = eyeY();
       const d = aimDir();
-      pushEvent(SimEvKind.Shot, weaponKind, px, oy, pz, d.x, d.y, d.z, cfg.muzzleFlashScale, 0);
+      pushEvent(SimEvKind.Shot, weaponKind, px, oy, pz, d.x, d.y, d.z, cfg.muzzleFlashScale, firedIncendiary ? 1 : 0);
       engine.alert_enemies_in_radius(px, oy, pz, cfg.alertRadius);
 
       // True dynamic aim accuracy: standing still = laser focus; moving/running = cone bloom;
@@ -1879,11 +1969,11 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           const headMult = weaponKind === 1 ? cfg.headMult + upgradeMods.sidearmHeadMultBonus : cfg.headMult;
           const mult = zone === 2 ? headMult : zone === 3 ? cfg.legMult : 1.0;
           const dmgUpgrade =
-            weaponKind === 0
+            (weaponKind === 0
               ? upgradeMods.carbineDamageMult
               : weaponKind === 2
                 ? upgradeMods.shotgunDamageMult
-                : 1.0;
+                : 1.0) * (glassCannonMode ? 2.0 : 1.0);
           const pelletDmg = cfg.baseDamage * dmgUpgrade * mult * falloff;
           const existing = botAccum.get(bot);
           const hx = px + r.dx * t;
@@ -1935,6 +2025,15 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           bot.suspicion = 1;
           bot.flinch = 1.0;
           bot.lastZone = info.bestZone;
+          // Headshots or Magnum heavy hits open a 3.2s stagger finisher window!
+          if (info.bestZone === 2 || (weaponKind === 3 && cappedDmg >= 65)) {
+            bot.staggerTimer = Math.max(bot.staggerTimer, 3.2);
+          }
+          // Dragon's Breath 12G sets struck infected ablaze for 6.5s!
+          if (firedIncendiary && bot.hp > 0) {
+            bot.burnTimer = Math.max(bot.burnTimer, 6.5);
+            bot.staggerTimer = Math.max(bot.staggerTimer, 2.5);
+          }
 
           // Headshot or heavy blast interrupts Howler Bio-Shriek windup!
           if (
@@ -2286,6 +2385,128 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     boss_stunned: () => {
       const b = bots.find((x) => x.kind === EnemyKind.Boss);
       return Boolean(b && b.state !== 4 && b.specialPhase === EnemySpecialPhase.ElectroStunned);
+    },
+    set_magnum_unlocked: (unlocked) => {
+      magnumUnlocked = Boolean(unlocked);
+    },
+    is_magnum_unlocked: () => magnumUnlocked,
+    add_incendiary_shells: (amount) => {
+      incendiaryShells = Math.max(0, Math.min(32, incendiaryShells + (amount | 0)));
+      if (incendiaryShells > 0) incendiaryMode = true;
+    },
+    incendiary_shells: () => incendiaryShells,
+    set_incendiary_mode: (enabled) => {
+      incendiaryMode = Boolean(enabled);
+    },
+    is_incendiary_active: () => incendiaryMode && incendiaryShells > 0,
+    last_shot_incendiary: () => lastShotIncendiary,
+    ignite_bots_in_radius: (ix, iz, radius, durationSec = 6.0) => {
+      let count = 0;
+      const r2 = radius * radius;
+      for (let i = 0; i < bots.length; i++) {
+        const b = bots[i];
+        if (b.state === 4) continue;
+        const dx = b.x - ix;
+        const dz = b.z - iz;
+        if (dx * dx + dz * dz <= r2) {
+          b.burnTimer = Math.max(b.burnTimer, durationSec);
+          b.alerted = true;
+          b.suspicion = 1;
+          count++;
+        }
+      }
+      return count;
+    },
+    bot_burning: (i) => Boolean(bots[i] && bots[i].burnTimer > 0),
+    bot_staggered: (i) =>
+      Boolean(
+        bots[i] &&
+          bots[i].state !== 4 &&
+          (bots[i].crippled ||
+            bots[i].staggerTimer > 0 ||
+            bots[i].specialPhase === EnemySpecialPhase.ElectroStunned ||
+            bots[i].specialPhase === EnemySpecialPhase.BruteStunned)
+      ),
+    finisher_target_kind: () => finisherTargetKind,
+    try_combat_finisher: () => {
+      if (meleeCd > 0 || playerHp <= 0 || finisherTargetId < 0) return 0;
+      const b = bots[finisherTargetId];
+      if (!b || b.state === 4) return 0;
+      if (Math.hypot(b.x - px, b.z - pz) > 2.65) return 0;
+
+      meleeTimer = 0.45;
+      meleeCd = 0.68;
+      camShake = Math.min(1.4, camShake + 0.34);
+      fovImpulse = Math.min(6.0, fovImpulse + 3.8);
+      const d = aimDir();
+      lastHitX = b.x;
+      lastHitY = b.y + (b.crippled ? 0.65 : 1.42);
+      lastHitZ = b.z;
+      lastHitZone = 2;
+      lastHitCrippled = false;
+
+      if (b.kind === EnemyKind.Boss) {
+        b.hp = Math.max(0, b.hp - 260);
+        b.flinch = 1.0;
+        b.staggerTimer = 0;
+        lastHitKilled = b.hp <= 0;
+        if (b.hp <= 0) {
+          b.state = 4;
+          kills++;
+          headshots++;
+          pushEvent(SimEvKind.BotKilled, b.id, b.x, b.y + 1.5, b.z, d.x, d.y, d.z, 1.6, 2);
+          finisherTargetId = -1;
+          finisherTargetKind = -1;
+          return 1;
+        }
+        pushEvent(SimEvKind.BotHit, b.id, b.x, b.y + 1.5, b.z, d.x, d.y, d.z, 1.8, 2);
+        finisherTargetId = -1;
+        finisherTargetKind = -1;
+        return 2;
+      }
+
+      b.hp = 0;
+      b.state = 4;
+      b.flinch = 1.0;
+      b.lastZone = 2;
+      kills++;
+      headshots++;
+      lastHitKilled = true;
+      finisherTargetId = -1;
+      finisherTargetKind = -1;
+      pushEvent(SimEvKind.BotKilled, b.id, b.x, b.y + 1.2, b.z, d.x, d.y, d.z, 1.45, 2);
+      return 1;
+    },
+    trigger_quick_turn: () => {
+      if (quickTurnRemaining <= 0.05) {
+        quickTurnRemaining = Math.PI;
+      }
+    },
+    set_stealth_darkness_mult: (mult) => {
+      stealthDarknessMult = Math.max(0.35, Math.min(1.0, mult));
+    },
+    set_sidearm_only_mode: (enabled) => {
+      sidearmOnlyMode = Boolean(enabled);
+      if (sidearmOnlyMode && weaponKind !== 1 && weaponKind !== 3) {
+        weaponKind = 1;
+        drawProgress = 0;
+      }
+    },
+    set_glass_cannon_mode: (enabled) => {
+      glassCannonMode = Boolean(enabled);
+    },
+    clear_active_bots_to_dormant: () => {
+      for (const b of bots) {
+        b.state = 4;
+        b.hp = 0;
+        b.y = -40;
+        b.deathProg = 1;
+        b.dormantReserve = true;
+        b.alerted = false;
+        b.burnTimer = 0;
+        b.staggerTimer = 0;
+        b.crippled = false;
+      }
     },
   };
 

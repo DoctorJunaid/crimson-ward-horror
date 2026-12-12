@@ -1,4 +1,4 @@
-export type WeaponId = 0 | 1 | 2;
+export type WeaponId = 0 | 1 | 2 | 3;
 export type ReticleStyle = 'carbine' | 'sidearm' | 'shotgun';
 export type FireMode = 'auto' | 'semi' | 'pump';
 
@@ -50,7 +50,12 @@ export interface WeaponProfile {
   muzzleFlashScale: number;
 }
 
-export const WEAPON_PROFILES: readonly [WeaponProfile, WeaponProfile, WeaponProfile] = [
+export const WEAPON_PROFILES: readonly [
+  WeaponProfile,
+  WeaponProfile,
+  WeaponProfile,
+  WeaponProfile,
+] = [
   {
     id: 0,
     name: 'M4A1 5.56',
@@ -147,10 +152,43 @@ export const WEAPON_PROFILES: readonly [WeaponProfile, WeaponProfile, WeaponProf
     shakeImpulse: 0.28,
     muzzleFlashScale: 1.5,
   },
+  {
+    id: 3,
+    name: 'M357 MAGNUM',
+    roleTag: 'HEAVY .357 REVOLVER',
+    fireMode: 'semi',
+    reticle: 'sidearm',
+    magSize: 6,
+    startReserve: 24,
+    rpm: 145,
+    reloadSec: 2.15,
+    pelletCount: 1,
+    baseDamage: 72,
+    headMult: 3.1,
+    legMult: 1.55,
+    alertRadius: 36,
+    knockbackMax: 1.1,
+    stillSpreadDeg: 0.08,
+    crouchMult: 0.6,
+    adsMult: 0.16,
+    walkSpreadDeg: 1.25,
+    sprintSpreadDeg: 3.4,
+    airSpreadDeg: 2.8,
+    shotBloomDeg: 2.2,
+    maxSpreadDeg: 6.2,
+    recoveryDegPerSec: 8.2,
+    reticleMinPx: 6,
+    reticlePxPerDeg: 6.0,
+    recoilPitchRad: 0.056,
+    recoilKick: 0.092,
+    shakeImpulse: 0.21,
+    muzzleFlashScale: 1.4,
+  },
 ];
 
 export function getWeaponProfile(kind: number): WeaponProfile {
   if (kind === 1) return WEAPON_PROFILES[1];
   if (kind === 2) return WEAPON_PROFILES[2];
+  if (kind === 3) return WEAPON_PROFILES[3];
   return WEAPON_PROFILES[0];
 }

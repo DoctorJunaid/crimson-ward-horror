@@ -987,6 +987,49 @@ export class WarehouseAudioEngine {
       return;
     }
 
+    if (weaponKind === 3) {
+      // ── .357 MAGNUM HEAVY REVOLVER: thunderous metallic hand-cannon crack + long corridor tail ──
+      const heavySample = this.pickFromPool('shotgun', this.shotgunShotPool) ?? this.gunshotSampleBuffer;
+      const snapSample = this.pickFromPool('makarov', this.makarovShotPool);
+      if (heavySample) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = heavySample;
+        src.playbackRate.value = 1.16 + Math.random() * 0.06;
+        const dry = this.ctx.createGain();
+        dry.gain.value = 0.96;
+        const revSend = this.ctx.createGain();
+        revSend.gain.value = 0.52;
+        src.connect(dry);
+        dry.connect(this.sfxGain);
+        src.connect(revSend);
+        revSend.connect(this.reverbSend);
+        src.start(now);
+      }
+      if (snapSample) {
+        const snap = this.ctx.createBufferSource();
+        snap.buffer = snapSample;
+        snap.playbackRate.value = 0.78 + Math.random() * 0.05;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.58;
+        snap.connect(g);
+        g.connect(this.sfxGain);
+        snap.start(now);
+      }
+      // Deep punchy brass-cannon chest thump
+      const sub = this.ctx.createOscillator();
+      sub.type = 'sine';
+      sub.frequency.setValueAtTime(102, now);
+      sub.frequency.exponentialRampToValueAtTime(34, now + 0.24);
+      const subG = this.ctx.createGain();
+      subG.gain.setValueAtTime(0.46, now);
+      subG.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+      sub.connect(subG);
+      subG.connect(this.sfxGain);
+      sub.start(now);
+      sub.stop(now + 0.3);
+      return;
+    }
+
     // ── M4A1 5.56 CARBINE: crisp modern studio rifle shot (3 distinct variations, zero static buzz) ──
     const sample = this.pickFromPool('m4a1', this.m4a1ShotPool) ?? this.gunshotSampleBuffer;
     if (sample) {
@@ -3017,6 +3060,260 @@ export class WarehouseAudioEngine {
       this.connectSpatialOrMaster(g, x, y, z, false);
       osc.start(now);
       osc.stop(now + 0.72);
+    }
+  }
+
+  /** Shattering ward observation glass or fluorescent tube burst. */
+  playGlassShatter(x: number, y: number, z: number): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 2600;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.76, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      n.connect(hp);
+      hp.connect(g);
+      this.connectSpatialOrMaster(g, x, y, z, false);
+      n.start(now);
+      n.stop(now + 0.45);
+    }
+    const freqs = [3180, 4420, 5690, 6840];
+    for (let i = 0; i < freqs.length; i++) {
+      const t0 = now + i * 0.025 + Math.random() * 0.02;
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freqs[i] * (0.94 + Math.random() * 0.12), t0);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.16, t0);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.14);
+      osc.connect(g);
+      this.connectSpatialOrMaster(g, x, y, z, false);
+      osc.start(t0);
+      osc.stop(t0 + 0.16);
+    }
+  }
+
+  /** Heavy hydraulic steel security shutter slam or grind open. */
+  playShutterSlam(x: number, y: number, z: number, opening = false): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const grind = this.ctx.createOscillator();
+    grind.type = 'sawtooth';
+    grind.frequency.setValueAtTime(opening ? 68 : 112, now);
+    grind.frequency.exponentialRampToValueAtTime(opening ? 124 : 38, now + 0.46);
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.value = 420;
+    const gg = this.ctx.createGain();
+    gg.gain.setValueAtTime(0.55, now);
+    gg.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+    grind.connect(lp);
+    lp.connect(gg);
+    this.connectSpatialOrMaster(gg, x, y, z, false);
+    grind.start(now);
+    grind.stop(now + 0.52);
+
+    if (!opening) {
+      const slam = this.ctx.createOscillator();
+      slam.type = 'sine';
+      slam.frequency.setValueAtTime(92, now + 0.24);
+      slam.frequency.exponentialRampToValueAtTime(24, now + 0.56);
+      const sg = this.ctx.createGain();
+      sg.gain.setValueAtTime(0.001, now);
+      sg.gain.setValueAtTime(0.9, now + 0.24);
+      sg.gain.exponentialRampToValueAtTime(0.001, now + 0.62);
+      slam.connect(sg);
+      this.connectSpatialOrMaster(sg, x, y, z, false);
+      slam.start(now + 0.23);
+      slam.stop(now + 0.64);
+    }
+  }
+
+  /** Safe keypad button tone (or low error buzz). */
+  playSafeBeep(ok = true): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    osc.type = ok ? 'sine' : 'sawtooth';
+    osc.frequency.setValueAtTime(ok ? 960 : 185, now);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + (ok ? 0.08 : 0.26));
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + (ok ? 0.09 : 0.28));
+  }
+
+  /** Mechanical deadbolt clunk + vault latch opening chime. */
+  playSafeUnlock(): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    for (const [dt, f] of [
+      [0, 620],
+      [0.09, 880],
+      [0.18, 1240],
+    ]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, now + dt);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.22, now + dt);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dt + 0.16);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(now + dt);
+      osc.stop(now + dt + 0.18);
+    }
+  }
+
+  /** Whooshing magnesium / oil-slick fire ignition roar. */
+  playFireIgnite(x: number, y: number, z: number): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(680, now);
+      bp.frequency.exponentialRampToValueAtTime(240, now + 0.85);
+      bp.Q.value = 0.9;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.04, now);
+      g.gain.linearRampToValueAtTime(0.88, now + 0.09);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.95);
+      n.connect(bp);
+      bp.connect(g);
+      this.connectSpatialOrMaster(g, x, y, z, false);
+      n.start(now);
+      n.stop(now + 1.0);
+    }
+  }
+
+  /** Breaker A power-surge thunderclap + plunging transformer whine-down. */
+  playThunderBlackout(): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(140, now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + 1.45);
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.85, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 1.55);
+    sub.connect(sg);
+    sg.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 1.6);
+
+    if (this.noiseBuffer) {
+      const crack = this.ctx.createBufferSource();
+      crack.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1600, now);
+      lp.frequency.exponentialRampToValueAtTime(140, now + 1.6);
+      const cg = this.ctx.createGain();
+      cg.gain.setValueAtTime(0.74, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 1.7);
+      crack.connect(lp);
+      lp.connect(cg);
+      cg.connect(this.sfxGain);
+      crack.start(now);
+      crack.stop(now + 1.75);
+    }
+  }
+
+  /** Eerie short static whisper burst when a corridor phantom vanishes under the flashlight. */
+  playPhantomWhisper(x: number, y: number, z: number): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1900, now);
+      bp.frequency.exponentialRampToValueAtTime(640, now + 0.55);
+      bp.Q.value = 4.2;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.32, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+      n.connect(bp);
+      bp.connect(g);
+      this.connectSpatialOrMaster(g, x, y, z, false);
+      n.start(now);
+      n.stop(now + 0.64);
+    }
+  }
+
+  /** Heavy bone-crunch + low sub thud for close-quarters stagger finishers. */
+  playFinisherCrunch(): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    const thud = this.ctx.createOscillator();
+    thud.type = 'sine';
+    thud.frequency.setValueAtTime(135, now);
+    thud.frequency.exponentialRampToValueAtTime(28, now + 0.24);
+    const tg = this.ctx.createGain();
+    tg.gain.setValueAtTime(0.92, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+    thud.connect(tg);
+    tg.connect(this.sfxGain);
+    thud.start(now);
+    thud.stop(now + 0.3);
+
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(1250, now);
+      bp.Q.value = 1.1;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.68, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
+      n.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxGain);
+      n.start(now);
+      n.stop(now + 0.18);
+    }
+  }
+
+  /** Crisp dual-tone radio supply crate drop beacon ping. */
+  playSupplyDropBeacon(): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+    for (const [dt, f] of [
+      [0, 740],
+      [0.14, 1110],
+    ]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + dt);
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.24, now + dt);
+      g.gain.exponentialRampToValueAtTime(0.001, now + dt + 0.22);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(now + dt);
+      osc.stop(now + dt + 0.24);
     }
   }
 }
