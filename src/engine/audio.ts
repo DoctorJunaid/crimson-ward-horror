@@ -55,6 +55,19 @@ export class WarehouseAudioEngine {
   private reloadRifleBuffer: AudioBuffer | null = null;
   private reloadSmgBuffer: AudioBuffer | null = null;
   private shotgunPumpBuffer: AudioBuffer | null = null;
+  private rainLoopBuffer: AudioBuffer | null = null;
+  private thunderPool: AudioBuffer[] = [];
+  private m4a1ShotPool: AudioBuffer[] = [];
+  private makarovShotPool: AudioBuffer[] = [];
+  private shotgunShotPool: AudioBuffer[] = [];
+  private explosionPool: AudioBuffer[] = [];
+  private reloadMagPool: AudioBuffer[] = [];
+  private dryFireBuffer: AudioBuffer | null = null;
+  private weaponSwitchBuffer: AudioBuffer | null = null;
+  private shellInsertBuffer: AudioBuffer | null = null;
+  private rainFallbackSrc: AudioBufferSourceNode | null = null;
+  private rainFallbackGain: GainNode | null = null;
+  private realRainStarted = false;
   private vocalCurve: Float32Array<ArrayBuffer> | null = null;
   private earRingTimer = 0;
   private horrorAudioLoading = false;
@@ -315,6 +328,16 @@ export class WarehouseAudioEngine {
       pains,
       fleshHits,
       playerHurts,
+      rainLoop,
+      thunders,
+      m4a1Shots,
+      makarovShots,
+      shotgunShots,
+      explosions,
+      reloadMags,
+      dryFire,
+      weaponSwitch,
+      shellInsert,
     ] = await Promise.all([
       tryDecode('/assets/audio/zombie_groan.mp3'),
       tryDecode('/assets/audio/gunshot_single.mp3'),
@@ -366,12 +389,48 @@ export class WarehouseAudioEngine {
         tryDecode('/assets/audio/sfx/player_hurt_3.ogg'),
         tryDecode('/assets/audio/sfx/player_hurt_4.ogg'),
       ]),
+      tryDecode('/assets/audio/modern/rain_loop.ogg'),
+      Promise.all([
+        tryDecode('/assets/audio/modern/thunder_1.ogg'),
+        tryDecode('/assets/audio/modern/thunder_2.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/modern/m4a1_shot_1.ogg'),
+        tryDecode('/assets/audio/modern/m4a1_shot_2.ogg'),
+        tryDecode('/assets/audio/modern/m4a1_shot_3.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/modern/makarov_shot_1.ogg'),
+        tryDecode('/assets/audio/modern/makarov_shot_2.ogg'),
+        tryDecode('/assets/audio/modern/makarov_shot_3.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/modern/shotgun_shot_1.ogg'),
+        tryDecode('/assets/audio/modern/shotgun_shot_2.ogg'),
+        tryDecode('/assets/audio/modern/shotgun_shot_3.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/modern/explosion_1.ogg'),
+        tryDecode('/assets/audio/modern/explosion_2.ogg'),
+        tryDecode('/assets/audio/modern/explosion_3.ogg'),
+      ]),
+      Promise.all([
+        tryDecode('/assets/audio/modern/reload_mag_1.ogg'),
+        tryDecode('/assets/audio/modern/reload_mag_2.ogg'),
+      ]),
+      tryDecode('/assets/audio/modern/dryfire.ogg'),
+      tryDecode('/assets/audio/modern/weapon_switch.ogg'),
+      tryDecode('/assets/audio/modern/shell_insert.ogg'),
     ]);
     if (groan) this.zombieGroanBuffer = groan;
     if (gun) this.gunshotSampleBuffer = gun;
     if (reloadRifle) this.reloadRifleBuffer = reloadRifle;
     if (reloadSmg) this.reloadSmgBuffer = reloadSmg;
     if (shotgunPump) this.shotgunPumpBuffer = shotgunPump;
+    if (rainLoop) this.rainLoopBuffer = rainLoop;
+    if (dryFire) this.dryFireBuffer = dryFire;
+    if (weaponSwitch) this.weaponSwitchBuffer = weaponSwitch;
+    if (shellInsert) this.shellInsertBuffer = shellInsert;
     this.stoneStepPool = stoneSteps.filter((b): b is AudioBuffer => b !== null);
     this.sandStepPool = sandSteps.filter((b): b is AudioBuffer => b !== null);
     this.zombieGroanPool = groans.filter((b): b is AudioBuffer => b !== null);
@@ -379,19 +438,40 @@ export class WarehouseAudioEngine {
     this.zombiePainPool = pains.filter((b): b is AudioBuffer => b !== null);
     this.fleshHitPool = fleshHits.filter((b): b is AudioBuffer => b !== null);
     this.playerHurtPool = playerHurts.filter((b): b is AudioBuffer => b !== null);
+    this.thunderPool = thunders.filter((b): b is AudioBuffer => b !== null);
+    this.m4a1ShotPool = m4a1Shots.filter((b): b is AudioBuffer => b !== null);
+    this.makarovShotPool = makarovShots.filter((b): b is AudioBuffer => b !== null);
+    this.shotgunShotPool = shotgunShots.filter((b): b is AudioBuffer => b !== null);
+    this.explosionPool = explosions.filter((b): b is AudioBuffer => b !== null);
+    this.reloadMagPool = reloadMags.filter((b): b is AudioBuffer => b !== null);
     this.loadedSampleCount =
       (groan ? 1 : 0) +
       (gun ? 1 : 0) +
       (reloadRifle ? 1 : 0) +
       (reloadSmg ? 1 : 0) +
       (shotgunPump ? 1 : 0) +
+      (rainLoop ? 1 : 0) +
+      (dryFire ? 1 : 0) +
+      (weaponSwitch ? 1 : 0) +
+      (shellInsert ? 1 : 0) +
       this.stoneStepPool.length +
       this.sandStepPool.length +
       this.zombieGroanPool.length +
       this.zombieAttackPool.length +
       this.zombiePainPool.length +
       this.fleshHitPool.length +
-      this.playerHurtPool.length;
+      this.playerHurtPool.length +
+      this.thunderPool.length +
+      this.m4a1ShotPool.length +
+      this.makarovShotPool.length +
+      this.shotgunShotPool.length +
+      this.explosionPool.length +
+      this.reloadMagPool.length;
+
+    // Crossfade into real stereo 48kHz rain recording as soon as decoded
+    if (this.ambienceStarted && this.rainLoopBuffer) {
+      this.startRealRainLoop();
+    }
   }
 
   private pickFromPool(key: string, pool: AudioBuffer[]): AudioBuffer | null {
@@ -444,48 +524,34 @@ export class WarehouseAudioEngine {
     );
   }
 
-  /** Eerie distant echoing asylum patient wail/scream deep inside St. Jude's wings. */
+  /** Distant echoing corridor groan/wail using real decoded vocal recordings (never sawtooth sirens). */
   private playDistantAsylumScream(): void {
-    if (!this.ctx || !this.ambienceGain || !this.reverbSend || !this.noiseBuffer) return;
+    if (!this.ctx || !this.ambienceGain || !this.reverbSend) return;
     const nowMs = performance.now();
-    if (nowMs - this.lastDistantScreamMs < 18000) return;
+    if (nowMs - this.lastDistantScreamMs < 20000) return;
     this.lastDistantScreamMs = nowMs;
 
+    const sample =
+      this.pickFromPool('distant-groan', this.zombieGroanPool) ??
+      this.pickFromPool('distant-atk', this.zombieAttackPool);
+    if (!sample) return;
+
     const now = this.ctx.currentTime;
-    const dur = 1.6 + Math.random() * 0.7;
-    const baseF = 360 + Math.random() * 210;
-
-    const osc = this.ctx.createOscillator();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(baseF * 0.82, now);
-    osc.frequency.linearRampToValueAtTime(baseF * 1.45, now + 0.35);
-    osc.frequency.exponentialRampToValueAtTime(baseF * 0.58, now + dur);
-
-    // Trembling vocal cord vibrato
-    const lfo = this.ctx.createOscillator();
-    lfo.frequency.value = 18 + Math.random() * 9;
-    const lfoGain = this.ctx.createGain();
-    lfoGain.gain.value = 26;
-    lfo.connect(lfoGain);
-    lfoGain.connect(osc.frequency);
-
-    const f1 = this.ctx.createBiquadFilter();
-    f1.type = 'bandpass';
-    f1.frequency.setValueAtTime(980 + Math.random() * 420, now);
-    f1.Q.value = 3.8;
+    const src = this.ctx.createBufferSource();
+    src.buffer = sample;
+    src.playbackRate.value = 0.78 + Math.random() * 0.16;
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.value = 1750; // muffled through concrete corridors
+    lp.frequency.value = 1150;
 
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.0001, now);
-    g.gain.linearRampToValueAtTime(0.085, now + 0.24);
-    g.gain.exponentialRampToValueAtTime(0.0005, now + dur);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.12);
+    g.gain.exponentialRampToValueAtTime(0.001, now + Math.max(0.5, sample.duration / src.playbackRate.value));
 
     const panner = this.ctx.createStereoPanner?.();
-    osc.connect(f1);
-    f1.connect(lp);
+    src.connect(lp);
     lp.connect(g);
     if (panner) {
       panner.pan.value = (Math.random() * 2 - 1) * 0.85;
@@ -496,11 +562,43 @@ export class WarehouseAudioEngine {
       g.connect(this.reverbSend);
       g.connect(this.ambienceGain);
     }
+    src.start(now);
+  }
 
-    osc.start(now);
-    lfo.start(now);
-    osc.stop(now + dur + 0.05);
-    lfo.stop(now + dur + 0.05);
+  private startRealRainLoop(): void {
+    if (this.realRainStarted || !this.ctx || !this.rainLoopBuffer) return;
+    this.realRainStarted = true;
+    const now = this.ctx.currentTime;
+
+    // Fade out and stop temporary soft rain fallback if it was active
+    if (this.rainFallbackGain && this.rainFallbackSrc) {
+      try {
+        this.rainFallbackGain.gain.cancelScheduledValues(now);
+        this.rainFallbackGain.gain.setTargetAtTime(0.0001, now, 0.25);
+        this.rainFallbackSrc.stop(now + 1.0);
+      } catch {
+        // Ignore if already stopped
+      }
+      this.rainFallbackSrc = null;
+      this.rainFallbackGain = null;
+    }
+
+    const rainSrc = this.ctx.createBufferSource();
+    rainSrc.buffer = this.rainLoopBuffer;
+    rainSrc.loop = true;
+
+    const rainWarm = this.ctx.createBiquadFilter();
+    rainWarm.type = 'lowpass';
+    rainWarm.frequency.value = 9200;
+
+    const rainGain = this.ctx.createGain();
+    rainGain.gain.setValueAtTime(0.001, now);
+    rainGain.gain.linearRampToValueAtTime(0.32, now + 1.2);
+
+    rainSrc.connect(rainWarm);
+    rainWarm.connect(rainGain);
+    rainGain.connect(this.ambienceGain ?? this.masterGain!);
+    rainSrc.start(now);
   }
 
   private startAmbience(): void {
@@ -509,49 +607,34 @@ export class WarehouseAudioEngine {
     }
     this.ambienceStarted = true;
 
-    // 1. Steady cold night rain hiss over St. Jude's grounds (balanced for phone & desktop speakers)
-    const rainSrc = this.ctx.createBufferSource();
-    rainSrc.buffer = this.noiseBuffer;
-    rainSrc.loop = true;
+    // 1. Real 48kHz stereo night rain field recording (seamless crossfaded loop)
+    if (this.rainLoopBuffer) {
+      this.startRealRainLoop();
+    } else {
+      // Ultra-soft temporary warm rainfall bed only until rain_loop.ogg finishes decoding (~100ms)
+      const fbSrc = this.ctx.createBufferSource();
+      fbSrc.buffer = this.noiseBuffer;
+      fbSrc.loop = true;
+      const fbLp = this.ctx.createBiquadFilter();
+      fbLp.type = 'lowpass';
+      fbLp.frequency.value = 950;
+      const fbGain = this.ctx.createGain();
+      fbGain.gain.value = 0.012;
+      fbSrc.connect(fbLp);
+      fbLp.connect(fbGain);
+      fbGain.connect(this.ambienceGain ?? this.masterGain);
+      fbSrc.start();
+      this.rainFallbackSrc = fbSrc;
+      this.rainFallbackGain = fbGain;
+    }
 
-    const rainHp = this.ctx.createBiquadFilter();
-    rainHp.type = 'highpass';
-    rainHp.frequency.value = 840;
-    const rainLp = this.ctx.createBiquadFilter();
-    rainLp.type = 'lowpass';
-    rainLp.frequency.value = 4300;
-
-    const rainGain = this.ctx.createGain();
-    rainGain.gain.value = 0.055;
-    rainSrc.connect(rainHp);
-    rainHp.connect(rainLp);
-    rainLp.connect(rainGain);
-    rainGain.connect(this.ambienceGain ?? this.masterGain);
-    rainSrc.start();
-
-    // 1b. Hollow asylum corridor wind draft & storm rumble
-    const windSrc = this.ctx.createBufferSource();
-    windSrc.buffer = this.noiseBuffer;
-    windSrc.loop = true;
-    const windBp = this.ctx.createBiquadFilter();
-    windBp.type = 'bandpass';
-    windBp.frequency.value = 210;
-    windBp.Q.value = 2.1;
-    const windGain = this.ctx.createGain();
-    windGain.gain.value = 0.042;
-    windSrc.connect(windBp);
-    windBp.connect(windGain);
-    windGain.connect(this.ambienceGain ?? this.masterGain);
-    windSrc.start();
-
-    // 2. Unsettling beating sub-bass tension drone (38 Hz + 41 Hz) + faint 120Hz fluorescent hum
-    for (const [freq, amp, type] of [
-      [38, 0.032, 'sine'],
-      [41, 0.026, 'sine'],
-      [120, 0.008, 'triangle'],
+    // 2. Subtle deep atmospheric sub-drone (pure warm sine waves, zero harsh buzzing)
+    for (const [freq, amp] of [
+      [38, 0.022],
+      [41, 0.018],
     ] as const) {
       const drone = this.ctx.createOscillator();
-      drone.type = type;
+      drone.type = 'sine';
       drone.frequency.value = freq;
       const dg = this.ctx.createGain();
       dg.gain.value = amp;
@@ -560,67 +643,52 @@ export class WarehouseAudioEngine {
       drone.start();
     }
 
-    // 2b. Dynamic Evil Within bowed-metal dissonant pursuit tension bed (silenced until hunted)
+    // 2b. Dynamic cinematic low-string tension bed (warm low-passed triangles, zero harsh sawtooth)
     this.tensionGain = this.ctx.createGain();
     this.tensionGain.gain.value = 0.0001;
-    const tensionBp = this.ctx.createBiquadFilter();
-    tensionBp.type = 'bandpass';
-    tensionBp.frequency.value = 310;
-    tensionBp.Q.value = 3.2;
-    this.tensionGain.connect(tensionBp);
-    tensionBp.connect(this.ambienceGain ?? this.masterGain);
-    for (const freq of [110, 116.54, 233.08]) {
+    const tensionLp = this.ctx.createBiquadFilter();
+    tensionLp.type = 'lowpass';
+    tensionLp.frequency.value = 260;
+    tensionLp.Q.value = 1.2;
+    this.tensionGain.connect(tensionLp);
+    tensionLp.connect(this.ambienceGain ?? this.masterGain);
+    for (const [freq, amp] of [
+      [55, 0.34],
+      [58.27, 0.28],
+      [82.41, 0.2],
+    ] as const) {
       const osc = this.ctx.createOscillator();
-      osc.type = 'sawtooth';
+      osc.type = 'triangle';
       osc.frequency.value = freq;
       const og = this.ctx.createGain();
-      og.gain.value = freq > 200 ? 0.16 : 0.26;
+      og.gain.value = amp;
       osc.connect(og);
       og.connect(this.tensionGain);
       osc.start();
     }
 
-    // 3. Distant rolling thunder, echoing water drips, and chilling distant asylum screams
+    // 3. Natural rolling thunder recordings & distant echoing corridor groans
     const scheduleStorm = () => {
       window.setTimeout(() => {
         if (this.ctx && this.ctx.state === 'running' && this.ambienceGain && this.reverbSend) {
           const now = this.ctx.currentTime;
           const roll = Math.random();
-          if (roll < 0.3 && this.explosionBuffer) {
+          const thunderSample = this.pickFromPool('thunder', this.thunderPool);
+          if (roll < 0.58 && thunderSample) {
             const th = this.ctx.createBufferSource();
-            th.buffer = this.explosionBuffer;
-            th.playbackRate.value = 0.34 + Math.random() * 0.1;
-            const tlp = this.ctx.createBiquadFilter();
-            tlp.type = 'lowpass';
-            tlp.frequency.value = 280;
+            th.buffer = thunderSample;
+            th.playbackRate.value = 0.92 + Math.random() * 0.14;
             const tg = this.ctx.createGain();
-            tg.gain.setValueAtTime(0.001, now);
-            tg.gain.linearRampToValueAtTime(0.36, now + 0.35);
-            tg.gain.exponentialRampToValueAtTime(0.001, now + 3.0);
-            th.connect(tlp);
-            tlp.connect(tg);
+            tg.gain.value = 0.42 + Math.random() * 0.16;
+            th.connect(tg);
             tg.connect(this.ambienceGain);
             th.start(now);
-            th.stop(now + 3.2);
-          } else if (roll < 0.58) {
-            this.playDistantAsylumScream();
           } else {
-            const osc = this.ctx.createOscillator();
-            osc.type = 'sine';
-            const f0 = 1180 + Math.random() * 520;
-            osc.frequency.setValueAtTime(f0, now);
-            osc.frequency.exponentialRampToValueAtTime(f0 * 1.45, now + 0.06);
-            const g = this.ctx.createGain();
-            g.gain.setValueAtTime(0.036, now);
-            g.gain.exponentialRampToValueAtTime(0.0005, now + 0.08);
-            osc.connect(g);
-            g.connect(this.reverbSend);
-            osc.start(now);
-            osc.stop(now + 0.09);
+            this.playDistantAsylumScream();
           }
         }
         scheduleStorm();
-      }, 6000 + Math.random() * 9500);
+      }, 9000 + Math.random() * 12000);
     };
     scheduleStorm();
   }
@@ -820,282 +888,148 @@ export class WarehouseAudioEngine {
 
   playGunshot(weaponKind = 0): void {
     this.ensureRunning();
-    if (!this.ctx || !this.sfxGain || !this.reverbSend || !this.gunshotCrackBuffer) return;
+    if (!this.ctx || !this.sfxGain || !this.reverbSend) return;
     const now = this.ctx.currentTime;
 
     if (weaponKind === 1) {
-      // ── MAKAROV 9x18 SIDEARM: crisp, compact, dry tactical 9mm snap + slide zing ──
-      const snap = this.ctx.createBufferSource();
-      snap.buffer = this.gunshotCrackBuffer;
-      snap.playbackRate.value = 1.48 + Math.random() * 0.08;
+      // ── MAKAROV 9x18 SIDEARM: crisp modern 9mm studio recording ──
+      const sample = this.pickFromPool('makarov', this.makarovShotPool) ?? this.gunshotSampleBuffer;
+      if (sample) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = sample;
+        src.playbackRate.value = 0.97 + Math.random() * 0.07;
 
-      const hp = this.ctx.createBiquadFilter();
-      hp.type = 'highpass';
-      hp.frequency.value = 260;
+        const dry = this.ctx.createGain();
+        dry.gain.value = 0.92;
+        const revSend = this.ctx.createGain();
+        revSend.gain.value = 0.24;
 
-      const lp = this.ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(5200, now);
-      lp.frequency.exponentialRampToValueAtTime(1150, now + 0.11);
-
-      const dry = this.ctx.createGain();
-      dry.gain.setValueAtTime(0.76, now);
-      dry.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-
-      const revSend = this.ctx.createGain();
-      revSend.gain.value = 0.28; // tighter hallway tail so pistol feels nimble
-
-      snap.connect(hp);
-      hp.connect(lp);
-      lp.connect(dry);
-      dry.connect(this.sfxGain);
-      lp.connect(revSend);
-      revSend.connect(this.reverbSend);
-      snap.start(now);
-
-      // Compact 9mm mid-punch pop
-      const pop = this.ctx.createOscillator();
-      pop.type = 'triangle';
-      pop.frequency.setValueAtTime(240, now);
-      pop.frequency.exponentialRampToValueAtTime(88, now + 0.065);
-      const popG = this.ctx.createGain();
-      popG.gain.setValueAtTime(0.42, now);
-      popG.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
-      pop.connect(popG);
-      popG.connect(this.sfxGain);
-      pop.start(now);
-      pop.stop(now + 0.085);
-
-      // Crisp Makarov steel slide snap (+26ms)
-      if (this.noiseBuffer) {
-        const slide = this.ctx.createBufferSource();
-        slide.buffer = this.noiseBuffer;
-        const sbp = this.ctx.createBiquadFilter();
-        sbp.type = 'bandpass';
-        sbp.frequency.value = 3950;
-        sbp.Q.value = 3.6;
-        const sg = this.ctx.createGain();
-        sg.gain.setValueAtTime(0.22, now + 0.026);
-        sg.gain.exponentialRampToValueAtTime(0.001, now + 0.062);
-        slide.connect(sbp);
-        sbp.connect(sg);
-        sg.connect(this.sfxGain);
-        slide.start(now + 0.026);
-        slide.stop(now + 0.07);
-      }
-
-      // High-pitched 9mm brass ping
-      if (this.casingBuffer) {
-        const c = this.ctx.createBufferSource();
-        c.buffer = this.casingBuffer;
-        c.playbackRate.value = 1.28 + Math.random() * 0.14;
-        const cg = this.ctx.createGain();
-        cg.gain.value = 0.12;
-        c.connect(cg);
-        cg.connect(this.sfxGain);
-        c.start(now + 0.28 + Math.random() * 0.05);
+        src.connect(dry);
+        dry.connect(this.sfxGain);
+        src.connect(revSend);
+        revSend.connect(this.reverbSend);
+        src.start(now);
+      } else if (this.gunshotCrackBuffer) {
+        const snap = this.ctx.createBufferSource();
+        snap.buffer = this.gunshotCrackBuffer;
+        snap.playbackRate.value = 1.42 + Math.random() * 0.08;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 3400;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.55;
+        snap.connect(lp);
+        lp.connect(g);
+        g.connect(this.sfxGain);
+        snap.start(now);
       }
       return;
     }
 
     if (weaponKind === 2) {
-      // ── MODEL 12 12-GAUGE PUMP SHOTGUN: massive CQB concussion + cavernous roar + CHIK-CHAK pump ──
-      // 1. Thunderous 52Hz chest-thump sub-bass boom
-      const sub = this.ctx.createOscillator();
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(108, now);
-      sub.frequency.exponentialRampToValueAtTime(32, now + 0.34);
-      const subG = this.ctx.createGain();
-      subG.gain.setValueAtTime(0.95, now);
-      subG.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-      sub.connect(subG);
-      subG.connect(this.sfxGain);
-      subG.connect(this.reverbSend);
-      sub.start(now);
-      sub.stop(now + 0.4);
+      // ── MODEL 12 12-GAUGE PUMP SHOTGUN: booming studio scattergun blast + real CHIK-CHAK pump ──
+      const sample = this.pickFromPool('shotgun', this.shotgunShotPool) ?? this.gunshotSampleBuffer;
+      if (sample) {
+        const src = this.ctx.createBufferSource();
+        src.buffer = sample;
+        src.playbackRate.value = 0.95 + Math.random() * 0.07;
 
-      // 2. Wide saturated 12G powder blast crack
-      const blast = this.ctx.createBufferSource();
-      blast.buffer = this.gunshotCrackBuffer;
-      blast.playbackRate.value = 0.56 + Math.random() * 0.05;
-      const blastLp = this.ctx.createBiquadFilter();
-      blastLp.type = 'lowpass';
-      blastLp.frequency.setValueAtTime(4800, now);
-      blastLp.frequency.exponentialRampToValueAtTime(420, now + 0.36);
-      const blastG = this.ctx.createGain();
-      blastG.gain.setValueAtTime(1.32, now);
-      blast.connect(blastLp);
-      blastLp.connect(blastG);
-      blastG.connect(this.sfxGain);
-      blastG.connect(this.reverbSend);
-      blast.start(now);
+        const dry = this.ctx.createGain();
+        dry.gain.value = 1.08;
+        const revSend = this.ctx.createGain();
+        revSend.gain.value = 0.42;
 
-      // 3. Layered deep explosive tail from explosionBuffer (shortened for heavy scattergun roar)
-      if (this.explosionBuffer) {
-        const roar = this.ctx.createBufferSource();
-        roar.buffer = this.explosionBuffer;
-        roar.playbackRate.value = 1.55 + Math.random() * 0.08;
-        const rlp = this.ctx.createBiquadFilter();
-        rlp.type = 'lowpass';
-        rlp.frequency.setValueAtTime(2200, now);
-        rlp.frequency.exponentialRampToValueAtTime(260, now + 0.42);
-        const rg = this.ctx.createGain();
-        rg.gain.setValueAtTime(0.58, now);
-        rg.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
-        roar.connect(rlp);
-        rlp.connect(rg);
-        rg.connect(this.sfxGain);
-        rg.connect(this.reverbSend);
-        roar.start(now);
-        roar.stop(now + 0.5);
+        src.connect(dry);
+        dry.connect(this.sfxGain);
+        src.connect(revSend);
+        revSend.connect(this.reverbSend);
+        src.start(now);
+
+        // Warm sub-bass chest thump (clean sine, zero white-noise distortion)
+        const sub = this.ctx.createOscillator();
+        sub.type = 'sine';
+        sub.frequency.setValueAtTime(76, now);
+        sub.frequency.exponentialRampToValueAtTime(32, now + 0.24);
+        const subG = this.ctx.createGain();
+        subG.gain.setValueAtTime(0.36, now);
+        subG.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        sub.connect(subG);
+        subG.connect(this.sfxGain);
+        sub.start(now);
+        sub.stop(now + 0.28);
+      } else if (this.gunshotCrackBuffer) {
+        const blast = this.ctx.createBufferSource();
+        blast.buffer = this.gunshotCrackBuffer;
+        blast.playbackRate.value = 0.65;
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.value = 2600;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.85;
+        blast.connect(lp);
+        lp.connect(g);
+        g.connect(this.sfxGain);
+        blast.start(now);
       }
 
-      if (this.gunshotSampleBuffer) {
-        const real = this.ctx.createBufferSource();
-        real.buffer = this.gunshotSampleBuffer;
-        real.playbackRate.value = 0.62 + Math.random() * 0.04;
-        const rg = this.ctx.createGain();
-        rg.gain.setValueAtTime(0.72, now);
-        real.connect(rg);
-        rg.connect(this.sfxGain);
-        rg.connect(this.reverbSend);
-        real.start(now);
-      }
-
-      // 4. Unmistakable delayed Model 12 pump-action rack ("CHIK-CHAK" at +270ms & +465ms)
+      // Authentic Model 12 pump-action rack (+255ms)
       if (this.shotgunPumpBuffer) {
         const pump = this.ctx.createBufferSource();
         pump.buffer = this.shotgunPumpBuffer;
-        pump.playbackRate.value = 0.96 + Math.random() * 0.06;
+        pump.playbackRate.value = 0.97 + Math.random() * 0.05;
         const pg = this.ctx.createGain();
-        pg.gain.value = 0.62;
+        pg.gain.value = 0.64;
         pump.connect(pg);
         pg.connect(this.sfxGain);
         pg.connect(this.reverbSend);
-        pump.start(now + 0.25);
-      } else if (this.noiseBuffer) {
-        for (const [offset, freq, dur, vol] of [
-          [0.27, 1750, 0.08, 0.34],
-          [0.46, 2350, 0.075, 0.38],
-        ]) {
-          const rack = this.ctx.createBufferSource();
-          rack.buffer = this.noiseBuffer;
-          const bp = this.ctx.createBiquadFilter();
-          bp.type = 'bandpass';
-          bp.frequency.value = freq;
-          bp.Q.value = 2.6;
-          const g = this.ctx.createGain();
-          g.gain.setValueAtTime(vol, now + offset);
-          g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
-          rack.connect(bp);
-          bp.connect(g);
-          g.connect(this.sfxGain);
-          g.connect(this.reverbSend);
-          rack.start(now + offset);
-          rack.stop(now + offset + dur + 0.015);
-        }
-      }
-
-      // 5. Hollow red plastic 12G shell bounce on concrete (+630ms)
-      if (this.noiseBuffer) {
-        const hull = this.ctx.createBufferSource();
-        hull.buffer = this.noiseBuffer;
-        const hbp = this.ctx.createBiquadFilter();
-        hbp.type = 'bandpass';
-        hbp.frequency.value = 680 + Math.random() * 110;
-        hbp.Q.value = 3.2;
-        const hg = this.ctx.createGain();
-        hg.gain.setValueAtTime(0.18, now + 0.63);
-        hg.gain.exponentialRampToValueAtTime(0.001, now + 0.72);
-        hull.connect(hbp);
-        hbp.connect(hg);
-        hg.connect(this.sfxGain);
-        hull.start(now + 0.63);
-        hull.stop(now + 0.74);
+        pump.start(now + 0.255);
       }
       return;
     }
 
-    // ── M4A1 5.56 CARBINE: sharp supersonic rifle crack + 175Hz punch + metallic bolt clack ──
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.gunshotCrackBuffer;
-    src.playbackRate.value = 0.96 + Math.random() * 0.08;
+    // ── M4A1 5.56 CARBINE: crisp modern studio rifle shot (3 distinct variations, zero static buzz) ──
+    const sample = this.pickFromPool('m4a1', this.m4a1ShotPool) ?? this.gunshotSampleBuffer;
+    if (sample) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = sample;
+      src.playbackRate.value = 0.97 + Math.random() * 0.07;
 
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(8400, now);
-    filter.frequency.exponentialRampToValueAtTime(1180, now + 0.21);
+      const dry = this.ctx.createGain();
+      dry.gain.value = 0.96;
+      const revSend = this.ctx.createGain();
+      revSend.gain.value = 0.34;
 
-    const dry = this.ctx.createGain();
-    dry.gain.setValueAtTime(0.96, now);
+      src.connect(dry);
+      dry.connect(this.sfxGain);
+      src.connect(revSend);
+      revSend.connect(this.reverbSend);
+      src.start(now);
 
-    src.connect(filter);
-    filter.connect(dry);
-    dry.connect(this.sfxGain);
-    filter.connect(this.reverbSend);
-    src.start(now);
-
-    if (this.gunshotSampleBuffer) {
-      const real = this.ctx.createBufferSource();
-      real.buffer = this.gunshotSampleBuffer;
-      real.playbackRate.value = 1.0 + Math.random() * 0.06;
-      const rlp = this.ctx.createBiquadFilter();
-      rlp.type = 'lowpass';
-      rlp.frequency.value = 6800;
-      const rg = this.ctx.createGain();
-      rg.gain.setValueAtTime(0.46, now);
-      real.connect(rlp);
-      rlp.connect(rg);
-      rg.connect(this.sfxGain);
-      rlp.connect(this.reverbSend);
-      real.start(now);
-    }
-
-    // Sharp 5.56 supersonic crack + metallic bolt carrier cycle
-    const punch = this.ctx.createOscillator();
-    punch.type = 'triangle';
-    punch.frequency.setValueAtTime(178, now);
-    punch.frequency.exponentialRampToValueAtTime(64, now + 0.09);
-    const punchG = this.ctx.createGain();
-    punchG.gain.setValueAtTime(0.42, now);
-    punchG.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
-    punch.connect(punchG);
-    punchG.connect(this.sfxGain);
-    punch.start(now);
-    punch.stop(now + 0.11);
-
-    if (this.noiseBuffer) {
-      const bolt = this.ctx.createBufferSource();
-      bolt.buffer = this.noiseBuffer;
-      const bbp = this.ctx.createBiquadFilter();
-      bbp.type = 'bandpass';
-      bbp.frequency.value = 3100;
-      bbp.Q.value = 3.8;
-      const bg = this.ctx.createGain();
-      bg.gain.setValueAtTime(0.24, now + 0.036);
-      bg.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
-      bolt.connect(bbp);
-      bbp.connect(bg);
-      bg.connect(this.sfxGain);
-      bolt.start(now + 0.036);
-      bolt.stop(now + 0.08);
-    }
-
-    if (this.casingBuffer) {
-      for (const [delay, vol] of [
-        [0.33 + Math.random() * 0.07, 0.15],
-        [0.45 + Math.random() * 0.05, 0.075],
-      ]) {
-        const c = this.ctx.createBufferSource();
-        c.buffer = this.casingBuffer;
-        c.playbackRate.value = 0.92 + Math.random() * 0.16;
-        const g = this.ctx.createGain();
-        g.gain.value = vol;
-        c.connect(g);
-        g.connect(this.sfxGain);
-        g.connect(this.reverbSend);
-        c.start(now + delay);
-      }
+      // Subtle warm low-mid body punch so 5.56 hits solidly on laptop & phone speakers
+      const body = this.ctx.createOscillator();
+      body.type = 'sine';
+      body.frequency.setValueAtTime(118, now);
+      body.frequency.exponentialRampToValueAtTime(48, now + 0.085);
+      const bodyG = this.ctx.createGain();
+      bodyG.gain.setValueAtTime(0.2, now);
+      bodyG.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      body.connect(bodyG);
+      bodyG.connect(this.sfxGain);
+      body.start(now);
+      body.stop(now + 0.11);
+    } else if (this.gunshotCrackBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.gunshotCrackBuffer;
+      src.playbackRate.value = 0.96 + Math.random() * 0.08;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 4200;
+      const dry = this.ctx.createGain();
+      dry.gain.value = 0.65;
+      src.connect(lp);
+      lp.connect(dry);
+      dry.connect(this.sfxGain);
+      src.start(now);
     }
   }
 
@@ -1137,41 +1071,29 @@ export class WarehouseAudioEngine {
     z?: number,
     occluded = false
   ): void {
-    if (!this.ctx || !this.sfxGain || !this.explosionBuffer) return;
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
     const now = this.ctx.currentTime;
     const atten = typeof x === 'number' ? 1.15 : Math.min(1.0, 5.5 / Math.max(3.5, distance));
+    const sample = this.pickFromPool('explosion', this.explosionPool) ?? this.explosionBuffer;
+    if (!sample) return;
 
     const src = this.ctx.createBufferSource();
-    src.buffer = this.explosionBuffer;
+    src.buffer = sample;
     src.playbackRate.value = 0.94 + Math.random() * 0.12;
 
     const lp = this.ctx.createBiquadFilter();
     lp.type = 'lowpass';
-    lp.frequency.setValueAtTime(Math.max(900, 4800 - distance * 140), now);
-    lp.frequency.exponentialRampToValueAtTime(220, now + 1.25);
+    lp.frequency.setValueAtTime(Math.max(1200, 9500 - distance * 220), now);
+    lp.frequency.exponentialRampToValueAtTime(340, now + 1.3);
 
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(1.1 * atten, now);
+    g.gain.setValueAtTime(1.12 * atten, now);
 
     src.connect(lp);
     lp.connect(g);
     this.connectSpatialOrMaster(g, x, y, z, occluded);
     src.start(now);
-
-    if (distance < 6.8) {
-      const osc = this.ctx.createOscillator();
-      osc.type = 'sine';
-      osc.frequency.value = 4650;
-      const ringGain = this.ctx.createGain();
-      const peak = 0.045 * (1 - distance / 6.8);
-      ringGain.gain.setValueAtTime(0.0001, now);
-      ringGain.gain.linearRampToValueAtTime(peak, now + 0.08);
-      ringGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.1);
-      osc.connect(ringGain);
-      ringGain.connect(this.sfxGain);
-      osc.start(now);
-      osc.stop(now + 2.15);
-    }
   }
 
   playGrenadePin(): void {
@@ -1393,46 +1315,56 @@ export class WarehouseAudioEngine {
 
   playReload(weaponKind = 0): void {
     this.ensureRunning();
-    if (!this.ctx || !this.sfxGain || !this.reverbSend || !this.noiseBuffer) return;
-    const sample =
-      weaponKind === 2
-        ? this.shotgunPumpBuffer
-        : weaponKind === 1
-          ? this.reloadSmgBuffer
-          : this.reloadRifleBuffer;
-    if (sample) {
-      this.playDecodedSample(sample, 0.58, 0.97 + Math.random() * 0.06);
-      return;
-    }
+    if (!this.ctx || !this.sfxGain || !this.reverbSend) return;
     const now = this.ctx.currentTime;
 
-    const clickAt = (offset: number, freq: number, dur: number, vol: number) => {
-      if (!this.ctx || !this.sfxGain || !this.reverbSend || !this.noiseBuffer) return;
-      const src = this.ctx.createBufferSource();
-      src.buffer = this.noiseBuffer;
-      const bp = this.ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      bp.frequency.value = freq;
-      bp.Q.value = 3.0;
-      const g = this.ctx.createGain();
-      g.gain.setValueAtTime(vol, now + offset);
-      g.gain.exponentialRampToValueAtTime(0.001, now + offset + dur);
-      src.connect(bp);
-      bp.connect(g);
-      g.connect(this.sfxGain);
-      g.connect(this.reverbSend);
-      src.start(now + offset);
-      src.stop(now + offset + dur + 0.01);
-    };
+    if (weaponKind === 2) {
+      // Model 12 Shotgun: sequential crisp shell inserts + classic pump rack
+      if (this.shellInsertBuffer) {
+        for (const offset of [0.06, 0.38]) {
+          const s = this.ctx.createBufferSource();
+          s.buffer = this.shellInsertBuffer;
+          s.playbackRate.value = 0.96 + Math.random() * 0.08;
+          const sg = this.ctx.createGain();
+          sg.gain.value = 0.62;
+          s.connect(sg);
+          sg.connect(this.sfxGain);
+          s.start(now + offset);
+        }
+      }
+      if (this.shotgunPumpBuffer) {
+        const pump = this.ctx.createBufferSource();
+        pump.buffer = this.shotgunPumpBuffer;
+        pump.playbackRate.value = 0.98 + Math.random() * 0.04;
+        const pg = this.ctx.createGain();
+        pg.gain.value = 0.66;
+        pump.connect(pg);
+        pg.connect(this.sfxGain);
+        pg.connect(this.reverbSend);
+        pump.start(now + 0.72);
+        return;
+      }
+    }
 
-    clickAt(0.04, 1900, 0.05, 0.25);
-    clickAt(0.34, 1250, 0.07, 0.34);
-    clickAt(0.62, 2600, 0.07, 0.36);
+    const magFoley = this.pickFromPool('reload-mag', this.reloadMagPool);
+    const primarySample =
+      weaponKind === 1
+        ? (this.reloadSmgBuffer ?? magFoley)
+        : (this.reloadRifleBuffer ?? magFoley);
+    if (primarySample) {
+      this.playDecodedSample(primarySample, 0.62, 0.98 + Math.random() * 0.05);
+      return;
+    }
   }
 
   playDryFire(): void {
     this.ensureRunning();
-    if (!this.ctx || !this.sfxGain || !this.noiseBuffer) return;
+    if (!this.ctx || !this.sfxGain) return;
+    if (this.dryFireBuffer) {
+      this.playDecodedSample(this.dryFireBuffer, 0.6, 0.98 + Math.random() * 0.05);
+      return;
+    }
+    if (!this.noiseBuffer) return;
     const now = this.ctx.currentTime;
     const src = this.ctx.createBufferSource();
     src.buffer = this.noiseBuffer;
@@ -1440,13 +1372,21 @@ export class WarehouseAudioEngine {
     hp.type = 'highpass';
     hp.frequency.value = 2800;
     const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.22, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+    g.gain.setValueAtTime(0.18, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.025);
     src.connect(hp);
     hp.connect(g);
     g.connect(this.sfxGain);
     src.start(now);
-    src.stop(now + 0.035);
+    src.stop(now + 0.032);
+  }
+
+  playWeaponSwitch(): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    if (this.weaponSwitchBuffer) {
+      this.playDecodedSample(this.weaponSwitchBuffer, 0.46, 0.96 + Math.random() * 0.08);
+    }
   }
 
   playFlashlightClick(): void {
@@ -2102,11 +2042,13 @@ export class WarehouseAudioEngine {
     const rateSpan = prof.sampleRateMax - prof.sampleRateMin;
     const rate = prof.sampleRateMin + Math.random() * rateSpan;
 
-    // 1. Layer real decoded horror groan sample when supported
+    // 1. Play clean decoded zombie groan recording purely (no buzzing sawtooth overlay)
     const poolSample = this.pickFromPool('groan', this.zombieGroanPool);
     if (poolSample) {
       this.playDecodedSample(poolSample, prof.groanGain, rate, x, y, z, occluded);
-    } else if (this.zombieGroanBuffer) {
+      return;
+    }
+    if (this.zombieGroanBuffer) {
       const now = this.ctx.currentTime;
       const dur = Math.max(0.5, this.zombieGroanBuffer.duration);
       const sliceLen = Math.min(1.35, dur * 0.42);
@@ -2122,11 +2064,11 @@ export class WarehouseAudioEngine {
       src.connect(g);
       this.connectSpatialOrMaster(g, x, y, z, occluded);
       src.start(now, offset, sliceLen);
+      return;
     }
 
-    // 2. Always layer archetype-specific organic vocal tract character (full volume if no sample)
+    // Fallback only before sample pools decode
     const jitter = 0.92 + Math.random() * 0.16;
-    const synthGain = poolSample || this.zombieGroanBuffer ? prof.groanGain * 0.42 : prof.groanGain * 0.85;
     this.playOrganicVocalTract({
       x,
       y,
@@ -2140,13 +2082,13 @@ export class WarehouseAudioEngine {
       raspHz: prof.raspHz,
       durationSec: prof.groanDurationSec,
       attackSec: 0.12,
-      gain: synthGain,
-      vibratoHz: kind === 1 ? 28 : kind === 2 ? 14 : 20,
-      vibratoDepthHz: kind === 3 ? 28 : 14,
+      gain: prof.groanGain * 0.55,
+      vibratoHz: kind === 1 ? 22 : kind === 2 ? 12 : 16,
+      vibratoDepthHz: 10,
     });
   }
 
-  /** Ferocious archetype-specific lunge scream / snarl when attacking the player. */
+  /** Ferocious archetype-specific lunge snarl when attacking the player (pure decoded recordings). */
   playZombieAttack(x: number, y: number, z: number, kind = 0, occluded = false): void {
     this.ensureRunning();
     if (!this.ctx || !this.sfxGain) return;
@@ -2160,10 +2102,10 @@ export class WarehouseAudioEngine {
 
     const sample = this.pickFromPool('attack', this.zombieAttackPool);
     if (sample) {
-      this.playDecodedSample(sample, Math.min(1.0, prof.screamGain * 0.88), rate, x, y, z, occluded);
+      this.playDecodedSample(sample, Math.min(1.0, prof.screamGain * 0.95), rate, x, y, z, occluded);
+      return;
     }
 
-    // Always synthesize ferocious layered lunge screech/roar so attacks are NEVER silent!
     const jitter = 0.94 + Math.random() * 0.14;
     this.playOrganicVocalTract({
       x,
@@ -2178,13 +2120,13 @@ export class WarehouseAudioEngine {
       raspHz: prof.raspHz * 1.1,
       durationSec: prof.screamDurationSec,
       attackSec: 0.055,
-      gain: sample ? prof.screamGain * 0.56 : prof.screamGain * 0.92,
-      vibratoHz: kind === 1 || kind === 3 ? 34 : 22,
-      vibratoDepthHz: kind === 1 || kind === 3 ? 42 : 20,
+      gain: prof.screamGain * 0.65,
+      vibratoHz: 18,
+      vibratoDepthHz: 14,
     });
   }
 
-  /** Chilling directional alert shriek when an infected locks onto the player. */
+  /** Directional alert snarl when an infected locks onto the player (pure decoded recording). */
   playZombieSpotScream(x: number, y: number, z: number, kind = 0): void {
     this.ensureRunning();
     if (!this.ctx || !this.sfxGain) return;
@@ -2193,30 +2135,15 @@ export class WarehouseAudioEngine {
     this.lastSpotScreamMs = nowMs;
 
     const prof = getArchetypeVocalProfile(kind);
-    const sample = this.pickFromPool('attack', this.zombieAttackPool);
+    const sample =
+      this.pickFromPool('attack', this.zombieAttackPool) ??
+      this.pickFromPool('groan', this.zombieGroanPool);
     if (sample) {
-      this.playDecodedSample(sample, 0.55, prof.sampleRateMax, x, y, z, false);
+      this.playDecodedSample(sample, 0.72, prof.sampleRateMax, x, y, z, false);
     }
-    this.playOrganicVocalTract({
-      x,
-      y,
-      z,
-      occluded: false,
-      pitchStart: prof.screamPitchStart * 1.06,
-      pitchPeak: prof.screamPitchPeak * 1.18,
-      pitchEnd: prof.screamPitchEnd * 0.88,
-      formant1Hz: prof.formant1Hz * 1.18,
-      formant2Hz: prof.formant2Hz * 1.22,
-      raspHz: prof.raspHz * 1.15,
-      durationSec: prof.screamDurationSec * 1.12,
-      attackSec: 0.06,
-      gain: prof.screamGain * 0.78,
-      vibratoHz: 30,
-      vibratoDepthHz: 36,
-    });
   }
 
-  /** Agonizing death rattle/wail on kill, or abrupt choked cranial cutoff on headshot. */
+  /** Natural death rattle/pain vocalization on kill (pure decoded recording). */
   playZombieDeathScream(
     x: number,
     y: number,
@@ -2231,28 +2158,20 @@ export class WarehouseAudioEngine {
     this.lastDeathScreamMs = nowMs;
 
     const prof = getArchetypeVocalProfile(kind);
-    const pain = this.pickFromPool('zpain', this.zombiePainPool);
-    if (pain && !wasHeadshot) {
-      this.playDecodedSample(pain, 0.54, prof.sampleRateMin * 0.92, x, y, z, false);
+    const pain =
+      this.pickFromPool('zpain', this.zombiePainPool) ??
+      this.pickFromPool('groan', this.zombieGroanPool);
+    if (pain) {
+      this.playDecodedSample(
+        pain,
+        wasHeadshot ? 0.42 : 0.68,
+        wasHeadshot ? prof.sampleRateMax * 1.05 : prof.sampleRateMin * 0.9,
+        x,
+        y,
+        z,
+        false
+      );
     }
-
-    this.playOrganicVocalTract({
-      x,
-      y,
-      z,
-      occluded: false,
-      pitchStart: wasHeadshot ? prof.screamPitchStart * 0.95 : prof.screamPitchPeak * 0.85,
-      pitchPeak: wasHeadshot ? prof.screamPitchStart * 0.7 : prof.screamPitchStart * 0.9,
-      pitchEnd: Math.max(36, prof.groanPitchEnd * 0.62),
-      formant1Hz: prof.formant1Hz * 0.88,
-      formant2Hz: prof.formant2Hz * 0.82,
-      raspHz: prof.raspHz * 0.9,
-      durationSec: wasHeadshot ? 0.24 : prof.groanDurationSec * 0.95,
-      attackSec: 0.03,
-      gain: wasHeadshot ? 0.52 : prof.screamGain * 0.72,
-      vibratoHz: 18,
-      vibratoDepthHz: 24,
-    });
   }
 
   playShotgunPump(): void {
@@ -2975,5 +2894,129 @@ export class WarehouseAudioEngine {
     g.connect(this.sfxGain);
     o.start(now + 0.04);
     o.stop(now + (isUpgrade ? 0.36 : 0.22));
+  }
+
+  /** Tectonic multi-layered subterranean roar when Subject Zero enters Phase II Overdrive. */
+  playBossPhaseRoar(x: number, y: number, z: number): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    this.playOrganicVocalTract({
+      x,
+      y,
+      z,
+      occluded: false,
+      pitchStart: 78,
+      pitchPeak: 138,
+      pitchEnd: 34,
+      formant1Hz: 210,
+      formant2Hz: 590,
+      raspHz: 1180,
+      durationSec: 1.75,
+      attackSec: 0.14,
+      gain: 1.15,
+      vibratoHz: 13,
+      vibratoDepthHz: 16,
+    });
+
+    // Sub-bass dread shock drop
+    const sub = this.ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(64, now);
+    sub.frequency.exponentialRampToValueAtTime(24, now + 1.35);
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.62, now + 0.08);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 1.45);
+    sub.connect(sg);
+    sg.connect(this.sfxGain);
+    sub.start(now);
+    sub.stop(now + 1.5);
+  }
+
+  /** Seismic concrete cleaver ground-slam shockwave for Subject Zero Phase II. */
+  playBossSlam(x: number, y: number, z: number): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    const thump = this.ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(112, now);
+    thump.frequency.exponentialRampToValueAtTime(22, now + 0.52);
+    const tg = this.ctx.createGain();
+    tg.gain.setValueAtTime(0.95, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+    thump.connect(tg);
+    this.connectSpatialOrMaster(tg, x, y, z, false);
+    thump.start(now);
+    thump.stop(now + 0.62);
+
+    if (this.noiseBuffer) {
+      const debris = this.ctx.createBufferSource();
+      debris.buffer = this.noiseBuffer;
+      const lp = this.ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.setValueAtTime(1100, now);
+      lp.frequency.exponentialRampToValueAtTime(240, now + 0.55);
+      const dg = this.ctx.createGain();
+      dg.gain.setValueAtTime(0.72, now);
+      dg.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      debris.connect(lp);
+      lp.connect(dg);
+      this.connectSpatialOrMaster(dg, x, y, z, false);
+      debris.start(now);
+      debris.stop(now + 0.62);
+    }
+  }
+
+  /** High-voltage transformer arc discharge crack + 120Hz buzzing electrical surge. */
+  playArcTrapZap(x: number, y: number, z: number): void {
+    this.ensureRunning();
+    if (!this.ctx || !this.sfxGain) return;
+    const now = this.ctx.currentTime;
+
+    // 1. Sharp high-voltage lightning snap + ozone crackle
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(3400, now);
+      bp.frequency.exponentialRampToValueAtTime(920, now + 0.55);
+      bp.Q.value = 1.6;
+      const ng = this.ctx.createGain();
+      ng.gain.setValueAtTime(0.92, now);
+      ng.gain.exponentialRampToValueAtTime(0.001, now + 0.58);
+      n.connect(bp);
+      bp.connect(ng);
+      this.connectSpatialOrMaster(ng, x, y, z, false);
+      n.start(now);
+      n.stop(now + 0.62);
+    }
+
+    // 2. Buzzing 120Hz / 240Hz industrial transformer arc hum
+    for (const [freq, vol] of [
+      [120, 0.42],
+      [246, 0.28],
+    ]) {
+      const osc = this.ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.linearRampToValueAtTime(freq * 0.84, now + 0.65);
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = freq * 3.5;
+      bp.Q.value = 2.0;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(vol, now);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.68);
+      osc.connect(bp);
+      bp.connect(g);
+      this.connectSpatialOrMaster(g, x, y, z, false);
+      osc.start(now);
+      osc.stop(now + 0.72);
+    }
   }
 }

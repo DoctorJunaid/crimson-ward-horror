@@ -261,6 +261,19 @@
         </div>
       </div>
 
+      <!-- Phase 5: Climactic North Morgue Boss Bar (Subject Zero) -->
+      <div id="hud-boss-bar" class="boss-bar hidden" role="status" aria-live="polite">
+        <div class="boss-head">
+          <span id="boss-name" class="boss-name">SUBJECT ZERO</span>
+          <span id="boss-subtitle" class="boss-subtitle mono">MORGUE WARDEN &middot; PHASE I</span>
+        </div>
+        <div class="boss-track">
+          <div id="boss-hp-ghost" class="boss-hp-ghost"></div>
+          <div id="boss-hp-fill" class="boss-hp-fill"></div>
+          <div class="boss-phase-notch" aria-hidden="true"></div>
+        </div>
+      </div>
+
       <!-- Diegetic Evil Within Stealth Eye Indicator (visible when crouched or sensing danger) -->
       <div id="hud-stealth-eye" class="stealth-eye state-hidden hidden mono" aria-live="polite">
         <svg class="se-svg" viewBox="0 0 44 22" width="38" height="19" aria-hidden="true">
@@ -270,6 +283,45 @@
           <circle class="se-pupil" cx="22" cy="11" r="2.1" fill="currentColor" />
         </svg>
         <span id="stealth-eye-label" class="se-label">HIDDEN</span>
+      </div>
+
+      <!-- Subtle Tactical ADS Optical Focus Vignette & Weapon-Specific Precision Sight Picture -->
+      <div id="ads-vignette" class="ads-vignette" aria-hidden="true"></div>
+      <div id="ads-reticle" class="ads-reticle style-reflex" aria-hidden="true">
+        <svg viewBox="-70 -70 140 140" width="140" height="140">
+          <!-- M4A1: Crisp 2 MOA glowing crimson reflex dot + open holographic horseshoe -->
+          <g class="ads-group ads-reflex">
+            <path class="ads-arc" d="M -20 -6 A 21 21 0 0 1 -6 -20" />
+            <path class="ads-arc" d="M 6 -20 A 21 21 0 0 1 20 -6" />
+            <path class="ads-arc" d="M 20 6 A 21 21 0 0 1 6 20" />
+            <path class="ads-arc" d="M -6 20 A 21 21 0 0 1 -20 6" />
+            <line class="ads-tick" x1="0" y1="-26" x2="0" y2="-19" />
+            <line class="ads-tick" x1="0" y1="19" x2="0" y2="26" />
+            <line class="ads-tick" x1="-26" y1="0" x2="-19" y2="0" />
+            <line class="ads-tick" x1="19" y1="0" x2="26" y2="0" />
+            <circle class="ads-dot-halo" cx="0" cy="0" r="4.2" />
+            <circle class="ads-dot-core" cx="0" cy="0" r="1.9" />
+          </g>
+          <!-- Makarov 9x18 PM: Precision tritium 3-dot alignment plane -->
+          <g class="ads-group ads-tritium">
+            <line class="ads-level" x1="-22" y1="0" x2="-9" y2="0" />
+            <line class="ads-level" x1="9" y1="0" x2="22" y2="0" />
+            <line class="ads-level" x1="0" y1="9" x2="0" y2="18" />
+            <circle class="ads-trit-side" cx="-13" cy="0" r="1.4" />
+            <circle class="ads-trit-side" cx="13" cy="0" r="1.4" />
+            <circle class="ads-dot-halo" cx="0" cy="0" r="3.6" />
+            <circle class="ads-dot-core" cx="0" cy="0" r="1.7" />
+          </g>
+          <!-- Model 12 12G Shotgun: Open tungsten-amber buckshot spread ring + brass bead pip -->
+          <g class="ads-group ads-bead">
+            <circle class="ads-spread-ring" cx="0" cy="0" r="24" stroke-dasharray="10 8" />
+            <line class="ads-tick" x1="0" y1="-29" x2="0" y2="-22" />
+            <line class="ads-tick" x1="0" y1="22" x2="0" y2="29" />
+            <line class="ads-tick" x1="-29" y1="0" x2="-22" y2="0" />
+            <line class="ads-tick" x1="22" y1="0" x2="29" y2="0" />
+            <circle class="ads-bead-core" cx="0" cy="0" r="2.2" />
+          </g>
+        </svg>
       </div>
 
       <!-- Center: AAA Dynamic Weapon-Specific Reticle + Contextual Interact + Cinema Subtitles -->
@@ -571,10 +623,18 @@
         <svg class="wire-divider end-wire" viewBox="0 0 320 14" aria-hidden="true">
           <line x1="0" y1="7" x2="320" y2="7" stroke="rgba(207,200,186,0.38)" stroke-width="1" />
         </svg>
+        <div class="debrief-rank-row">
+          <div id="debrief-rank" class="debrief-rank-stamp">S</div>
+          <div class="debrief-rank-meta">
+            <div class="kicker">EVALUATION GRADE</div>
+            <div id="debrief-rank-title" class="debrief-rank-title mono">MORGUE WARDEN SLAYER</div>
+          </div>
+        </div>
         <div class="end-stats mono">
           <div><span>ESCAPE TIME</span><strong id="debrief-time">00:00.0</strong></div>
           <div><span>AFFLICTED CLEARED</span><strong id="debrief-kills">0</strong></div>
           <div><span>CRANIAL SHOTS</span><strong id="debrief-headshots">0</strong></div>
+          <div><span>SUBJECT ZERO</span><strong id="debrief-boss">EVADED</strong></div>
           <div><span>TAPES RECOVERED</span><strong id="debrief-tapes">0 / 5</strong></div>
         </div>
         <div class="cta-row">

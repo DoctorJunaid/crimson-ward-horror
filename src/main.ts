@@ -1,5 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
+import { computeAdsPresentation } from './core/adsAlignment.ts';
 import { CameraRig } from './core/cameraRig.ts';
 import { DynamicAimController } from './core/dynamicAim.ts';
 import { FeelDirector } from './core/feelDirector.ts';
@@ -31,6 +32,11 @@ import {
   type CraftRecipeId,
   type UpgradeId,
 } from './core/survivalCrafting.ts';
+import {
+  ARC_TRAP_RADIUS,
+  computeBossHudState,
+} from './core/bossEncounter.ts';
+import { evaluateSurvivalDebrief } from './core/survivalDebrief.ts';
 import { getWeaponProfile, type WeaponId } from './core/weaponProfiles.ts';
 import { AssetStore } from './engine/assets.ts';
 import { WarehouseAudioEngine } from './engine/audio.ts';
@@ -49,6 +55,7 @@ import {
   saveSettings,
   type PlayerSettings,
 } from './game/settings.ts';
+import { ArcTrapManager } from './horror/arcTrapManager.ts';
 import { AsylumMap } from './horror/asylumMap.ts';
 import { buildAsylumWorld } from './horror/asylumWorld.ts';
 import { BloodFxManager } from './horror/bloodFx.ts';
@@ -135,6 +142,7 @@ async function boot(): Promise<void> {
   const assets = new AssetStore(unified.maxAnisotropy);
   const bloodFx = await BloodFxManager.create(scene);
   const salvage = new SalvageManager(scene);
+  const arcTraps = new ArcTrapManager(scene);
   const world = await buildAsylumWorld(scene, sim, assets, bloodFx);
   const story = await StoryManager.create(scene, assets, world.morgueDoorColliderId);
 
@@ -223,6 +231,8 @@ async function boot(): Promise<void> {
   const extDistEl = document.getElementById('ext-dist')!;
   const stealthEyeEl = document.getElementById('hud-stealth-eye')!;
   const stealthEyeLabel = document.getElementById('stealth-eye-label')!;
+  const adsVignetteEl = document.getElementById('ads-vignette')!;
+  const adsReticleEl = document.getElementById('ads-reticle')!;
   const crosshair = document.getElementById('crosshair')!;
   const grenadeWarnEl = document.getElementById('hud-grenade-warn')!;
   const grenadeWarnArrow = document.getElementById('grenade-warn-arrow')!;
@@ -287,12 +297,20 @@ async function boot(): Promise<void> {
   const deathRetryBtn = document.getElementById('death-retry-btn')!;
 
   const debriefScreen = document.getElementById('debrief-screen')!;
+  const debriefRankEl = document.getElementById('debrief-rank')!;
+  const debriefRankTitleEl = document.getElementById('debrief-rank-title')!;
+  const debriefBossEl = document.getElementById('debrief-boss')!;
   const debriefTime = document.getElementById('debrief-time')!;
   const debriefKills = document.getElementById('debrief-kills')!;
   const debriefHeadshots = document.getElementById('debrief-headshots')!;
   const debriefTapes = document.getElementById('debrief-tapes')!;
   const debriefReplayBtn = document.getElementById('debrief-replay-btn')!;
   const debriefMenuBtn = document.getElementById('debrief-menu-btn')!;
+  const bossBarEl = document.getElementById('hud-boss-bar')!;
+  const bossNameEl = document.getElementById('boss-name')!;
+  const bossSubtitleEl = document.getElementById('boss-subtitle')!;
+  const bossHpGhostEl = document.getElementById('boss-hp-ghost')!;
+  const bossHpFillEl = document.getElementById('boss-hp-fill')!;
 
   const blueprint = new AsylumMap();
   const snap = new SimSnapshot();
@@ -369,6 +387,7 @@ async function boot(): Promise<void> {
   letterBottom.classList.toggle('hidden', !settings.letterbox);
 
   const urlParams = new URLSearchParams(window.location.search);
+  const forceAdsPreview = urlParams.get('ads') === '1';
   const forcePostFx = urlParams.get('forcepost') === '1';
   const forceBootPreview = urlParams.get('view') === 'boot';
   const forceMobileParam = urlParams.get('mobile') === '1' || urlParams.get('touch') === '1';
@@ -381,6 +400,8 @@ async function boot(): Promise<void> {
   let chapterOver = false;
   let journalOpen = false;
   let kitOpen = false;
+  let bossDefeated = false;
+  let bossHpGhost = 100;
   let toastTimer = 0;
   let bloodDropsOverlay = 0;
   let prevGrenadeCount = sim.grenade_count();
@@ -548,6 +569,12 @@ async function boot(): Promise<void> {
     scareDirector.reset();
     crafting.reset();
     salvage.reset();
+    arcTraps.reset();
+    bossDefeated = false;
+    bossHpGhost = 100;
+    bossBarEl.classList.add('hidden');
+    bossBarEl.classList.remove('enraged', 'stunned');
+    document.body.classList.remove('boss-active');
     world.setExtractionAlert(false);
     blueprint.setOpen(false);
     setJournalOpen(false);
@@ -687,6 +714,42 @@ async function boot(): Promise<void> {
       }
     } else {
       ballistics.spawnTracer(muzzlePos, tmpHitPos);
+    }
+
+    // Phase 5: Shootable High-Voltage Arc Relay Traps (electrocute & stun Subject Zero + nearby infected!)
+    const hitRelay = arcTraps.tryShootRelay(
+      snap.camX,
+      snap.camY,
+      snap.camZ,
+      sim.aim_dir_x(),
+      sim.aim_dir_y(),
+      sim.aim_dir_z(),
+      42.0
+    );
+    if (hitRelay) {
+      const shockedCount = sim.apply_arc_shock?.(hitRelay.x, hitRelay.z, ARC_TRAP_RADIUS) ?? 0;
+      const shockedTargets: { x: number; y: number; z: number }[] = [];
+      const bCount = sim.bot_count();
+      for (let bi = 0; bi < bCount; bi++) {
+        if (sim.bot_state(bi) === 4) continue;
+        const bx = sim.bot_x(bi);
+        const bz = sim.bot_z(bi);
+        if (Math.hypot(bx - hitRelay.x, bz - hitRelay.z) <= ARC_TRAP_RADIUS) {
+          shockedTargets.push({ x: bx, y: sim.bot_y(bi), z: bz });
+        }
+      }
+      arcTraps.spawnShockBolts(hitRelay.x, hitRelay.y, hitRelay.z, shockedTargets);
+      audio.playArcTrapZap(hitRelay.x, hitRelay.y + 0.5, hitRelay.z);
+      camRig.addTrauma(0.28);
+      if (shockedCount > 0) {
+        triggerHitMarker(false, 'head');
+        showToast(
+          `${hitRelay.label} DISCHARGED — ${shockedCount} ELECTRO-STUNNED (2X CRIT!)`,
+          2.8
+        );
+      } else {
+        showToast(`${hitRelay.label} DISCHARGED — RECHARGING (18S)`, 2.0);
+      }
     }
 
     const zoneNum = sim.last_hit_zone();
@@ -878,6 +941,20 @@ async function boot(): Promise<void> {
           maxStreak: sim.kills(),
         });
         saveCareerStats(careerStats);
+        const debrief = evaluateSurvivalDebrief({
+          extracted: true,
+          elapsedSec: runElapsed,
+          kills: sim.kills(),
+          headshots: sim.headshots(),
+          tapesRecovered: story.collectedTapeCount(),
+          totalTapes: story.tapes.length,
+          bossDefeated,
+          nightmareMode: settings.difficulty === 'nightmare',
+        });
+        debriefRankEl.textContent = debrief.rank;
+        debriefRankEl.className = `debrief-rank-stamp${debrief.rank === 'A' ? ' rank-a' : debrief.rank === 'C' || debrief.rank === 'D' ? ' rank-low' : ''}`;
+        debriefRankTitleEl.textContent = `${debrief.title} · ${debrief.accuracyTag}`;
+        debriefBossEl.textContent = bossDefeated ? 'NEUTRALIZED (+220)' : 'EVADED';
         bestTimeVal.textContent = formatBestTime(careerStats.bestSoloClearSec);
         debriefTime.textContent = formatTimer(runElapsed);
         debriefKills.textContent = String(sim.kills());
@@ -949,6 +1026,7 @@ async function boot(): Promise<void> {
       viewmodel.triggerInspect();
     },
     onSwitchWeapon: (kind) => {
+      if (sim.weapon_kind() !== kind) audio.playWeaponSwitch();
       sim.set_weapon_kind(kind);
       viewmodel.setWeaponKind(kind);
       settings.weaponKind = kind;
@@ -956,6 +1034,7 @@ async function boot(): Promise<void> {
     },
     onCycleWeapon: (delta) => {
       const next = (((sim.weapon_kind() + delta) % 3 + 3) % 3) as 0 | 1 | 2;
+      if (sim.weapon_kind() !== next) audio.playWeaponSwitch();
       sim.set_weapon_kind(next);
       viewmodel.setWeaponKind(next);
       settings.weaponKind = next;
@@ -1343,6 +1422,9 @@ async function boot(): Promise<void> {
     } else if (spawnPose === 'extraction') {
       story.unlockForExtractionPose(sim);
       sim.set_player_pose(0.0, 0, -65.4, 0.0);
+    } else if (spawnPose === 'boss') {
+      story.unlockForExtractionPose(sim);
+      sim.set_player_pose(0.0, 0, -35.8, 0.0);
     }
   } else {
     bootScreen.classList.add('fade-out');
@@ -1408,7 +1490,7 @@ async function boot(): Promise<void> {
         inp.sprint,
         inp.crouch,
         inp.jump,
-        inp.ads,
+        inp.ads || forceAdsPreview,
         inp.lean,
         inp.dyaw,
         inp.dpitch
@@ -1419,7 +1501,7 @@ async function boot(): Promise<void> {
       sim.set_flashlight_on?.(viewmodel.isFlashlightEnabled());
       sim.step(simDt);
       if (sim.take_auto_reload()) {
-        audio.playReload();
+        audio.playReload(sim.weapon_kind());
       }
       if (sim.take_exhausted_trigger?.()) {
         audio.playExhaustedBreath();
@@ -1449,6 +1531,9 @@ async function boot(): Promise<void> {
     }
 
     snap.update(sim);
+    if (forceAdsPreview) {
+      snap.setAdsBlendOverride(1);
+    }
 
     // Consume archetype special combat cues (Brute bull-rush/wall-stun, Howler shriek/interrupt)
     let cueCode = sim.pop_special_cue?.() ?? 0;
@@ -1472,6 +1557,14 @@ async function boot(): Promise<void> {
         audio.playHowlerInterrupt(cx, cy, cz);
         triggerHitMarker(false, 'head');
         showToast('HOWLER SHRIEK INTERRUPTED!', 2.0);
+      } else if (cueCode === 6) {
+        audio.playBossPhaseRoar(cx, cy, cz);
+        camRig.addTrauma(0.45);
+        showToast('SUBJECT ZERO ENRAGED — PHASE II OVERDRIVE!', 3.2);
+      } else if (cueCode === 7) {
+        audio.playBossSlam(cx, cy, cz);
+        camRig.addTrauma(0.42);
+        showToast('MORGUE WARDEN CLEAVER SLAM!', 2.0);
       }
       cueCode = sim.pop_special_cue?.() ?? 0;
     }
@@ -1557,6 +1650,11 @@ async function boot(): Promise<void> {
           audio.playZombieDeathScream(ev.x, ev.y, ev.z, killedKind, ev.zone === 2);
           const dropAmt = computeEnemySalvageDrop(killedKind, ev.zone === 2, ev.mag >= 1.2);
           salvage.spawnDrop(ev.x, ev.z, dropAmt);
+          if (killedKind === 4) {
+            bossDefeated = true;
+            camRig.addTrauma(0.42);
+            showToast('SUBJECT ZERO NEUTRALIZED! (+8 SALVAGE JACKPOT)', 3.6);
+          }
         },
         onBotAttackStart: (ev) => {
           zombies.handleBotAttackStart(ev);
@@ -1634,6 +1732,7 @@ async function boot(): Promise<void> {
       isLocked: playingActive,
       matchEnded: chapterOver,
       isCountdown: false,
+      weaponKind: sim.weapon_kind(),
     });
 
     const mobileFast = (unified.isMobileGpu || settings.touchControls) && activePreset.id === 'Fast';
@@ -1671,6 +1770,7 @@ async function boot(): Promise<void> {
     );
 
     bloodFx.update(dt);
+    arcTraps.update(dt, elapsedSec);
     if (playingActive) {
       salvage.update(dt, elapsedSec, snap.camX, snap.camZ, (amount) => {
         crafting.addScrap(amount);
@@ -1810,7 +1910,16 @@ async function boot(): Promise<void> {
       });
       sim.set_dynamic_spread?.(aimSnap.spreadRad);
       updateDynamicReticleDom(aimSnap.reticle, aimSnap.reticleGapPx, aimSnap.isFocused, aimSnap.isUnsteady);
-      crosshair.style.opacity = snap.adsBlend > 0.45 ? '0' : '1';
+      const adsPres = computeAdsPresentation(wKind, snap.adsBlend);
+      crosshair.style.opacity = adsPres.hipCrosshairOpacity.toFixed(3);
+      adsReticleEl.style.opacity = adsPres.adsReticleOpacity.toFixed(3);
+      adsReticleEl.style.transform = `translate(-50%, -50%) scale(${(0.9 + adsPres.adsReticleOpacity * 0.1).toFixed(3)})`;
+      adsReticleEl.classList.toggle('style-reflex', adsPres.reticleStyle === 'reflex');
+      adsReticleEl.classList.toggle('style-tritium', adsPres.reticleStyle === 'tritium');
+      adsReticleEl.classList.toggle('style-bead', adsPres.reticleStyle === 'bead');
+      adsVignetteEl.style.opacity = adsPres.vignetteOpacity.toFixed(3);
+      document.body.dataset.adsBlend = snap.adsBlend.toFixed(2);
+      document.body.dataset.adsStyle = adsPres.reticleStyle;
       // Stealth Eye HUD Indicator (appears cleanly when crouching or when an infected senses you)
       const crouchVal = sim.crouch_blend ? sim.crouch_blend() : lastCrouch ? 1 : 0;
       const sState = sim.stealth_state?.() ?? 0;
@@ -1900,11 +2009,45 @@ async function boot(): Promise<void> {
       } else {
         extractionBannerEl.classList.add('hidden');
       }
+      // Phase 5: Climactic North Morgue Boss Health Bar (Subject Zero)
+      const bossIdx = sim.boss_index?.() ?? -1;
+      const bossHp = sim.boss_hp?.() ?? 0;
+      const bossMax = sim.boss_max_hp?.() ?? 1150;
+      const bossHud = computeBossHudState({
+        alive: bossIdx >= 0 && sim.bot_state(bossIdx) !== 4,
+        engaged: Boolean(sim.boss_engaged?.()),
+        hp: bossHp,
+        maxHp: bossMax,
+        stunned: Boolean(sim.boss_stunned?.()),
+      });
+      const bossActive = bossHud.visible && !chapterOver;
+      bossBarEl.classList.toggle('hidden', !bossActive);
+      document.body.classList.toggle('boss-active', bossActive);
+      if (bossHud.visible) {
+        bossNameEl.textContent = bossHud.name;
+        bossSubtitleEl.textContent = bossHud.subtitle;
+        bossBarEl.classList.toggle('enraged', bossHud.isEnraged);
+        bossBarEl.classList.toggle('stunned', bossHud.isStunned);
+        const bPct = bossHud.hpRatio * 100;
+        bossHpFillEl.style.width = `${bPct.toFixed(1)}%`;
+        if (bPct < bossHpGhost) {
+          bossHpGhost = Math.max(bPct, bossHpGhost - dt * 22);
+        } else {
+          bossHpGhost = bPct;
+        }
+        bossHpGhostEl.style.width = `${bossHpGhost.toFixed(1)}%`;
+      }
+      document.body.dataset.bossHp = String(Math.round(bossHp));
+      document.body.dataset.bossPhase = String(bossHud.phase);
+      document.body.dataset.bossStunned = bossHud.isStunned ? '1' : '0';
+      document.body.dataset.armedRelays = String(arcTraps.getArmedCount());
+
       document.body.dataset.extraction = scareDirector.extractionActive ? 'active' : 'off';
       document.body.dataset.activeBots = String(sim.active_bot_count());
       const audioDiag = audio.getDiagnostics();
       document.body.dataset.audioState = audioDiag.state;
       document.body.dataset.audioCutoff = String(audioDiag.cutoffHz);
+      document.body.dataset.loadedSamples = String(audioDiag.loadedSampleCount);
 
       if (toastTimer > 0) {
         toastTimer = Math.max(0, toastTimer - dt);

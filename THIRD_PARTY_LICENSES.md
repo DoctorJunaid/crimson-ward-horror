@@ -70,3 +70,23 @@ All third-party visual and audio assets bundled in `public/assets/` are used und
   - **Title**: Punch, slap, n' kick
   - **Author**: CGEffex / congusbongus (`https://opengameart.org/content/punch-slap-n-kick`)
   - **License**: **CC BY 3.0** — https://creativecommons.org/licenses/by/3.0/
+- **Modern Firearms, Explosions, Dry-Fire & Weapon Handling** (`public/assets/audio/modern/m4a1_shot_*.ogg`, `makarov_shot_*.ogg`, `shotgun_shot_*.ogg`, `explosion_*.ogg`, `dryfire.ogg`, `weapon_switch.ogg`):
+  - **Title**: Q009's Weapon Sounds
+  - **Author**: Q009 / Calinou (`https://opengameart.org/content/q009s-weapon-sounds`)
+  - **License**: **CC BY-SA 3.0** — https://creativecommons.org/licenses/by-sa/3.0/
+  - **Modifications**: Trimmed tails, peak-normalized, and re-encoded to Ogg Vorbis (`q5`, 44.1 kHz stereo) via `ffmpeg`.
+- **Tactical Magazine & Shell Reload Foley** (`public/assets/audio/modern/reload_mag_*.ogg`, `shell_insert.ogg`):
+  - **Title**: Gun Reload Sound Effects
+  - **Author**: BMacZero / Brian MacIntosh (`https://opengameart.org/content/gun-reload-sound-effects`)
+  - **License**: **CC0 1.0 Universal (Public Domain)**
+  - **Modifications**: High-pass filtered and encoded to Ogg Vorbis (`q5`).
+- **Stereo Night Rain Loop** (`public/assets/audio/modern/rain_loop.ogg`):
+  - **Title**: AMB Rain Loop 2
+  - **Author**: Kresiek The Furry (`https://opengameart.org/content/amb-rain-loop-2`)
+  - **License**: **CC0 1.0 Universal (Public Domain)**
+  - **Modifications**: Crossfade-looped 18-second stereo segment encoded to Ogg Vorbis (`q5`, 48 kHz).
+- **Natural Rolling Thunder Swells** (`public/assets/audio/modern/thunder_1.ogg`, `thunder_2.ogg`):
+  - **Title**: rain and thunders (`Dark_Rainy_Night(ambience).ogg`)
+  - **Author**: kindland (`https://opengameart.org/content/rain-and-thunders`)
+  - **License**: **CC0 1.0 Universal (Public Domain)**
+  - **Modifications**: Extracted two thunder swells with clean fades, low-pass warmth, and Ogg Vorbis (`q5`) encoding.

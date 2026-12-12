@@ -170,9 +170,9 @@ function getHauntedSkinAlbedo(kind: number): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
   const rand = seededRand(kind * 7919 + 4129);
 
-  // Deep bruised necrotic base palette per archetype (0 Shambler, 1 Stalker, 2 Brute, 3 Howler)
+  // Deep bruised necrotic base palette per archetype (0 Shambler, 1 Stalker, 2 Brute, 3 Howler, 4 Subject Zero Boss)
   const baseHex =
-    kind === 3 ? '#3b2b20' : kind === 2 ? '#312321' : kind === 1 ? '#363235' : '#433b35';
+    kind === 4 ? '#221414' : kind === 3 ? '#3b2b20' : kind === 2 ? '#312321' : kind === 1 ? '#363235' : '#433b35';
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
 
@@ -289,7 +289,7 @@ export class ZombieManager {
   }
 
   private pickSkin(kind: number, index: number): SkinVariant {
-    if (kind === 2 && this.bruteSkin) return this.bruteSkin;
+    if ((kind === 2 || kind === 4) && this.bruteSkin) return this.bruteSkin;
     if (kind === 3 && this.girlSkin) return this.girlSkin;
     if (kind === 1 && this.parasiteSkin) return this.parasiteSkin;
     if (kind === 0) {
@@ -307,7 +307,7 @@ export class ZombieManager {
   ): THREE.MeshStandardMaterial {
     const { bumpMap, roughnessMap } = getHauntedMicroMaps();
     // Low-albedo necrotic grading prevents close-range halogen flashlight blowout into chalky white
-    const tintHexes = [0x342c27, 0x2b2630, 0x3a201b, 0x3b2619];
+    const tintHexes = [0x342c27, 0x2b2630, 0x3a201b, 0x3b2619, 0x261515];
     const tint = tintHexes[kind] ?? tintHexes[0];
 
     // Always use our blood-grime necrotic albedo on default zombie.glb (whose native texture is pale grey)
@@ -364,6 +364,7 @@ export class ZombieManager {
       new THREE.MeshBasicMaterial({ color: 0xe68b46 }),
       new THREE.MeshBasicMaterial({ color: 0xd93828 }),
       new THREE.MeshBasicMaterial({ color: 0xffb33a }),
+      new THREE.MeshBasicMaterial({ color: 0xff281c }),
     ];
     const pustuleGeo = new THREE.SphereGeometry(0.055, 8, 6);
     const ironPlateGeo = new THREE.BoxGeometry(0.24, 0.14, 0.16);
@@ -373,12 +374,27 @@ export class ZombieManager {
       roughness: 0.55,
       metalness: 0.78,
     });
+    const cleaverBladeMat = new THREE.MeshStandardMaterial({
+      color: 0x6f7478,
+      roughness: 0.32,
+      metalness: 0.88,
+    });
+    const cleaverBloodMat = new THREE.MeshStandardMaterial({
+      color: 0x5c0e11,
+      roughness: 0.35,
+      metalness: 0.35,
+    });
+    const cleaverWrapMat = new THREE.MeshStandardMaterial({
+      color: 0x2c221b,
+      roughness: 0.88,
+      metalness: 0.08,
+    });
     const haloTex = getSpecialHaloTexture();
 
     for (let i = 0; i < total; i++) {
       const kind = sim.bot_kind(i);
       const skin = this.pickSkin(kind, i);
-      const scaleMult = kind === 2 ? 1.32 : kind === 1 ? 0.92 : kind === 3 ? 0.97 : 1.0;
+      const scaleMult = kind === 4 ? 1.54 : kind === 2 ? 1.32 : kind === 1 ? 0.92 : kind === 3 ? 0.97 : 1.0;
       const desiredHeight = 1.82 * scaleMult;
       const rootScale = desiredHeight / skin.baseHeight;
 
@@ -445,12 +461,32 @@ export class ZombieManager {
         head.getWorldScale(boneScaleVec);
         const headInv = 1 / Math.max(0.0005, Math.abs(boneScaleVec.y));
         const eyeMat = eyeMats[kind] ?? eyeMats[0];
-        const eyeScale = headInv * (kind === 2 ? 1.3 : kind === 3 ? 1.15 : kind === 1 ? 0.92 : 0.72);
+        const eyeScale = headInv * (kind === 4 ? 1.65 : kind === 2 ? 1.3 : kind === 3 ? 1.15 : kind === 1 ? 0.92 : 0.72);
         for (const sx of [-0.034, 0.034]) {
           const eye = new THREE.Mesh(eyeGeo, eyeMat);
           eye.scale.setScalar(eyeScale);
           eye.position.set(sx * headInv, 0.072 * headInv, 0.105 * headInv);
           head.add(eye);
+        }
+        // Subject Zero barbed forged-iron restraint crown spikes
+        if (kind === 4) {
+          const crownRing = new THREE.Mesh(
+            new THREE.TorusGeometry(0.14, 0.02, 6, 12),
+            bruteIronMat
+          );
+          crownRing.scale.setScalar(headInv);
+          crownRing.rotation.x = Math.PI / 2;
+          crownRing.position.set(0, 0.16 * headInv, 0.01 * headInv);
+          head.add(crownRing);
+          for (let sIdx = 0; sIdx < 6; sIdx++) {
+            const ang = (sIdx / 6) * Math.PI * 2;
+            const cSpike = new THREE.Mesh(ironSpikeGeo, bruteIronMat);
+            cSpike.scale.setScalar(headInv * 1.15);
+            cSpike.position.set(Math.cos(ang) * 0.14 * headInv, 0.24 * headInv, Math.sin(ang) * 0.14 * headInv);
+            cSpike.rotation.z = -Math.cos(ang) * 0.35;
+            cSpike.rotation.x = Math.sin(ang) * 0.35;
+            head.add(cSpike);
+          }
         }
       }
 
@@ -524,12 +560,111 @@ export class ZombieManager {
         specialHalo.position.set(0, 1.48, 0);
         specialHalo.scale.set(0.68, 0.68, 1);
         root.add(specialHalo);
+      } else if (anchorBone && kind === 4) {
+        // SUBJECT ZERO — MORGUE WARDEN BOSS: Heavy iron restraint pauldrons + glowing arterial sternum bio-core + Surgical Bone-Cleaver
+        anchorBone.getWorldScale(boneScaleVec);
+        const inv = 1 / Math.max(0.0005, Math.abs(boneScaleVec.y));
+        for (const side of [-1, 1]) {
+          const plate = new THREE.Mesh(ironPlateGeo, bruteIronMat);
+          plate.scale.set(inv * 1.45, inv * 1.35, inv * 1.35);
+          plate.position.set(side * 0.34 * inv, 0.28 * inv, -0.02 * inv);
+          plate.rotation.z = -side * 0.28;
+          anchorBone.add(plate);
+
+          for (const zOff of [-0.05, 0.05]) {
+            const spike = new THREE.Mesh(ironSpikeGeo, bruteIronMat);
+            spike.scale.setScalar(inv * 1.45);
+            spike.position.set(side * 0.40 * inv, 0.46 * inv, zOff * inv);
+            spike.rotation.z = -side * 0.42;
+            anchorBone.add(spike);
+          }
+        }
+        // Sternum arterial crimson bio-core weakpoint (intensifies in Phase II Overdrive)
+        pustuleMat = new THREE.MeshStandardMaterial({
+          color: 0xa8161a,
+          emissive: new THREE.Color(0xc41c1c),
+          emissiveIntensity: 1.6,
+          roughness: 0.28,
+          metalness: 0.12,
+        });
+        const coreFrame = new THREE.Mesh(
+          new THREE.TorusGeometry(0.13, 0.022, 8, 16),
+          bruteIronMat
+        );
+        coreFrame.scale.setScalar(inv);
+        coreFrame.position.set(0, 0.16 * inv, 0.21 * inv);
+        anchorBone.add(coreFrame);
+
+        const coreOrb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), pustuleMat);
+        coreOrb.scale.setScalar(inv);
+        coreOrb.position.set(0, 0.16 * inv, 0.20 * inv);
+        anchorBone.add(coreOrb);
+
+        // Composite Multi-Part Surgical Bone-Cleaver attached to right hand/forearm
+        const rHand =
+          findBoneBySub(model, 'righthand') ??
+          findBoneBySub(model, 'rightforearm') ??
+          findBoneBySub(model, 'hand_r') ??
+          anchorBone;
+        if (rHand) {
+          rHand.getWorldScale(boneScaleVec);
+          const hInv = 1 / Math.max(0.0005, Math.abs(boneScaleVec.y));
+          const cleaverGroup = new THREE.Group();
+          cleaverGroup.scale.setScalar(hInv);
+          cleaverGroup.position.set(0, 0.08 * hInv, 0.06 * hInv);
+          cleaverGroup.rotation.set(Math.PI * 0.42, 0.18, -0.12);
+
+          const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.032, 0.34, 8), cleaverWrapMat);
+          cleaverGroup.add(grip);
+          const guard = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.04, 0.20), bruteIronMat);
+          guard.position.set(0, 0.18, 0.02);
+          cleaverGroup.add(guard);
+          const spine = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.92, 0.055), bruteIronMat);
+          spine.position.set(0, 0.64, -0.04);
+          cleaverGroup.add(spine);
+          const blade = new THREE.Mesh(new THREE.BoxGeometry(0.016, 0.88, 0.21), cleaverBladeMat);
+          blade.position.set(0, 0.63, 0.06);
+          cleaverGroup.add(blade);
+          const bloodEdge = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.84, 0.06), cleaverBloodMat);
+          bloodEdge.position.set(0, 0.62, 0.145);
+          cleaverGroup.add(bloodEdge);
+
+          rHand.add(cleaverGroup);
+        }
+
+        specialHaloMat = new THREE.SpriteMaterial({
+          map: haloTex,
+          color: 0xd92420,
+          transparent: true,
+          opacity: 0.48,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        specialHalo = new THREE.Sprite(specialHaloMat);
+        specialHalo.position.set(0, 1.95, 0);
+        specialHalo.scale.set(1.35, 1.35, 1);
+        root.add(specialHalo);
+      } else {
+        // Subtle reusable stun halo for Shamblers & Stalkers when electro-stunned by an Arc Relay
+        specialHaloMat = new THREE.SpriteMaterial({
+          map: haloTex,
+          color: 0xffe4a8,
+          transparent: true,
+          opacity: 0,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        });
+        specialHalo = new THREE.Sprite(specialHaloMat);
+        specialHalo.position.set(0, 1.35, 0);
+        specialHalo.scale.set(0.75, 0.75, 1);
+        specialHalo.visible = false;
+        root.add(specialHalo);
       }
 
       const animator = new ZombieAnimator(
         model,
         skin.library,
-        kind === 3 ? 0 : kind,
+        kind === 4 ? 2 : kind === 3 ? 0 : kind,
         i * 0.63,
         spine1,
         head
@@ -642,6 +777,11 @@ export class ZombieManager {
           mat.emissive.setHex(s.hitFlash > 0.01 ? 0x6a0e10 : 0x000000);
           mat.emissiveIntensity = s.hitFlash * 0.62;
         }
+      } else if (s.hitMats.length > 0 && s.hitMats[0].emissiveIntensity > 0) {
+        for (const mat of s.hitMats) {
+          mat.emissive.setHex(0x000000);
+          mat.emissiveIntensity = 0;
+        }
       }
 
       const bx = sim.bot_x(i);
@@ -726,8 +866,47 @@ export class ZombieManager {
       s.model.rotation.set(0, 0, 0);
       s.model.position.set(0, 0, 0);
 
-      // Archetype Special Visual Telegraphs (Howler shriek flare, Brute charge rage / wall-stun)
-      if (s.kind === 3 && s.pustuleMat && s.specialHalo && s.specialHaloMat) {
+      // Archetype Special Visual Telegraphs (Electro-Stun 2x Crit, Subject Zero Phase II Overdrive, Howler shriek, Brute rage)
+      if (alive && specialPhase === 6) {
+        // High-Voltage Arc Relay Electro-Stun: rapid spasm jitter + blazing tungsten-amber/white arc flash!
+        const jitterX = Math.sin(elapsedSec * 72.0 + i * 3.1) * 0.055;
+        const jitterZ = Math.cos(elapsedSec * 65.0 + i * 2.3) * 0.055;
+        s.model.position.set(jitterX, 0, jitterZ);
+        s.model.rotation.x = 0.24;
+        if (s.specialHalo && s.specialHaloMat) {
+          const arcPulse = 0.5 + 0.5 * Math.sin(elapsedSec * 36.0);
+          s.specialHalo.visible = true;
+          s.specialHaloMat.color.setHex(arcPulse > 0.5 ? 0xfff0c2 : 0xc98a3b);
+          s.specialHaloMat.opacity = 0.62 + arcPulse * 0.34;
+          const sc = (s.kind === 4 ? 1.85 : 1.1) + arcPulse * 0.35;
+          s.specialHalo.scale.set(sc, sc, 1);
+        }
+        for (const mat of s.hitMats) {
+          mat.emissive.setHex(0xc98a3b);
+          mat.emissiveIntensity = 0.34 + 0.28 * Math.sin(elapsedSec * 42.0);
+        }
+      } else if (s.kind === 4 && s.pustuleMat && s.specialHalo && s.specialHaloMat) {
+        if (!alive) {
+          s.pustuleMat.emissiveIntensity = 0.06;
+          s.specialHalo.visible = false;
+        } else {
+          const enraged = sim.boss_enraged?.() ?? false;
+          const speedMult = enraged ? 16.0 : 4.2;
+          const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * speedMult);
+          s.pustuleMat.emissive.setHex(enraged ? 0xff2818 : 0xb81c1e);
+          s.pustuleMat.emissiveIntensity = enraged ? 2.4 + pulse * 1.9 : 1.15 + pulse * 0.65;
+          s.specialHalo.visible = true;
+          s.specialHaloMat.color.setHex(specialPhase === 3 ? 0xc98a3b : enraged ? 0xff3020 : 0xa8161a);
+          s.specialHaloMat.opacity = enraged ? 0.58 + pulse * 0.34 : 0.28 + pulse * 0.16;
+          const sc = (enraged ? 1.65 : 1.15) + pulse * 0.32;
+          s.specialHalo.scale.set(sc, sc, 1);
+          if (specialPhase === 2) {
+            s.model.rotation.x = 0.26;
+          } else if (specialPhase === 3) {
+            s.model.rotation.x = 0.34;
+          }
+        }
+      } else if (s.kind === 3 && s.pustuleMat && s.specialHalo && s.specialHaloMat) {
         if (!alive) {
           s.pustuleMat.emissiveIntensity = 0.08;
           s.specialHalo.visible = false;
@@ -775,6 +954,8 @@ export class ZombieManager {
           s.specialHalo.scale.set(0.95, 0.95, 1);
           s.model.rotation.x = 0.32;
         }
+      } else if (s.specialHalo) {
+        s.specialHalo.visible = false;
       }
 
       if (alive) {

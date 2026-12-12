@@ -316,8 +316,17 @@ export class MobileTouchControls {
     this.fireLeftBtn.addEventListener('pointercancel', endFireLeft);
 
     const bindTap = (el: HTMLElement, fn: () => void) => {
+      let lastPointerDown = 0;
       el.addEventListener('pointerdown', (e: PointerEvent) => {
         if (!this.enabled) return;
+        e.preventDefault();
+        e.stopPropagation();
+        lastPointerDown = performance.now();
+        fn();
+      });
+      el.addEventListener('click', (e: MouseEvent) => {
+        if (!this.enabled) return;
+        if (performance.now() - lastPointerDown < 350) return;
         e.preventDefault();
         e.stopPropagation();
         fn();

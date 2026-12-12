@@ -22,6 +22,7 @@ export class SimSnapshot {
   get breathPhase(): number { return this.buf[8]; }
   get playerSpeed(): number { return this.buf[9]; }
   get adsBlend(): number { return this.buf[10]; }
+  setAdsBlendOverride(value: number): void { this.buf[10] = value; }
   get tacSprintBlend(): number { return this.buf[11]; }
   get slideBlend(): number { return this.buf[12]; }
   get vaultBlend(): number { return this.buf[13]; }

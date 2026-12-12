@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computeAdsPresentation } from '../core/adsAlignment.ts';
 import { FEEL_CONFIG } from '../core/feelConfig.ts';
 import { AssetStore, type CharacterAsset } from '../engine/assets.ts';
 import {
@@ -1357,17 +1358,17 @@ export class RifleViewmodel {
     const bobY = -Math.abs(Math.sin(params.walkPhase)) * 0.01 * bobScale;
     const breathY = Math.sin(params.breathPhase) * 0.002 * (1.0 - params.adsBlend * 0.6);
 
-    // Calibrated hip vs ADS offsets relative to native FPS_Camera eye alignment
-    const hipX = this.activeKind === 1 ? 0.010 : 0.024;
-    const hipY = this.activeKind === 1 ? -0.012 : -0.018;
-    const hipZ = this.activeKind === 1 ? -0.018 : -0.02;
-    const adsX = this.activeKind === 1 ? -0.062 : -0.072;
-    const adsY = this.activeKind === 1 ? 0.062 : 0.044;
-    const adsZ = this.activeKind === 1 ? 0.052 : 0.045;
+    // Calibrated unobstructed hip vs ADS sight alignment (never rams opaque iron-sight blocks into center)
+    const adsState = computeAdsPresentation(this.activeKind, params.adsBlend);
+    const kickScale = adsState.recoilScale;
 
-    let px = THREE.MathUtils.lerp(hipX, adsX, params.adsBlend) + bobX + this.shoveX;
-    let py = THREE.MathUtils.lerp(hipY, adsY, params.adsBlend) + bobY + breathY - params.landingImpulse * 0.35;
-    let pz = THREE.MathUtils.lerp(hipZ, adsZ, params.adsBlend) + params.kickback * 0.55 + this.recZ * 0.65;
+    let px = adsState.px + bobX + this.shoveX;
+    let py = adsState.py + bobY + breathY - params.landingImpulse * 0.35;
+    let pz = adsState.pz + (params.kickback * 0.55 + this.recZ * 0.65) * kickScale;
+
+    // Gentle gunmetal highlight during ADS so weapon details stay crisp instead of a black silhouette
+    const baseFill = this.flashlightEnabled ? 0.24 : 0.14;
+    this.vmFill.intensity = baseFill + adsState.vmFillBoost;
 
     if (this.dryFireTimer > 0) {
       const df = Math.sin((this.dryFireTimer / 0.14) * Math.PI);
@@ -1384,16 +1385,18 @@ export class RifleViewmodel {
     pz += sprintAmt * -0.014;
 
     let rx =
-      this.swayPitch +
-      params.kickback * 0.7 +
-      this.recPitch * 0.65 -
+      adsState.pitchRad +
+      this.swayPitch * (1.0 - adsState.smoothAds * 0.55) +
+      (params.kickback * 0.7 + this.recPitch * 0.65) * kickScale -
       sprintAmt * (this.activeKind === 1 ? 0.16 : 0.20) +
       pumpTiltAmt * 0.06;
-    let ry = this.swayYaw + sprintAmt * (this.activeKind === 1 ? 0.28 : 0.46);
+    let ry =
+      this.swayYaw * (1.0 - adsState.smoothAds * 0.55) +
+      sprintAmt * (this.activeKind === 1 ? 0.28 : 0.46);
     let rz =
-      -this.swayYaw * 0.4 +
-      params.recoilRoll +
-      this.recRoll +
+      adsState.rollRad -
+      this.swayYaw * 0.4 * (1.0 - adsState.smoothAds * 0.55) +
+      (params.recoilRoll + this.recRoll) * kickScale +
       this.shoveRoll -
       sprintAmt * (this.activeKind === 1 ? 0.12 : 0.22) +
       strideSwing * 0.048 -
@@ -1535,8 +1538,8 @@ export class RifleViewmodel {
     const dirZ = -Math.cos(aimYaw) * cosP;
     const d = Math.max(0.5, params.aimRayDistance - 0.04);
 
-    // Tactical laser sight belongs exclusively to the M4A1 carbine (not Makarov PM or 1912 Model 12 trench shotgun)
-    this.laserDot.visible = this.activeKind === 0 && params.adsBlend < 0.85;
+    // Tactical laser sight belongs exclusively to the M4A1 carbine (stays active during ADS for instant target point-of-impact)
+    this.laserDot.visible = this.activeKind === 0;
     this.laserDot.position.set(
       params.camera.position.x + dirX * d,
       params.camera.position.y + dirY * d,

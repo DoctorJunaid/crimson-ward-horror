@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { computeAdsPresentation } from './adsAlignment.ts';
 import { FEEL_CONFIG } from './feelConfig.ts';
 import { noise3D } from './noise.ts';
 import type { SimSnapshot } from './simSnapshot.ts';
@@ -43,6 +44,7 @@ export class CameraRig {
     isLocked: boolean;
     matchEnded: boolean;
     isCountdown: boolean;
+    weaponKind?: number;
   }): { showViewmodel: boolean } {
     const { camera, snap, dt, elapsedSec, baseFov, isLocked, matchEnded, isCountdown } = params;
     const motion = THREE.MathUtils.clamp(params.cameraMotion ?? 1.0, 0, 1);
@@ -132,8 +134,10 @@ export class CameraRig {
       );
     }
 
+    const adsZoom = computeAdsPresentation(params.weaponKind ?? 0, snap.adsBlend).fovZoomDeg;
     const targetFov =
-      THREE.MathUtils.lerp(baseFov, baseFov - 21, snap.adsBlend) +
+      baseFov -
+      adsZoom +
       Math.min(7.5, Math.max(0, snap.playerSpeed - 1.5) * 1.45) * (1 - snap.adsBlend * 0.85) +
       snap.slideBlend * 4.8 +
       snap.fovImpulse;

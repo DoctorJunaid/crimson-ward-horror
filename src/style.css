@@ -782,6 +782,94 @@ body {
   letter-spacing: 0.18em;
 }
 
+/* Tactical ADS Optical Focus Vignette & Weapon-Specific Precision Sight */
+.ads-vignette {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse 64% 62% at 50% 50%,
+    rgba(7, 8, 9, 0) 56%,
+    rgba(7, 8, 9, 0.56) 86%,
+    rgba(7, 8, 9, 0.84) 100%
+  );
+  z-index: 6;
+}
+
+.ads-reticle {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 140px;
+  height: 140px;
+  transform: translate(-50%, -50%) scale(0.92);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 16;
+  filter: drop-shadow(0 0 2px rgba(0, 0, 0, 0.95));
+}
+
+.ads-reticle svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.ads-reticle .ads-group {
+  display: none;
+}
+
+.ads-reticle.style-reflex .ads-reflex,
+.ads-reticle.style-tritium .ads-tritium,
+.ads-reticle.style-bead .ads-bead {
+  display: block;
+}
+
+.ads-reticle .ads-arc {
+  fill: none;
+  stroke: rgba(207, 200, 186, 0.62);
+  stroke-width: 1.45;
+  stroke-linecap: round;
+}
+
+.ads-reticle .ads-tick {
+  stroke: rgba(201, 138, 59, 0.78);
+  stroke-width: 1.35;
+  stroke-linecap: square;
+}
+
+.ads-reticle .ads-level {
+  stroke: rgba(207, 200, 186, 0.66);
+  stroke-width: 1.4;
+  stroke-linecap: square;
+}
+
+.ads-reticle .ads-trit-side {
+  fill: rgba(201, 138, 59, 0.85);
+}
+
+.ads-reticle .ads-spread-ring {
+  fill: none;
+  stroke: rgba(201, 138, 59, 0.72);
+  stroke-width: 1.5;
+}
+
+.ads-reticle .ads-dot-halo {
+  fill: rgba(217, 38, 38, 0.28);
+}
+
+.ads-reticle .ads-dot-core {
+  fill: #e83232;
+}
+
+.ads-reticle .ads-bead-core {
+  fill: #e2a44c;
+  stroke: rgba(7, 8, 9, 0.75);
+  stroke-width: 0.75;
+}
+
 /* Dynamic Weapon-Specific Reticle */
 .crosshair {
   position: fixed;
@@ -2299,36 +2387,234 @@ body.touch-mode .extraction-banner .ext-dist {
 
 @media (max-height: 460px) {
   .kit-frame {
-    width: min(760px, 95vw);
-    max-height: 92vh;
-    padding: 10px 14px 12px;
+    width: min(780px, 96vw);
+    max-height: 94dvh;
+    padding: 8px 12px 10px;
   }
   .kit-head {
-    margin-bottom: 8px;
-    padding-bottom: 8px;
+    margin-bottom: 6px;
+    padding-bottom: 5px;
+  }
+  .kit-head .kicker {
+    font-size: 8px;
+    margin-bottom: 1px;
   }
   .kit-head h2 {
-    font-size: 16px;
+    font-size: 14px;
+    line-height: 1.1;
+  }
+  .kit-scrap-badge {
+    padding: 3px 8px;
+    font-size: 9px;
+  }
+  .kit-scrap-badge strong {
+    font-size: 12px;
+  }
+  .kit-section-title {
+    font-size: 8.5px;
+    margin-bottom: 5px;
   }
   .kit-columns {
     gap: 10px;
   }
   .kit-list {
-    gap: 5px;
+    gap: 4px;
   }
   .kit-card {
-    padding: 6px 9px;
+    padding: 4px 8px;
+    gap: 8px;
+  }
+  .kit-card-meta {
+    font-size: 7.5px;
   }
   .kit-card-name {
-    font-size: 11px;
+    font-size: 10.5px;
+    line-height: 1.15;
   }
   .kit-card-desc {
-    font-size: 9.5px;
+    font-size: 8.8px;
+    line-height: 1.15;
+  }
+  .kit-pips {
+    margin-top: 2px;
+  }
+  .kit-pip {
+    width: 14px;
+    height: 3px;
   }
   .kit-action-btn {
-    padding: 5px 8px;
-    font-size: 9px;
+    padding: 4px 7px;
+    font-size: 8.5px;
   }
 }
+
+/* Phase 5: Climactic North Morgue Boss Health Bar (Subject Zero) */
+.boss-bar {
+  position: absolute;
+  top: 22px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(460px, 52vw);
+  padding: 8px 14px 10px;
+  background: rgba(7, 8, 9, 0.86);
+  border: 1px solid rgba(207, 200, 186, 0.2);
+  border-top: 2px solid var(--crimson);
+  pointer-events: none;
+  z-index: 22;
+}
+
+.boss-bar.enraged {
+  border-top-color: #d92626;
+  box-shadow: 0 0 24px rgba(140, 20, 25, 0.45);
+}
+
+.boss-bar.stunned {
+  border-top-color: var(--amber);
+  box-shadow: 0 0 24px rgba(201, 138, 59, 0.4);
+}
+
+.boss-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.boss-name {
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  color: var(--bone-bright);
+}
+
+.boss-subtitle {
+  font-size: 9.5px;
+  letter-spacing: 0.14em;
+  color: var(--ash);
+}
+
+.boss-bar.enraged .boss-subtitle {
+  color: #e24c4c;
+}
+
+.boss-bar.stunned .boss-subtitle {
+  color: var(--amber);
+}
+
+.boss-track {
+  position: relative;
+  height: 7px;
+  background: rgba(207, 200, 186, 0.1);
+  border: 1px solid rgba(207, 200, 186, 0.18);
+  overflow: hidden;
+}
+
+.boss-hp-ghost {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background: rgba(201, 138, 59, 0.65);
+  transition: width 0.25s ease-out;
+}
+
+.boss-hp-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 100%;
+  background: linear-gradient(90deg, #680d11 0%, #a81c22 72%, #d4282e 100%);
+}
+
+.boss-bar.stunned .boss-hp-fill {
+  background: linear-gradient(90deg, #8c5a18 0%, #c98a3b 78%, #f0c06c 100%);
+}
+
+.boss-phase-notch {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 55%;
+  width: 2px;
+  background: var(--amber);
+  opacity: 0.9;
+}
+
+@media (max-height: 460px) {
+  .boss-bar {
+    top: 40px;
+    width: min(310px, 46vw);
+    padding: 5px 10px 6px;
+  }
+  .boss-head {
+    margin-bottom: 4px;
+  }
+  .boss-name {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+  }
+  .boss-subtitle {
+    font-size: 8px;
+    letter-spacing: 0.08em;
+  }
+  .boss-track {
+    height: 5px;
+  }
+}
+
+body.touch-mode.boss-active .subtitle-box,
+body.touch-mode.boss-active .hud-toast {
+  top: max(82px, calc(env(safe-area-inset-top) + 80px));
+}
+
+/* Phase 6: Post-Operation Survival Rank Stamp */
+.debrief-rank-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin: 12px 0 14px;
+  padding: 10px 16px;
+  background: rgba(18, 20, 23, 0.92);
+  border: 1px solid rgba(207, 200, 186, 0.2);
+}
+
+.debrief-rank-stamp {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'Cinzel', Georgia, serif;
+  font-size: 30px;
+  font-weight: 700;
+  color: var(--amber);
+  border: 2px solid var(--amber);
+  background: rgba(201, 138, 59, 0.12);
+}
+
+.debrief-rank-stamp.rank-a {
+  color: var(--bone-bright);
+  border-color: var(--bone);
+  background: rgba(207, 200, 186, 0.1);
+}
+
+.debrief-rank-stamp.rank-low {
+  color: #d94c4c;
+  border-color: var(--crimson);
+  background: rgba(140, 20, 25, 0.18);
+}
+
+.debrief-rank-meta {
+  text-align: left;
+}
+
+.debrief-rank-title {
+  font-size: 13px;
+  letter-spacing: 0.14em;
+  color: var(--bone-bright);
+  margin-top: 2px;
+}
+
 
 
