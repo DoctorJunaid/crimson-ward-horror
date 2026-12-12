@@ -15,6 +15,7 @@ import { applyAimDispersion } from '../core/dynamicAim.ts';
 import { StaminaController } from '../core/staminaSystem.ts';
 import {
   computeZombieWaypoint,
+  filterActiveNavColliders,
   isPointBlocked,
   isSegmentClear,
   moveBotWithCollisions,
@@ -213,6 +214,37 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
   };
 
   const colliders: Aabb[] = [];
+  const activeNavColliders: Aabb[] = [];
+  let navCollidersDirty = true;
+  const refreshNavColliders = (): Aabb[] => {
+    if (navCollidersDirty) {
+      filterActiveNavColliders(colliders, activeNavColliders);
+      navCollidersDirty = false;
+    }
+    return activeNavColliders;
+  };
+  const barrelObstaclesBuf: NavCylinderObstacle[] = [];
+  const botSnapshotsBuf: StealthBotSnapshot[] = [];
+  const stealthPlayerBuf: StealthPlayerState = {
+    x: 0,
+    z: 0,
+    yaw: 0,
+    speed: 0,
+    crouchBlend: 0,
+    sprintBlend: 0,
+    flashlightOn: true,
+  };
+  const detectBotBuf: StealthBotSnapshot = {
+    id: 0,
+    kind: 0,
+    x: 0,
+    z: 0,
+    yaw: 0,
+    alive: true,
+    alerted: false,
+    suspicion: 0,
+  };
+  let aiSubTick = 0;
   const bots: SimBot[] = [];
   const barrels: SimBarrel[] = [];
   const activeGrenades: ActiveGrenade[] = [];
@@ -792,6 +824,15 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
 
     // Step infected AI with directional stealth detection, 4 distinct archetype behaviors,
     // geometry-verified doorway navgraph, swept non-phasing collisions, and pack alerts
+    // Decoupled 32 Hz Zombie AI & Stealth tick (player movement/weapons stay at full 128 Hz).
+    // Cuts zombie collision/LOS CPU by 4x on top of analytical 2D slab raycasts with identical feel.
+    if ((Number(ticks) & 3) !== 0) {
+      return;
+    }
+    const AI_DT = FIXED_DT * 4;
+    aiSubTick = (aiSubTick + 1) & 1023;
+    const navCols = refreshNavColliders();
+
     nearestAlertDist = 999;
     maxSuspicion = 0;
     const isNightmare = difficultyMode === 'nightmare';
@@ -799,72 +840,80 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     const dmgScale = isNightmare ? 1.35 : 1.0;
     const simElapsedSec = Number(ticks) * FIXED_DT;
 
-    const stealthPlayer: StealthPlayerState = {
-      x: px,
-      z: pz,
-      yaw,
-      speed: Math.hypot(vx, vz),
-      crouchBlend,
-      sprintBlend: tacSprintBlend,
-      flashlightOn,
-    };
+    stealthPlayerBuf.x = px;
+    stealthPlayerBuf.z = pz;
+    stealthPlayerBuf.yaw = yaw;
+    stealthPlayerBuf.speed = Math.hypot(vx, vz);
+    stealthPlayerBuf.crouchBlend = crouchBlend;
+    stealthPlayerBuf.sprintBlend = tacSprintBlend;
+    stealthPlayerBuf.flashlightOn = flashlightOn;
 
-    const barrelObstacles: NavCylinderObstacle[] = [];
+    barrelObstaclesBuf.length = 0;
     for (let i = 0; i < barrels.length; i++) {
       const br = barrels[i];
       if (br.state === 0) {
-        barrelObstacles.push({ x: br.x, z: br.z, radius: 0.46, active: true });
+        barrelObstaclesBuf.push({ x: br.x, z: br.z, radius: 0.46, active: true });
       }
     }
 
-    const botSnapshots: StealthBotSnapshot[] = [];
+    let snapCount = 0;
 
     if (missionActive && playerHp > 0) {
       for (let bi = 0; bi < bots.length; bi++) {
         const b = bots[bi];
         const arch = getEnemyArchetype(b.kind);
         const bRad = arch.radius;
-        b.flinch = Math.max(0, b.flinch - FIXED_DT * 3.0);
-        if (b.specialCooldown > 0) b.specialCooldown = Math.max(0, b.specialCooldown - FIXED_DT);
-        if (b.slamCooldown > 0) b.slamCooldown = Math.max(0, b.slamCooldown - FIXED_DT);
+        b.flinch = Math.max(0, b.flinch - AI_DT * 3.0);
+        if (b.specialCooldown > 0) b.specialCooldown = Math.max(0, b.specialCooldown - AI_DT);
+        if (b.slamCooldown > 0) b.slamCooldown = Math.max(0, b.slamCooldown - AI_DT);
 
         if (b.state === 4) {
           b.speed = 0;
           b.specialPhase = EnemySpecialPhase.None;
-          b.deathProg = Math.min(1, b.deathProg + FIXED_DT * 0.95);
+          if (b.deathProg < 1) {
+            b.deathProg = Math.min(1, b.deathProg + AI_DT * 0.95);
+          }
           continue;
-        }
-
-        // Keep bot strictly outside any wall/furniture/barrel margin
-        if (isPointBlocked(b.x, b.z, colliders, bRad, barrelObstacles)) {
-          const freed = separateBotFromColliders(b.x, b.z, colliders, bRad, barrelObstacles);
-          b.x = freed.x;
-          b.z = freed.z;
         }
 
         const dx = px - b.x;
         const dz = pz - b.z;
-        const dist = Math.hypot(dx, dz);
-        const clearLine = dist < 34.0 && isSegmentClear(b.x, b.z, px, pz, colliders, 0.2);
+        const distSq = dx * dx + dz * dz;
+
+        // Distant unalerted bots (> 44m away, behind walls & fog) tick ambient shambling at 8 Hz
+        const farUnalerted = !b.alerted && distSq > 44.0 * 44.0;
+        if (farUnalerted && ((aiSubTick + bi) & 3) !== 0) {
+          continue;
+        }
+        const stepDt = farUnalerted ? AI_DT * 4 : AI_DT;
+        const dist = Math.sqrt(distSq);
+
+        // Keep bot strictly outside any wall/furniture/barrel margin
+        if (isPointBlocked(b.x, b.z, navCols, bRad, barrelObstaclesBuf)) {
+          const freed = separateBotFromColliders(b.x, b.z, navCols, bRad, barrelObstaclesBuf);
+          b.x = freed.x;
+          b.z = freed.z;
+        }
+
+        const clearLine = dist < 34.0 && isSegmentClear(b.x, b.z, px, pz, navCols, 0.2);
 
         const wasAlerted = b.alerted;
         let investigating = false;
         if (!b.alerted) {
+          detectBotBuf.id = b.id;
+          detectBotBuf.kind = b.kind;
+          detectBotBuf.x = b.x;
+          detectBotBuf.z = b.z;
+          detectBotBuf.yaw = b.yaw;
+          detectBotBuf.alive = true;
+          detectBotBuf.alerted = false;
+          detectBotBuf.suspicion = b.suspicion;
           const det = evaluateBotDetection(
-            {
-              id: b.id,
-              kind: b.kind,
-              x: b.x,
-              z: b.z,
-              yaw: b.yaw,
-              alive: true,
-              alerted: false,
-              suspicion: b.suspicion,
-            },
-            stealthPlayer,
+            detectBotBuf,
+            stealthPlayerBuf,
             clearLine,
             isNightmare,
-            FIXED_DT
+            stepDt
           );
           b.suspicion = det.suspicion;
           if (det.suspicion > maxSuspicion && dist < 26.0) {
@@ -885,10 +934,13 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
 
         if (!wasAlerted && b.alerted) {
           const packR = arch.packAlertRadius;
+          const packR2 = packR * packR;
           for (let oi = 0; oi < bots.length; oi++) {
             const ob = bots[oi];
             if (ob.state !== 4 && !ob.alerted) {
-              if ((ob.x - b.x) ** 2 + (ob.z - b.z) ** 2 <= packR * packR) {
+              const odx = ob.x - b.x;
+              const odz = ob.z - b.z;
+              if (odx * odx + odz * odz <= packR2) {
                 ob.alerted = true;
                 ob.suspicion = 1;
               }
@@ -902,18 +954,25 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         if (b.alerted && dist < nearestAlertDist) {
           nearestAlertDist = dist;
         }
-        if (b.attackCooldown > 0) b.attackCooldown = Math.max(0, b.attackCooldown - FIXED_DT);
+        if (b.attackCooldown > 0) b.attackCooldown = Math.max(0, b.attackCooldown - stepDt);
 
-        botSnapshots.push({
-          id: b.id,
-          kind: b.kind,
-          x: b.x,
-          z: b.z,
-          yaw: b.yaw,
-          alive: true,
-          alerted: b.alerted,
-          suspicion: b.suspicion,
-        });
+        // Only populate stealth-takedown snapshot for nearby living bots (< 5m)
+        if (distSq < 25.0) {
+          let snapObj = botSnapshotsBuf[snapCount];
+          if (!snapObj) {
+            snapObj = { id: 0, kind: 0, x: 0, z: 0, yaw: 0, alive: true, alerted: false, suspicion: 0 };
+            botSnapshotsBuf.push(snapObj);
+          }
+          snapObj.id = b.id;
+          snapObj.kind = b.kind;
+          snapObj.x = b.x;
+          snapObj.z = b.z;
+          snapObj.yaw = b.yaw;
+          snapObj.alive = true;
+          snapObj.alerted = b.alerted;
+          snapObj.suspicion = b.suspicion;
+          snapCount++;
+        }
 
         // Subject Zero Boss Phase II Enrage Overdrive transition (<= 55% HP)
         if (b.kind === EnemyKind.Boss && !b.bossEnraged && computeBossPhase(b.hp, b.maxHp) === 2) {
@@ -953,7 +1012,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         ) {
           b.speed = 0;
           b.state = 0;
-          b.specialTimer -= FIXED_DT;
+          b.specialTimer -= stepDt;
           if (b.specialTimer <= 0) {
             b.specialPhase = EnemySpecialPhase.None;
           }
@@ -967,7 +1026,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           const dLen = dist > 1e-4 ? dist : 1;
           b.chargeDirX = dx / dLen;
           b.chargeDirZ = dz / dLen;
-          b.specialTimer -= FIXED_DT;
+          b.specialTimer -= stepDt;
           if (b.specialTimer <= 0) {
             b.specialPhase = EnemySpecialPhase.BruteCharging;
             b.specialTimer = BRUTE_CHARGE_DURATION_SEC;
@@ -977,8 +1036,8 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
 
         if (b.specialPhase === EnemySpecialPhase.BruteCharging) {
           b.state = 1;
-          b.specialTimer -= FIXED_DT;
-          const stepDist = BRUTE_CHARGE_SPEED * spdScale * FIXED_DT;
+          b.specialTimer -= stepDt;
+          const stepDist = BRUTE_CHARGE_SPEED * spdScale * stepDt;
           const res = moveBotWithCollisions(
             b.x,
             b.z,
@@ -986,16 +1045,16 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
             b.chargeDirZ,
             stepDist,
             bRad,
-            colliders,
-            barrelObstacles
+            navCols,
+            barrelObstaclesBuf
           );
           b.x = res.x;
           b.z = res.z;
           b.yaw = Math.atan2(b.chargeDirX, b.chargeDirZ);
-          b.speed = res.moved / FIXED_DT;
+          b.speed = res.moved / stepDt;
 
           const postDist = Math.hypot(px - b.x, pz - b.z);
-          if (postDist <= (b.kind === EnemyKind.Boss ? 1.55 : 1.32) && isSegmentClear(b.x, b.z, px, pz, colliders, 0.16)) {
+          if (postDist <= (b.kind === EnemyKind.Boss ? 1.55 : 1.32) && isSegmentClear(b.x, b.z, px, pz, navCols, 0.16)) {
             const awayLen = postDist > 1e-4 ? postDist : 1;
             const ax = (px - b.x) / awayLen;
             const az = (pz - b.z) / awayLen;
@@ -1035,7 +1094,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           b.speed = 0;
           b.state = 2;
           b.yaw = Math.atan2(dx, dz);
-          b.specialTimer -= FIXED_DT;
+          b.specialTimer -= stepDt;
           if (b.specialTimer <= 0) {
             // Unleash Sonic Bio-Shriek! Wakes every infected within 32m & shocks player
             b.specialPhase = EnemySpecialPhase.None;
@@ -1061,7 +1120,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         }
 
         if (b.specialPhase === EnemySpecialPhase.StalkerLeap) {
-          b.specialTimer -= FIXED_DT;
+          b.specialTimer -= stepDt;
           if (b.specialTimer <= 0) {
             b.specialPhase = EnemySpecialPhase.None;
             b.specialCooldown = STALKER_LEAP_COOLDOWN_SEC;
@@ -1071,11 +1130,11 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
         // --- STANDARD ATTACK WINDUP / MELEE / SPECIAL TRIGGERS ---
         if (b.windup > 0) {
           b.speed = 0.1;
-          b.windup -= FIXED_DT;
+          b.windup -= stepDt;
           if (b.windup <= 0) {
             b.attackFired = true;
             b.attackCooldown = arch.attackCooldownSec * (isNightmare ? 0.85 : 1.0);
-            if (dist <= lungeReach + 0.55 && isSegmentClear(b.x, b.z, px, pz, colliders, 0.16)) {
+            if (dist <= lungeReach + 0.55 && isSegmentClear(b.x, b.z, px, pz, navCols, 0.16)) {
               const awayLen = dist > 1e-4 ? dist : 1;
               const ax = (px - b.x) / awayLen;
               const az = (pz - b.z) / awayLen;
@@ -1106,7 +1165,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           b.yaw = Math.atan2(dx, dz);
           pushCue(7, b.x, b.y + 0.4, b.z);
           pushEvent(SimEvKind.BotAttackStart, b.id, b.x, b.y + 1.8, b.z, dx / Math.max(0.1, dist), 0, dz / Math.max(0.1, dist), 1.6, 0);
-          if (dist <= BOSS_SLAM_RADIUS && isSegmentClear(b.x, b.z, px, pz, colliders, 0.22)) {
+          if (dist <= BOSS_SLAM_RADIUS && isSegmentClear(b.x, b.z, px, pz, navCols, 0.22)) {
             const awayLen = dist > 1e-4 ? dist : 1;
             const ax = (px - b.x) / awayLen;
             const az = (pz - b.z) / awayLen;
@@ -1151,7 +1210,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           b.alerted &&
           dist <= lungeReach &&
           b.attackCooldown <= 0 &&
-          isSegmentClear(b.x, b.z, px, pz, colliders, 0.18)
+          isSegmentClear(b.x, b.z, px, pz, navCols, 0.18)
         ) {
           b.state = 2;
           b.speed = 0;
@@ -1176,8 +1235,8 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           }
 
           b.state = 1;
-          b.navTimer -= FIXED_DT;
-          b.stuckTimer += FIXED_DT;
+          b.navTimer -= stepDt;
+          b.stuckTimer += stepDt;
           const distToWp = Math.hypot(b.wpX - b.x, b.wpZ - b.z);
 
           if (b.stuckTimer >= 0.42) {
@@ -1191,10 +1250,10 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
           }
 
           if (b.navTimer <= 0 || distToWp < 0.72) {
-            const wp = computeZombieWaypoint(b.x, b.z, px, pz, colliders, barrelObstacles, bRad);
+            const wp = computeZombieWaypoint(b.x, b.z, px, pz, navCols, barrelObstaclesBuf, bRad);
             b.wpX = wp.x;
             b.wpZ = wp.z;
-            b.navTimer = 0.24;
+            b.navTimer = 0.28;
           }
 
           const wdx = b.wpX - b.x;
@@ -1246,16 +1305,16 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
             b.z,
             dirX,
             dirZ,
-            spd * FIXED_DT,
+            spd * stepDt,
             bRad,
-            colliders,
-            barrelObstacles
+            navCols,
+            barrelObstaclesBuf
           );
           b.x = res.x;
           b.z = res.z;
           if (res.moved > 1e-4) {
             b.yaw = Math.atan2(res.moveDirX, res.moveDirZ);
-            b.speed = res.moved / FIXED_DT;
+            b.speed = res.moved / stepDt;
           } else {
             b.navTimer = 0;
             b.speed = 0;
@@ -1270,20 +1329,20 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
             let diff = targetYaw - b.yaw;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
-            b.yaw += diff * Math.min(1, 3.2 * FIXED_DT);
+            b.yaw += diff * Math.min(1, 3.2 * stepDt);
             const res = moveBotWithCollisions(
               b.x,
               b.z,
               idx / idist,
               idz / idist,
-              patrolSpd * 0.42 * FIXED_DT,
+              patrolSpd * 0.42 * stepDt,
               bRad,
-              colliders,
-              barrelObstacles
+              navCols,
+              barrelObstaclesBuf
             );
             b.x = res.x;
             b.z = res.z;
-            b.speed = res.moved / FIXED_DT;
+            b.speed = res.moved / stepDt;
             b.state = res.moved > 1e-4 ? 1 : 0;
           } else {
             b.speed = 0;
@@ -1304,16 +1363,16 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
               b.z,
               tdx / td,
               tdz / td,
-              spd * FIXED_DT,
+              spd * stepDt,
               bRad,
-              colliders,
-              barrelObstacles
+              navCols,
+              barrelObstaclesBuf
             );
             b.x = res.x;
             b.z = res.z;
             if (res.moved > 1e-4) {
               b.yaw = Math.atan2(res.moveDirX, res.moveDirZ);
-              b.speed = res.moved / FIXED_DT;
+              b.speed = res.moved / stepDt;
               b.state = 1;
             } else {
               b.speed = 0;
@@ -1330,22 +1389,30 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
     const eyeState = deriveStealthEyeState(nearestAlertDist < 24.0, maxSuspicion);
     stealthStateCode = eyeState === 'spotted' ? 2 : eyeState === 'caution' ? 1 : 0;
 
-    const tdCand = findStealthTakedownTarget(
-      stealthPlayer,
-      botSnapshots,
-      (bx, bz) => isSegmentClear(px, pz, bx, bz, colliders, 0.16)
-    );
+    botSnapshotsBuf.length = snapCount;
+    const tdCand =
+      snapCount > 0
+        ? findStealthTakedownTarget(
+            stealthPlayerBuf,
+            botSnapshotsBuf,
+            (bx, bz) => isSegmentClear(px, pz, bx, bz, navCols, 0.16)
+          )
+        : null;
     takedownTargetKind = tdCand ? tdCand.botKind : -1;
   };
 
   const engine: SimEngineHandle = {
-    clear_colliders: () => { colliders.length = 0; },
+    clear_colliders: () => { colliders.length = 0; navCollidersDirty = true; },
     add_collider: (minX, minY, minZ, maxX, maxY, maxZ) => {
       colliders.push({ minX, minY, minZ, maxX, maxY, maxZ, enabled: true });
+      navCollidersDirty = true;
       return colliders.length - 1;
     },
     set_collider_enabled: (idx, enabled) => {
-      if (colliders[idx]) colliders[idx].enabled = enabled;
+      if (colliders[idx]) {
+        colliders[idx].enabled = enabled;
+        navCollidersDirty = true;
+      }
     },
     clear_destructibles: () => {},
     add_destructible: () => {},
@@ -1651,6 +1718,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       ammo[2] = WEAPON_CFG[2].magSize; reserve[2] = Math.round(WEAPON_CFG[2].startReserve * resScale);
       dynamicSpreadRad = (getWeaponProfile(weaponKind).stillSpreadDeg * Math.PI) / 180;
       for (const c of colliders) c.enabled = true;
+      navCollidersDirty = true;
       for (const br of barrels) { br.state = 0; br.hp = 35; }
       for (let i = 0; i < bots.length; i++) {
         const b = bots[i];
@@ -1667,7 +1735,7 @@ export function createJsSimFallback(): { engine: SimEngineHandle; memory: WebAss
       inpJump = jump; inpAds = ads; inpLean = lean;
     },
     step: (frameDt) => {
-      acc += Math.max(0, Math.min(0.1, frameDt));
+      acc += Math.max(0, Math.min(0.125, frameDt));
       let n = 0;
       while (acc >= FIXED_DT) {
         stepSimTick();

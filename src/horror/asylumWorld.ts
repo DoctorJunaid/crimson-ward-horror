@@ -36,7 +36,8 @@ export interface AsylumWorldHandle {
     camPos: THREE.Vector3,
     breakers: { a: boolean; b: boolean; c: boolean },
     morgueDoorOpen: boolean,
-    mobileFast?: boolean
+    mobileFast?: boolean,
+    allowOverheadShadows?: boolean
   ) => void;
   getZoneName: (x: number, z: number) => string;
 }
@@ -1136,6 +1137,24 @@ export async function buildAsylumWorld(
   trimInst.matrixAutoUpdate = false;
   scene.add(trimInst);
 
+  // Freeze world matrices on static zone meshes (walls, floors, pillars, static props) to avoid
+  // hundreds of redundant matrixWorld recomputations per frame while keeping animated props live.
+  const animatedSet = new Set<THREE.Object3D>([morgueDoorGroup, rockingChair]);
+  for (const h of flickeringHalos) animatedSet.add(h.sprite);
+  for (const z of zones) {
+    z.group.updateMatrixWorld(true);
+    z.group.traverse((obj) => {
+      if (obj === z.group || animatedSet.has(obj)) return;
+      // Keep children of animated parents (morgueDoorGroup / rockingChair) auto-updating
+      let p = obj.parent;
+      while (p) {
+        if (animatedSet.has(p)) return;
+        p = p.parent;
+      }
+      obj.matrixAutoUpdate = false;
+    });
+  }
+
   // ============================================================================
   // POOLED 4 POINT LIGHTS (dynamically reassigned with zero per-frame allocations)
   // ============================================================================
@@ -1353,6 +1372,9 @@ export async function buildAsylumWorld(
   };
 
   let particleFrame = 0;
+  let lastLightRankX = 1e6;
+  let lastLightRankZ = 1e6;
+  let lastBrkMask = -1;
 
   const update = (
     dt: number,
@@ -1360,7 +1382,8 @@ export async function buildAsylumWorld(
     camPos: THREE.Vector3,
     breakers: { a: boolean; b: boolean; c: boolean },
     morgueDoorOpen: boolean,
-    mobileFast = false
+    mobileFast = false,
+    allowOverheadShadows = true
   ) => {
     skyDome.position.copy(camPos);
     skyMat.uniforms.uTime.value = elapsed;
@@ -1402,8 +1425,10 @@ export async function buildAsylumWorld(
 
     // 2. Swing open North Morgue door smoothly once unlocked
     const targetAngle = morgueDoorOpen ? -1.45 : 0;
-    doorOpenAngle = THREE.MathUtils.lerp(doorOpenAngle, targetAngle, Math.min(1, dt * 3.5));
-    morgueDoorGroup.rotation.y = doorOpenAngle;
+    if (Math.abs(doorOpenAngle - targetAngle) > 0.001) {
+      doorOpenAngle = THREE.MathUtils.lerp(doorOpenAngle, targetAngle, Math.min(1, dt * 3.5));
+      morgueDoorGroup.rotation.y = doorOpenAngle;
+    }
 
     // 3. Creaking rocking chair in Ward B
     if (zones[3].group.visible) {
@@ -1424,29 +1449,40 @@ export async function buildAsylumWorld(
       }
     }
 
-    // 5. Breaker LED colors
-    (breakerALed.material as THREE.MeshBasicMaterial).color.setHex(breakers.a ? 0x56a35e : 0xb82424);
-    (breakerBLed.material as THREE.MeshBasicMaterial).color.setHex(breakers.b ? 0x56a35e : 0xb82424);
-    (breakerCLed.material as THREE.MeshBasicMaterial).color.setHex(breakers.c ? 0x56a35e : 0xb82424);
-
-    // 6. Assign nearest active light anchors to pooled PointLights (2 on mobile Fast, 4 on desktop)
-    const activeLightBudget = mobileFast ? 2 : POOL_LIGHT_COUNT;
-    for (let i = 0; i < rankedAnchors.length; i++) {
-      const item = rankedAnchors[i];
-      const a = item.anchor;
-      if (
-        (a.requiresBreaker === 'A' && !breakers.a) ||
-        (a.requiresBreaker === 'B' && !breakers.b) ||
-        (a.requiresBreaker === 'C' && !breakers.c)
-      ) {
-        item.distSq = Infinity;
-      } else {
-        const dx = a.x - camPos.x;
-        const dz = a.z - camPos.z;
-        item.distSq = dx * dx + dz * dz;
-      }
+    // 5. Breaker LED colors (only update when breaker state changes)
+    const brkMask = (breakers.a ? 1 : 0) | (breakers.b ? 2 : 0) | (breakers.c ? 4 : 0);
+    if (brkMask !== lastBrkMask) {
+      lastBrkMask = brkMask;
+      (breakerALed.material as THREE.MeshBasicMaterial).color.setHex(breakers.a ? 0x56a35e : 0xb82424);
+      (breakerBLed.material as THREE.MeshBasicMaterial).color.setHex(breakers.b ? 0x56a35e : 0xb82424);
+      (breakerCLed.material as THREE.MeshBasicMaterial).color.setHex(breakers.c ? 0x56a35e : 0xb82424);
+      lastLightRankX = 1e6; // force re-rank on breaker flip
     }
-    rankedAnchors.sort((u, v) => u.distSq - v.distSq);
+
+    // 6. Assign nearest active light anchors to pooled PointLights (re-rank only when player moves >0.35m)
+    const activeLightBudget = mobileFast ? 2 : POOL_LIGHT_COUNT;
+    const moveLightDx = camPos.x - lastLightRankX;
+    const moveLightDz = camPos.z - lastLightRankZ;
+    if (moveLightDx * moveLightDx + moveLightDz * moveLightDz > 0.1225) {
+      lastLightRankX = camPos.x;
+      lastLightRankZ = camPos.z;
+      for (let i = 0; i < rankedAnchors.length; i++) {
+        const item = rankedAnchors[i];
+        const a = item.anchor;
+        if (
+          (a.requiresBreaker === 'A' && !breakers.a) ||
+          (a.requiresBreaker === 'B' && !breakers.b) ||
+          (a.requiresBreaker === 'C' && !breakers.c)
+        ) {
+          item.distSq = Infinity;
+        } else {
+          const dx = a.x - camPos.x;
+          const dz = a.z - camPos.z;
+          item.distSq = dx * dx + dz * dz;
+        }
+      }
+      rankedAnchors.sort((u, v) => u.distSq - v.distSq);
+    }
 
     const maxLightDistSq = mobileFast ? 34 * 34 : 54 * 54;
     for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
@@ -1490,6 +1526,8 @@ export async function buildAsylumWorld(
     const targetMoon = indoors ? 0.015 : 0.36 + lightningBoost * 1.45;
     const targetHemi = indoors ? 0.035 : 0.19 + lightningBoost * 0.42;
     moonLight.intensity = THREE.MathUtils.lerp(moonLight.intensity, targetMoon, lightningBoost > 0.05 ? 0.6 : blend);
+    // Skip full-world 1024x1024 directional shadow render pass whenever inside sealed asylum corridors
+    moonLight.castShadow = allowOverheadShadows && !indoors && moonLight.intensity > 0.04;
     hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, lightningBoost > 0.05 ? 0.6 : blend);
     scene.environmentIntensity = THREE.MathUtils.lerp(
       scene.environmentIntensity,

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { computeAdsPresentation } from '../core/adsAlignment.ts';
 import { FEEL_CONFIG } from '../core/feelConfig.ts';
+import { computeSpringSubsteps, MAX_REALTIME_DT } from '../core/framePacer.ts';
 import { AssetStore, type CharacterAsset } from '../engine/assets.ts';
 import {
   ViewmodelAnimatorState,
@@ -1262,7 +1263,7 @@ export class RifleViewmodel {
     this.rootPivot.position.copy(params.camera.position);
     this.rootPivot.quaternion.copy(params.camera.quaternion);
 
-    const subDt = Math.min(params.dt, 0.05);
+    const subDt = Math.min(params.dt, MAX_REALTIME_DT);
     if (this.grenadeAnimTimer > 0) this.grenadeAnimTimer = Math.max(0, this.grenadeAnimTimer - subDt);
     if (this.dryFireTimer > 0) this.dryFireTimer = Math.max(0, this.dryFireTimer - subDt);
 
@@ -1318,20 +1319,32 @@ export class RifleViewmodel {
       }
     }
 
-    // 2nd-order viewmodel recoil & hurt-shove springs
+    // 2nd-order viewmodel recoil, hurt-shove, and sway springs (sub-stepped <= 20ms for rock-solid stability at any FPS)
+    const { count: springSteps, stepDt: sDt } = computeSpringSubsteps(subDt, 0.02);
     const rK = FEEL_CONFIG.viewmodel.recoilStiffness;
     const rD = FEEL_CONFIG.viewmodel.recoilDamping;
-    this.recZVel += (-this.recZ * rK - this.recZVel * rD) * subDt;
-    this.recZ += this.recZVel * subDt;
-    this.recPitchVel += (-this.recPitch * rK - this.recPitchVel * rD) * subDt;
-    this.recPitch += this.recPitchVel * subDt;
-    this.recRollVel += (-this.recRoll * rK - this.recRollVel * rD) * subDt;
-    this.recRoll += this.recRollVel * subDt;
+    const stiffness = 175.0;
+    const damping = 18.0;
+    for (let si = 0; si < springSteps; si++) {
+      this.recZVel += (-this.recZ * rK - this.recZVel * rD) * sDt;
+      this.recZ += this.recZVel * sDt;
+      this.recPitchVel += (-this.recPitch * rK - this.recPitchVel * rD) * sDt;
+      this.recPitch += this.recPitchVel * sDt;
+      this.recRollVel += (-this.recRoll * rK - this.recRollVel * rD) * sDt;
+      this.recRoll += this.recRollVel * sDt;
 
-    this.shoveXVel += (-this.shoveX * 190 - this.shoveXVel * 18) * subDt;
-    this.shoveX += this.shoveXVel * subDt;
-    this.shoveRollVel += (-this.shoveRoll * 190 - this.shoveRollVel * 18) * subDt;
-    this.shoveRoll += this.shoveRollVel * subDt;
+      this.shoveXVel += (-this.shoveX * 190 - this.shoveXVel * 18) * sDt;
+      this.shoveX += this.shoveXVel * sDt;
+      this.shoveRollVel += (-this.shoveRoll * 190 - this.shoveRollVel * 18) * sDt;
+      this.shoveRoll += this.shoveRollVel * sDt;
+
+      const accYaw = (params.deadzoneYaw - this.swayYaw) * stiffness - this.swayVelYaw * damping;
+      const accPitch = (params.deadzonePitch - this.swayPitch) * stiffness - this.swayVelPitch * damping;
+      this.swayVelYaw += accYaw * sDt;
+      this.swayVelPitch += accPitch * sDt;
+      this.swayYaw += this.swayVelYaw * sDt;
+      this.swayPitch += this.swayVelPitch * sDt;
+    }
 
     if (this.inspectTimer > 0) {
       if (params.adsBlend > 0.25 || params.isReloading || params.kickback > 0.015) {
@@ -1340,16 +1353,6 @@ export class RifleViewmodel {
         this.inspectTimer = Math.max(0, this.inspectTimer - subDt);
       }
     }
-
-    // Second-order spring damper for weighty rifle inertia
-    const stiffness = 175.0;
-    const damping = 18.0;
-    const accYaw = (params.deadzoneYaw - this.swayYaw) * stiffness - this.swayVelYaw * damping;
-    const accPitch = (params.deadzonePitch - this.swayPitch) * stiffness - this.swayVelPitch * damping;
-    this.swayVelYaw += accYaw * subDt;
-    this.swayVelPitch += accPitch * subDt;
-    this.swayYaw += this.swayVelYaw * subDt;
-    this.swayPitch += this.swayVelPitch * subDt;
 
     // Weighty figure-8 walk bob (attenuated sharply during ADS)
     const speedNorm = Math.min(1.3, params.playerSpeed / 3.25);

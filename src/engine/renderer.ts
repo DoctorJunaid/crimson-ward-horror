@@ -13,6 +13,7 @@ export interface UnifiedRenderer {
   webglRenderer: THREE.WebGLRenderer | null;
   webgpuRenderer: WebGPURenderer | null;
   getPixelRatio(): number;
+  setResolutionScale(scale: number): void;
   resize(width: number, height: number): void;
   applyPreset(preset: GraphicsPreset): PresetConfig;
   precompile(scene: THREE.Scene, camera: THREE.Camera): Promise<void>;
@@ -87,8 +88,13 @@ export async function createUnifiedRenderer(
         const backendName: RenderBackendName = isGpu ? 'WebGPU' : 'WebGL2';
         let activePresetCfg: PresetConfig = cfg;
         let currentDpr = Math.min(window.devicePixelRatio || 1, cfg.dprCap);
+        let resScale = 1.0;
+        let lastCssW = canvas.clientWidth || window.innerWidth;
+        let lastCssH = canvas.clientHeight || window.innerHeight;
 
         const syncSize = (w: number, h: number) => {
+          lastCssW = w;
+          lastCssH = h;
           const metrics = computeViewportMetrics(
             w,
             h,
@@ -96,7 +102,7 @@ export async function createUnifiedRenderer(
             activePresetCfg.dprCap,
             false
           );
-          currentDpr = metrics.effectiveDpr;
+          currentDpr = Math.max(0.65, Number((metrics.effectiveDpr * resScale).toFixed(3)));
           webgpu.setPixelRatio(currentDpr);
           webgpu.setSize(metrics.cssWidth, metrics.cssHeight, false);
         };
@@ -118,6 +124,12 @@ export async function createUnifiedRenderer(
           webglRenderer: null,
           webgpuRenderer: webgpu,
           getPixelRatio: () => currentDpr,
+          setResolutionScale(scale: number) {
+            const clamped = Math.max(0.7, Math.min(1.0, scale));
+            if (Math.abs(clamped - resScale) < 0.01) return;
+            resScale = clamped;
+            syncSize(lastCssW, lastCssH);
+          },
           resize(w: number, h: number) {
             syncSize(w, h);
           },
@@ -158,8 +170,13 @@ export async function createUnifiedRenderer(
 
   let activePresetCfg: PresetConfig = cfg;
   let currentDpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, cfg.dprCap);
+  let resScale = 1.0;
+  let lastCssW = canvas.clientWidth || window.innerWidth;
+  let lastCssH = canvas.clientHeight || window.innerHeight;
 
   const syncSize = (w: number, h: number) => {
+    lastCssW = w;
+    lastCssH = h;
     const mobileFast = isMobileGpu && activePresetCfg.id === 'Fast';
     const metrics = computeViewportMetrics(
       w,
@@ -168,7 +185,9 @@ export async function createUnifiedRenderer(
       isSoftwareGl ? 1 : activePresetCfg.dprCap,
       mobileFast
     );
-    currentDpr = metrics.effectiveDpr;
+    currentDpr = isSoftwareGl
+      ? 1
+      : Math.max(0.62, Number((metrics.effectiveDpr * resScale).toFixed(3)));
     webgl.setPixelRatio(currentDpr);
     webgl.setSize(metrics.cssWidth, metrics.cssHeight, false);
   };
@@ -196,6 +215,13 @@ export async function createUnifiedRenderer(
     webglRenderer: webgl,
     webgpuRenderer: null,
     getPixelRatio: () => currentDpr,
+    setResolutionScale(scale: number) {
+      if (isSoftwareGl) return;
+      const clamped = Math.max(0.7, Math.min(1.0, scale));
+      if (Math.abs(clamped - resScale) < 0.01) return;
+      resScale = clamped;
+      syncSize(lastCssW, lastCssH);
+    },
     resize(w: number, h: number) {
       syncSize(w, h);
     },

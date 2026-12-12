@@ -5,6 +5,11 @@ import { CameraRig } from './core/cameraRig.ts';
 import { DynamicAimController } from './core/dynamicAim.ts';
 import { FeelDirector } from './core/feelDirector.ts';
 import {
+  AdaptiveResolutionGovernor,
+  computeFrameStep,
+  tryArmHitstop,
+} from './core/framePacer.ts';
+import {
   formatBestTime,
   loadCareerStats,
   recordSoloRun,
@@ -116,6 +121,9 @@ async function boot(): Promise<void> {
   setBootProgress(0, 12, 'INITIALIZING GRAPHICS BACKEND...');
   const unified = await createUnifiedRenderer(canvas, settings.preset);
   let activePreset = PRESET_CONFIGS[settings.preset];
+  const resGovernor = new AdaptiveResolutionGovernor({
+    minScale: unified.isMobileGpu ? 0.74 : 0.78,
+  });
 
   let glPost: BodycamPostPipeline | null = null;
   let gpuPost: WebGpuBodycamPostPipeline | null = null;
@@ -330,22 +338,48 @@ async function boot(): Promise<void> {
     return `M ${x0} ${y0} A ${r.toFixed(1)} ${r.toFixed(1)} 0 0 1 ${x1} ${y1}`;
   };
 
+  let lastReticleMode = '';
+  let lastReticleGap = -1;
+  let lastReticleFocused = false;
+  let lastReticleUnsteady = false;
+
   const updateDynamicReticleDom = (
     mode: 'carbine' | 'sidearm' | 'shotgun',
     gapPx: number,
     focused: boolean,
     unsteady: boolean
   ) => {
-    crosshair.classList.toggle('mode-carbine', mode === 'carbine');
-    crosshair.classList.toggle('mode-sidearm', mode === 'sidearm');
-    crosshair.classList.toggle('mode-shotgun', mode === 'shotgun');
-    crosshair.classList.toggle('focused', focused);
-    crosshair.classList.toggle('unsteady', unsteady);
-    crosshair.dataset.mode = mode;
-    crosshair.dataset.gap = gapPx.toFixed(1);
+    const roundedGap = Math.round(gapPx * 2) * 0.5;
+    if (
+      mode === lastReticleMode &&
+      roundedGap === lastReticleGap &&
+      focused === lastReticleFocused &&
+      unsteady === lastReticleUnsteady
+    ) {
+      return;
+    }
+    if (mode !== lastReticleMode) {
+      crosshair.classList.toggle('mode-carbine', mode === 'carbine');
+      crosshair.classList.toggle('mode-sidearm', mode === 'sidearm');
+      crosshair.classList.toggle('mode-shotgun', mode === 'shotgun');
+      crosshair.dataset.mode = mode;
+      lastReticleMode = mode;
+    }
+    if (focused !== lastReticleFocused) {
+      crosshair.classList.toggle('focused', focused);
+      lastReticleFocused = focused;
+    }
+    if (unsteady !== lastReticleUnsteady) {
+      crosshair.classList.toggle('unsteady', unsteady);
+      lastReticleUnsteady = unsteady;
+    }
+    if (roundedGap !== lastReticleGap) {
+      lastReticleGap = roundedGap;
+      crosshair.dataset.gap = roundedGap.toFixed(1);
+    }
 
     if (mode === 'carbine') {
-      const g = Math.max(5, Math.min(46, gapPx));
+      const g = Math.max(5, Math.min(46, roundedGap));
       const len = 9.5;
       rcTop.setAttribute('y1', (-g).toFixed(1));
       rcTop.setAttribute('y2', (-(g + len)).toFixed(1));
@@ -356,7 +390,7 @@ async function boot(): Promise<void> {
       rcRight.setAttribute('x1', g.toFixed(1));
       rcRight.setAttribute('x2', (g + len).toFixed(1));
     } else if (mode === 'sidearm') {
-      const g = Math.max(4, Math.min(34, gapPx));
+      const g = Math.max(4, Math.min(34, roundedGap));
       const len = 7.5;
       rsLeft.setAttribute('x1', (-g).toFixed(1));
       rsLeft.setAttribute('x2', (-(g + len)).toFixed(1));
@@ -365,7 +399,7 @@ async function boot(): Promise<void> {
       rsBot.setAttribute('y1', g.toFixed(1));
       rsBot.setAttribute('y2', (g + len).toFixed(1));
     } else {
-      const r = Math.max(18, Math.min(58, gapPx));
+      const r = Math.max(18, Math.min(58, roundedGap));
       const tick = 5.5;
       rgArcTr.setAttribute('d', arcPath(r, -74, -16));
       rgArcBr.setAttribute('d', arcPath(r, 16, 74));
@@ -411,6 +445,7 @@ async function boot(): Promise<void> {
   let hitConfirmTimer = 0;
   let dirHitTimer = 0;
   let hitstopTimer = 0;
+  let hitstopCooldown = 0;
   let hpGhostValue = 100;
   const tmpHitPos = new THREE.Vector3();
   const tmpSpreadPos = new THREE.Vector3();
@@ -584,6 +619,7 @@ async function boot(): Promise<void> {
     sim.reset();
     hpGhostValue = 100;
     hitstopTimer = 0;
+    hitstopCooldown = 0;
     sim.set_weapon_kind(settings.weaponKind);
     sim.set_player_pose(0, 0, 64, 0);
     world.spawnEnemies(sim);
@@ -646,6 +682,7 @@ async function boot(): Promise<void> {
 
   const applyPreset = (preset: GraphicsPreset) => {
     settings.preset = preset;
+    resGovernor.reset();
     activePreset = unified.applyPreset(preset);
     if (forcePostFx && preset !== 'Fast') {
       activePreset = { ...activePreset, postFx: true };
@@ -758,9 +795,11 @@ async function boot(): Promise<void> {
       const crippled = sim.last_hit_crippled();
       const killed = sim.last_hit_killed();
       triggerHitMarker(killed, zone);
-      // Tactile Evil Within combat hitstop & FOV punch on heavy shotgun cripples / cranial kills
+      // Tactile combat hitstop with cooldown gating so rapid fire never chains into slow motion
       if (killed || crippled || (kind === 2 && zone === 'head')) {
-        hitstopTimer = Math.max(hitstopTimer, killed ? 0.044 : 0.032);
+        const armed = tryArmHitstop(killed ? 0.026 : 0.018, hitstopTimer, hitstopCooldown);
+        hitstopTimer = armed.hitstopTimer;
+        hitstopCooldown = armed.hitstopCooldown;
         sim.add_fov_impulse(kind === 2 ? 2.6 : 1.6);
         camRig.addTrauma(kind === 2 ? 0.22 : 0.14);
       }
@@ -1438,6 +1477,42 @@ async function boot(): Promise<void> {
   let fpsTimer = 0;
   let fpsFrames = 0;
   let elapsedSec = 0;
+  let viewportSyncTimer = 0;
+  let diagSyncTimer = 0.25;
+  let frameCounter = 0;
+  let lastAimRayDist = 45;
+
+  // Dirty-checked DOM helpers to avoid touching layout/style/text nodes at 60–120 Hz when unchanged
+  const textCache = new WeakMap<Element, string>();
+  const setText = (el: Element, value: string) => {
+    if (textCache.get(el) !== value) {
+      textCache.set(el, value);
+      el.textContent = value;
+    }
+  };
+  const widthCache = new WeakMap<HTMLElement, string>();
+  const setWidth = (el: HTMLElement, value: string) => {
+    if (widthCache.get(el) !== value) {
+      widthCache.set(el, value);
+      el.style.width = value;
+    }
+  };
+  const opacityCache = new WeakMap<HTMLElement, string>();
+  const setOpacity = (el: HTMLElement, value: string) => {
+    if (opacityCache.get(el) !== value) {
+      opacityCache.set(el, value);
+      el.style.opacity = value;
+    }
+  };
+  const dataCache: Record<string, string> = Object.create(null);
+  const setBodyData = (key: string, value: string) => {
+    if (dataCache[key] !== value) {
+      dataCache[key] = value;
+      document.body.dataset[key] = value;
+    }
+  };
+  let lastAdsScaleStr = '';
+  let lastAdsStyle = '';
 
   const scheduleSoftwareNext = (cb: () => void) => {
     const gl = unified.webglRenderer?.getContext() as WebGL2RenderingContext | undefined;
@@ -1460,26 +1535,43 @@ async function boot(): Promise<void> {
   };
 
   const tick = (nowMs: number) => {
-    const dt = Math.min(0.05, Math.max(0.001, (nowMs - prevMs) / 1000));
+    const rawDeltaSec = (nowMs - prevMs) / 1000;
     prevMs = nowMs;
+    const step = computeFrameStep(rawDeltaSec, hitstopTimer, hitstopCooldown);
+    const dt = step.dt;
+    const simDt = step.simDt;
+    hitstopTimer = step.nextHitstopTimer;
+    hitstopCooldown = step.nextHitstopCooldown;
     elapsedSec += dt;
+    frameCounter++;
 
-    // Self-heal viewport/aspect ratio automatically on mobile URL-bar collapse or rotation
-    syncViewportSize(false);
+    // Timer-gated safety net for mobile URL-bar collapse (event listeners handle instant resizes without per-frame layout reflow!)
+    viewportSyncTimer += dt;
+    if (viewportSyncTimer >= 0.6) {
+      viewportSyncTimer = 0;
+      syncViewportSize(false);
+    }
 
     fpsFrames++;
     fpsTimer += dt;
     if (fpsTimer >= 0.4) {
-      fpsEl.textContent = `${Math.round(fpsFrames / fpsTimer)} FPS`;
+      setText(fpsEl, `${Math.round(fpsFrames / fpsTimer)} FPS`);
       fpsFrames = 0;
       fpsTimer = 0;
     }
 
     const playingActive = (input.isLocked() || virtualPlaying) && !chapterOver && !journalOpen && !kitOpen;
-    if (hitstopTimer > 0) {
-      hitstopTimer = Math.max(0, hitstopTimer - dt);
+
+    // Non-destructive adaptive resolution scaling: keeps 60 FPS headroom under heavy GPU load without disabling visual features
+    if (playingActive && !unified.isSoftwareGl && resGovernor.sample(rawDeltaSec * 1000)) {
+      unified.setResolutionScale(resGovernor.getScale());
+      const dpr = unified.getPixelRatio();
+      const w = lastViewportW || window.innerWidth;
+      const h = lastViewportH || window.innerHeight;
+      glPost?.resize(w, h, dpr);
+      gpuPost?.resize(w, h, dpr);
     }
-    const simDt = hitstopTimer > 0 ? dt * 0.14 : dt;
+
     if (playingActive) {
       runElapsed += dt;
       const inp = input.consumeFrameInput();
@@ -1747,7 +1839,8 @@ async function boot(): Promise<void> {
         c: story.breakers[2].activated,
       },
       story.morgueDoorOpen,
-      mobileFast
+      mobileFast,
+      activePreset.overheadShadows
     );
 
     zombies.update(
@@ -1791,6 +1884,14 @@ async function boot(): Promise<void> {
     viewmodel.setVisible(showViewmodel);
     if (showViewmodel) {
       viewmodel.setAmmoLockState(snap.ammo, snap.isReloading);
+      const currentWKind = sim.weapon_kind();
+      if (currentWKind === 0) {
+        if ((frameCounter & 1) === 0) {
+          lastAimRayDist = sim.raycast_aim_distance();
+        }
+      } else {
+        lastAimRayDist = 45;
+      }
       viewmodel.update({
         camera,
         dt,
@@ -1815,7 +1916,7 @@ async function boot(): Promise<void> {
         drawProgress: snap.drawProgress,
         wallObstruction: snap.wallObstruction,
         muzzleFlash: snap.muzzleFlash,
-        aimRayDistance: sim.raycast_aim_distance(),
+        aimRayDistance: lastAimRayDist,
         camYaw: snap.camYaw,
         camPitch: snap.camPitch,
         postFxActive: activePreset.postFx,
@@ -1839,48 +1940,50 @@ async function boot(): Promise<void> {
     audio.updateHorrorTension(nearestThreat, isExhausted, dt);
     audio.updateHeartbeat(snap.playerHp / 100.0, dt, threatProx, isExhausted);
 
-    // HUD Refresh
+    // HUD Refresh (dirty-checked DOM writes so unchanged telemetry costs zero browser recalcs)
     if (playingActive) {
       const currentZone = world.getZoneName(snap.camX, snap.camZ);
-      zoneEl.textContent = currentZone;
+      setText(zoneEl, currentZone);
       if (currentZone !== lastZoneName) {
         lastZoneName = currentZone;
         story.onEnterZone(currentZone);
       }
-      objEl.textContent = story.getObjectiveText();
+      setText(objEl, story.getObjectiveText());
       brkA.classList.toggle('on', story.breakers[0].activated);
       brkB.classList.toggle('on', story.breakers[1].activated);
       brkC.classList.toggle('on', story.breakers[2].activated);
-      tapesEl.textContent = `TAPES ${story.collectedTapeCount()}/${story.tapes.length}`;
-      clockEl.textContent = formatClock(runElapsed);
+      setText(tapesEl, `TAPES ${story.collectedTapeCount()}/${story.tapes.length}`);
+      setText(clockEl, formatClock(runElapsed));
 
       const maxHpVal = sim.player_max_hp?.() ?? 100;
       const hpVal = Math.max(0, Math.round(snap.playerHp));
       const hpPct = Math.min(100, (hpVal / Math.max(1, maxHpVal)) * 100);
-      hpNumEl.textContent = String(hpVal);
-      hpFillEl.style.width = `${hpPct.toFixed(1)}%`;
+      setText(hpNumEl, String(hpVal));
+      setWidth(hpFillEl, `${hpPct.toFixed(1)}%`);
       if (hpPct < hpGhostValue) {
         hpGhostValue = Math.max(hpPct, hpGhostValue - dt * 18);
       } else {
         hpGhostValue = hpPct;
       }
-      hpGhostEl.style.width = `${hpGhostValue.toFixed(1)}%`;
+      setWidth(hpGhostEl, `${hpGhostValue.toFixed(1)}%`);
 
       const stamRatio = sim.stamina ? sim.stamina() : 1.0;
-      staminaFillEl.style.width = `${Math.round(stamRatio * 100)}%`;
+      setWidth(staminaFillEl, `${Math.round(stamRatio * 100)}%`);
       staminaFillEl.classList.toggle('exhausted', isExhausted);
 
-      hurtVignette.style.opacity = String(
-        Math.min(0.95, snap.damageFlash * 0.85 + Math.max(0, 1 - snap.playerHp / 45) * 0.45)
-      );
+      const hurtOp = Math.min(
+        0.95,
+        snap.damageFlash * 0.85 + Math.max(0, 1 - snap.playerHp / 45) * 0.45
+      ).toFixed(2);
+      setOpacity(hurtVignette, hurtOp);
 
-      syringesEl.textContent = `[V] SYRINGE x${snap.armorPlates}`;
-      grenadesEl.textContent = `[G] FRAG x${prevGrenadeCount}`;
+      setText(syringesEl, `[V] SYRINGE x${snap.armorPlates}`);
+      setText(grenadesEl, `[G] FRAG x${prevGrenadeCount}`);
       if (snap.isPlating) {
-        actionStatusEl.textContent = `INJECTING ${Math.round(snap.plateProgress * 100)}%`;
+        setText(actionStatusEl, `INJECTING ${Math.round(snap.plateProgress * 100)}%`);
         actionStatusEl.classList.remove('hidden');
       } else if (snap.isReloading) {
-        actionStatusEl.textContent = `RELOADING ${Math.round(snap.reloadProgress * 100)}%`;
+        setText(actionStatusEl, `RELOADING ${Math.round(snap.reloadProgress * 100)}%`);
         actionStatusEl.classList.remove('hidden');
       } else {
         actionStatusEl.classList.add('hidden');
@@ -1888,15 +1991,15 @@ async function boot(): Promise<void> {
 
       const wKind = sim.weapon_kind() as WeaponId;
       const wProf = getWeaponProfile(wKind);
-      weaponEl.textContent = wProf.name;
-      weaponRoleEl.textContent = wProf.roleTag;
+      setText(weaponEl, wProf.name);
+      setText(weaponRoleEl, wProf.roleTag);
       for (let i = 0; i < 3; i++) {
         slotEls[i]?.classList.toggle('active', i === wKind);
       }
-      ammoCurEl.textContent = String(snap.ammo);
-      ammoResEl.textContent = String(snap.reserveAmmo);
-      flashlightEl.textContent = viewmodel.isFlashlightEnabled() ? '[F] LAMP ON' : '[F] LAMP OFF';
-      batteryEl.textContent = `${Math.round(story.battery)}%`;
+      setText(ammoCurEl, String(snap.ammo));
+      setText(ammoResEl, String(snap.reserveAmmo));
+      setText(flashlightEl, viewmodel.isFlashlightEnabled() ? '[F] LAMP ON' : '[F] LAMP OFF');
+      setText(batteryEl, `${Math.round(story.battery)}%`);
 
       // Update AAA Dynamic Aim Bar & couple real accuracy dispersion into the 128Hz sim
       const aimSnap = dynamicAim.update({
@@ -1911,15 +2014,23 @@ async function boot(): Promise<void> {
       sim.set_dynamic_spread?.(aimSnap.spreadRad);
       updateDynamicReticleDom(aimSnap.reticle, aimSnap.reticleGapPx, aimSnap.isFocused, aimSnap.isUnsteady);
       const adsPres = computeAdsPresentation(wKind, snap.adsBlend);
-      crosshair.style.opacity = adsPres.hipCrosshairOpacity.toFixed(3);
-      adsReticleEl.style.opacity = adsPres.adsReticleOpacity.toFixed(3);
-      adsReticleEl.style.transform = `translate(-50%, -50%) scale(${(0.9 + adsPres.adsReticleOpacity * 0.1).toFixed(3)})`;
-      adsReticleEl.classList.toggle('style-reflex', adsPres.reticleStyle === 'reflex');
-      adsReticleEl.classList.toggle('style-tritium', adsPres.reticleStyle === 'tritium');
-      adsReticleEl.classList.toggle('style-bead', adsPres.reticleStyle === 'bead');
-      adsVignetteEl.style.opacity = adsPres.vignetteOpacity.toFixed(3);
-      document.body.dataset.adsBlend = snap.adsBlend.toFixed(2);
-      document.body.dataset.adsStyle = adsPres.reticleStyle;
+      setOpacity(crosshair, adsPres.hipCrosshairOpacity.toFixed(2));
+      setOpacity(adsReticleEl, adsPres.adsReticleOpacity.toFixed(2));
+      const scaleStr = (0.9 + adsPres.adsReticleOpacity * 0.1).toFixed(2);
+      if (scaleStr !== lastAdsScaleStr) {
+        lastAdsScaleStr = scaleStr;
+        adsReticleEl.style.transform = `translate(-50%, -50%) scale(${scaleStr})`;
+      }
+      if (adsPres.reticleStyle !== lastAdsStyle) {
+        lastAdsStyle = adsPres.reticleStyle;
+        adsReticleEl.classList.toggle('style-reflex', adsPres.reticleStyle === 'reflex');
+        adsReticleEl.classList.toggle('style-tritium', adsPres.reticleStyle === 'tritium');
+        adsReticleEl.classList.toggle('style-bead', adsPres.reticleStyle === 'bead');
+      }
+      setOpacity(adsVignetteEl, adsPres.vignetteOpacity.toFixed(2));
+      setBodyData('adsBlend', snap.adsBlend.toFixed(2));
+      setBodyData('adsStyle', adsPres.reticleStyle);
+
       // Stealth Eye HUD Indicator (appears cleanly when crouching or when an infected senses you)
       const crouchVal = sim.crouch_blend ? sim.crouch_blend() : lastCrouch ? 1 : 0;
       const sState = sim.stealth_state?.() ?? 0;
@@ -1929,8 +2040,7 @@ async function boot(): Promise<void> {
         stealthEyeEl.classList.toggle('state-hidden', sState === 0);
         stealthEyeEl.classList.toggle('state-caution', sState === 1);
         stealthEyeEl.classList.toggle('state-spotted', sState === 2);
-        stealthEyeLabel.textContent =
-          sState === 2 ? 'SPOTTED' : sState === 1 ? 'CAUTION' : 'HIDDEN';
+        setText(stealthEyeLabel, sState === 2 ? 'SPOTTED' : sState === 1 ? 'CAUTION' : 'HIDDEN');
       }
 
       // Silent Backstab Takedown contextual prompt
@@ -1943,11 +2053,11 @@ async function boot(): Promise<void> {
           : `[T] / [E] AMBUSH STRIKE — ${arch.name}`;
       }
       takedownEl.classList.toggle('hidden', !takedownPrompt || settings.touchControls);
-      if (takedownPrompt) takedownEl.textContent = takedownPrompt;
+      if (takedownPrompt) setText(takedownEl, takedownPrompt);
 
       const prompt = story.getPrompt(snap.camX, snap.camZ);
       interactEl.classList.toggle('hidden', !prompt || Boolean(takedownPrompt) || settings.touchControls);
-      if (prompt) interactEl.textContent = prompt;
+      if (prompt) setText(interactEl, prompt);
 
       // Live grenade proximity & directional chevron warning (within 7.6m danger zone)
       const activeFrags = sim.active_grenade_count();
@@ -1972,7 +2082,7 @@ async function boot(): Promise<void> {
           'urgent',
           nearFragFuse < 0.48 || (nearFragFuse < 0.72 && nearFragDist < 2.8)
         );
-        grenadeWarnDist.textContent = `${nearFragDist.toFixed(1)}M`;
+        setText(grenadeWarnDist, `${nearFragDist.toFixed(1)}M`);
         // Forward in world is (-sin(yaw), -cos(yaw)), right is (cos(yaw), -sin(yaw))
         const fwdX = -Math.sin(snap.camYaw);
         const fwdZ = -Math.cos(snap.camYaw);
@@ -1986,26 +2096,28 @@ async function boot(): Promise<void> {
         grenadeWarnEl.classList.add('hidden');
       }
 
-      scrapEl.textContent = `[B] KIT · ${crafting.scrap} SCRAP`;
-      document.body.dataset.scrap = String(crafting.scrap);
-      mobileControls.syncHud({
-        weaponKind: wKind,
-        syringes: snap.armorPlates,
-        grenades: prevGrenadeCount,
-        flashlightOn: viewmodel.isFlashlightEnabled(),
-        interactPrompt: takedownPrompt || prompt,
-        scrap: crafting.scrap,
-        canAffordKit: crafting.hasAffordableAction(),
-      });
+      setText(scrapEl, `[B] KIT · ${crafting.scrap} SCRAP`);
+      setBodyData('scrap', String(crafting.scrap));
+      if (settings.touchControls) {
+        mobileControls.syncHud({
+          weaponKind: wKind,
+          syringes: snap.armorPlates,
+          grenades: prevGrenadeCount,
+          flashlightOn: viewmodel.isFlashlightEnabled(),
+          interactPrompt: takedownPrompt || prompt,
+          scrap: crafting.scrap,
+          canAffordKit: crafting.hasAffordableAction(),
+        });
+      }
 
       if (scareDirector.extractionActive && !story.extracted && !chapterOver) {
         extractionBannerEl.classList.remove('hidden');
         extractionBannerEl.classList.toggle('urgent', scareDirector.extractionRemainingSec <= 20.0);
-        extTimerEl.textContent = formatExtractionCountdown(scareDirector.extractionRemainingSec);
+        setText(extTimerEl, formatExtractionCountdown(scareDirector.extractionRemainingSec));
         const gateDist = Math.round(
           Math.hypot(snap.camX - EXTRACTION_GATE_X, snap.camZ - EXTRACTION_GATE_Z)
         );
-        extDistEl.textContent = `${gateDist}M SOUTH`;
+        setText(extDistEl, `${gateDist}M SOUTH`);
       } else {
         extractionBannerEl.classList.add('hidden');
       }
@@ -2024,30 +2136,34 @@ async function boot(): Promise<void> {
       bossBarEl.classList.toggle('hidden', !bossActive);
       document.body.classList.toggle('boss-active', bossActive);
       if (bossHud.visible) {
-        bossNameEl.textContent = bossHud.name;
-        bossSubtitleEl.textContent = bossHud.subtitle;
+        setText(bossNameEl, bossHud.name);
+        setText(bossSubtitleEl, bossHud.subtitle);
         bossBarEl.classList.toggle('enraged', bossHud.isEnraged);
         bossBarEl.classList.toggle('stunned', bossHud.isStunned);
         const bPct = bossHud.hpRatio * 100;
-        bossHpFillEl.style.width = `${bPct.toFixed(1)}%`;
+        setWidth(bossHpFillEl, `${bPct.toFixed(1)}%`);
         if (bPct < bossHpGhost) {
           bossHpGhost = Math.max(bPct, bossHpGhost - dt * 22);
         } else {
           bossHpGhost = bPct;
         }
-        bossHpGhostEl.style.width = `${bossHpGhost.toFixed(1)}%`;
+        setWidth(bossHpGhostEl, `${bossHpGhost.toFixed(1)}%`);
       }
-      document.body.dataset.bossHp = String(Math.round(bossHp));
-      document.body.dataset.bossPhase = String(bossHud.phase);
-      document.body.dataset.bossStunned = bossHud.isStunned ? '1' : '0';
-      document.body.dataset.armedRelays = String(arcTraps.getArmedCount());
 
-      document.body.dataset.extraction = scareDirector.extractionActive ? 'active' : 'off';
-      document.body.dataset.activeBots = String(sim.active_bot_count());
-      const audioDiag = audio.getDiagnostics();
-      document.body.dataset.audioState = audioDiag.state;
-      document.body.dataset.audioCutoff = String(audioDiag.cutoffHz);
-      document.body.dataset.loadedSamples = String(audioDiag.loadedSampleCount);
+      diagSyncTimer += dt;
+      if (diagSyncTimer >= 0.25) {
+        diagSyncTimer = 0;
+        setBodyData('bossHp', String(Math.round(bossHp)));
+        setBodyData('bossPhase', String(bossHud.phase));
+        setBodyData('bossStunned', bossHud.isStunned ? '1' : '0');
+        setBodyData('armedRelays', String(arcTraps.getArmedCount()));
+        setBodyData('extraction', scareDirector.extractionActive ? 'active' : 'off');
+        setBodyData('activeBots', String(sim.active_bot_count()));
+        const audioDiag = audio.getDiagnostics();
+        setBodyData('audioState', audioDiag.state);
+        setBodyData('audioCutoff', String(audioDiag.cutoffHz));
+        setBodyData('loadedSamples', String(audioDiag.loadedSampleCount));
+      }
 
       if (toastTimer > 0) {
         toastTimer = Math.max(0, toastTimer - dt);
@@ -2056,12 +2172,12 @@ async function boot(): Promise<void> {
 
       if (story.activeTape) {
         subtitleBox.classList.remove('hidden');
-        subSpeaker.textContent = `${story.activeTape.title.toUpperCase()} — ${story.activeTape.speaker.toUpperCase()}`;
-        subText.textContent = story.activeTape.transcript;
+        setText(subSpeaker, `${story.activeTape.title.toUpperCase()} — ${story.activeTape.speaker.toUpperCase()}`);
+        setText(subText, story.activeTape.transcript);
       } else if (story.activeDispatch) {
         subtitleBox.classList.remove('hidden');
-        subSpeaker.textContent = `${story.activeDispatch.title} — ${story.activeDispatch.speaker}`;
-        subText.textContent = story.activeDispatch.text;
+        setText(subSpeaker, `${story.activeDispatch.title} — ${story.activeDispatch.speaker}`);
+        setText(subText, story.activeDispatch.text);
       } else {
         subtitleBox.classList.add('hidden');
       }

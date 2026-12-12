@@ -831,6 +831,12 @@ export class ZombieManager {
       const alive = state !== 4;
       s.lastYaw = yaw;
 
+      // Fast path for fully settled corpses (deathProg >= 1): no skeletal update or redundant transforms
+      if (!alive && !s.wasAlive && deathProg >= 0.995) {
+        if (s.specialHalo && s.specialHalo.visible) s.specialHalo.visible = false;
+        continue;
+      }
+
       s.root.position.set(bx, by, bz);
 
       if (s.wasAlive && !alive && !s.spawnedPool) {
