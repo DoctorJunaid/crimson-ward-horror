@@ -955,7 +955,7 @@ export class RifleViewmodel {
     this.weaponGroup.add(this.ejectionAnchor);
 
     // Tactical weapon-mounted dual-cone halogen flashlight: positioned cleanly ahead of all barrel tips
-    this.flashlight = new THREE.SpotLight(0xfff1d2, 0, 44.0, Math.PI * 0.175, 0.48, 1.66);
+    this.flashlight = new THREE.SpotLight(0xfff1d2, 0, 44.0, Math.PI * 0.19, 0.58, 1.55);
     this.flashlight.visible = false;
     this.flashlight.position.set(muzzleLocal.x + 0.035, muzzleLocal.y + 0.012, muzzleLocal.z - 0.22);
     this.flashlight.castShadow = true;
@@ -1184,7 +1184,7 @@ export class RifleViewmodel {
     this.flashlight.visible = this.flashlightEnabled;
     this.flashlightSpill.visible = this.flashlightEnabled;
     this.beamMesh.visible = this.flashlightEnabled;
-    this.flashlight.intensity = this.flashlightEnabled ? 112.0 * this.batteryScale : 0;
+    this.flashlight.intensity = this.flashlightEnabled ? 72.0 * this.batteryScale : 0;
     this.flashlightSpill.intensity = this.flashlightEnabled ? 15.0 * this.batteryScale : 0;
     this.vmFill.intensity = this.flashlightEnabled ? 0.28 * Math.max(0.35, this.batteryScale) : 0.08;
     return this.flashlightEnabled;
@@ -1235,7 +1235,7 @@ export class RifleViewmodel {
   setFlashlightBatteryFactor(scale: number): void {
     this.batteryScale = Math.max(0, Math.min(1.2, scale));
     if (this.flashlightEnabled) {
-      this.flashlight.intensity = 112.0 * this.batteryScale;
+      this.flashlight.intensity = 72.0 * this.batteryScale;
       this.flashlightSpill.intensity = 15.0 * this.batteryScale;
       this.vmFill.intensity = 0.28 * Math.max(0.35, this.batteryScale);
     } else {
