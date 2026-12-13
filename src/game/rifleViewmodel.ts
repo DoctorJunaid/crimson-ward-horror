@@ -946,8 +946,8 @@ export class RifleViewmodel {
     this.fragMesh.visible = false;
     leftHandJoint.add(this.fragMesh);
 
-    // Balanced viewmodel fill light so gloved hands, steel receivers, and walnut stock read crisply
-    this.vmFill = new THREE.PointLight(0xc8d4e0, 0.42, 2.2, 1.35);
+    // Subtle tactical fill light so gloved hands, steel receivers, and walnut stock read crisply
+    this.vmFill = new THREE.PointLight(0xb8c6d4, 0.22, 1.8, 1.6);
     this.vmFill.position.set(-0.14, 0.24, 0.14);
     this.rootPivot.add(this.vmFill);
 
@@ -958,12 +958,13 @@ export class RifleViewmodel {
     this.ejectionAnchor.position.copy(ejectionLocal);
     this.weaponGroup.add(this.ejectionAnchor);
 
-    // Camera-plane halogen flashlight (-0.08m) so melee-range zombies (0.5m..1.5m) are lit from the front
-    this.flashlight = new THREE.SpotLight(0xfff1d2, 0, 46.0, Math.PI * 0.22, 0.60, 1.45);
+    // Flashlight mounted at z = -0.44m (just ahead of hands/M4 receiver so it never blows out the gun,
+    // while still sitting behind melee-range zombies at 0.7m..1.5m so their faces/chests are lit!)
+    this.flashlight = new THREE.SpotLight(0xfff1d2, 0, 44.0, Math.PI * 0.23, 0.64, 1.35);
     this.flashlight.visible = false;
-    this.flashlight.position.set(0.11, -0.05, -0.08);
+    this.flashlight.position.set(0.08, -0.04, -0.44);
     this.flashlight.castShadow = true;
-    this.flashlight.shadow.camera.near = 0.25;
+    this.flashlight.shadow.camera.near = 0.22;
     this.flashlight.shadow.camera.far = 36;
     this.flashlight.shadow.bias = -0.0005;
     this.flashlight.shadow.normalBias = 0.03;
@@ -975,10 +976,10 @@ export class RifleViewmodel {
       }
     });
 
-    this.flashlightSpill = new THREE.SpotLight(0xb8cde4, 0, 18.0, Math.PI * 0.38, 0.88, 1.55);
+    this.flashlightSpill = new THREE.SpotLight(0xb2c8e0, 0, 16.0, Math.PI * 0.36, 0.90, 1.50);
     this.flashlightSpill.castShadow = false;
     this.flashlightSpill.visible = false;
-    this.flashlightSpill.position.copy(this.flashlight.position);
+    this.flashlightSpill.position.set(0.05, -0.04, -0.42);
 
     this.flashlightTarget.position.set(0, -0.04, -10);
     this.rootPivot.add(this.flashlight, this.flashlightSpill, this.flashlightTarget);
@@ -1182,9 +1183,9 @@ export class RifleViewmodel {
     this.flashlight.visible = this.flashlightEnabled;
     this.flashlightSpill.visible = this.flashlightEnabled;
     this.beamMesh.visible = this.flashlightEnabled;
-    this.flashlight.intensity = this.flashlightEnabled ? 72.0 * this.batteryScale : 0;
-    this.flashlightSpill.intensity = this.flashlightEnabled ? 15.0 * this.batteryScale : 0;
-    this.vmFill.intensity = this.flashlightEnabled ? 1.25 * Math.max(0.4, this.batteryScale) : 0.42;
+    this.flashlight.intensity = this.flashlightEnabled ? 36.0 * this.batteryScale : 0;
+    this.flashlightSpill.intensity = this.flashlightEnabled ? 11.0 * this.batteryScale : 0;
+    this.vmFill.intensity = this.flashlightEnabled ? 0.36 * Math.max(0.4, this.batteryScale) : 0.16;
     return this.flashlightEnabled;
   }
 
@@ -1233,11 +1234,11 @@ export class RifleViewmodel {
   setFlashlightBatteryFactor(scale: number): void {
     this.batteryScale = Math.max(0, Math.min(1.2, scale));
     if (this.flashlightEnabled) {
-      this.flashlight.intensity = 72.0 * this.batteryScale;
-      this.flashlightSpill.intensity = 15.0 * this.batteryScale;
-      this.vmFill.intensity = 1.25 * Math.max(0.4, this.batteryScale);
+      this.flashlight.intensity = 36.0 * this.batteryScale;
+      this.flashlightSpill.intensity = 11.0 * this.batteryScale;
+      this.vmFill.intensity = 0.36 * Math.max(0.4, this.batteryScale);
     } else {
-      this.vmFill.intensity = 0.42;
+      this.vmFill.intensity = 0.16;
     }
   }
 
@@ -1526,7 +1527,7 @@ export class RifleViewmodel {
     let pz = adsState.pz + (params.kickback * 0.55 + this.recZ * 0.65) * kickScale;
 
     // Gentle gunmetal highlight during ADS so weapon details stay crisp instead of a black silhouette
-    const baseFill = this.flashlightEnabled ? 1.25 * Math.max(0.4, this.batteryScale) : 0.42;
+    const baseFill = this.flashlightEnabled ? 0.36 * Math.max(0.4, this.batteryScale) : 0.16;
     this.vmFill.intensity = baseFill + adsState.vmFillBoost;
 
     if (this.dryFireTimer > 0) {

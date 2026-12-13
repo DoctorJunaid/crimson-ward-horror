@@ -122,7 +122,8 @@ export class AssetStore {
             const set = new Set<string>();
             for (const entry of data.entries ?? []) {
               if (entry.path) {
-                set.add(`/assets/${entry.path.replace(/^\/+/, '')}`);
+                const rel = entry.path.replace(/^\/+/, '').replace(/^assets\//, '');
+                set.add(`/assets/${rel}`);
               }
             }
             this.manifestPaths = set;

@@ -68,12 +68,14 @@ async function syncManifest() {
   const manifest = JSON.parse(await fs.readFile(MANIFEST_PATH, 'utf8'));
   const byPath = new Map();
   for (const e of manifest.entries || []) {
-    byPath.set(e.path, e);
+    if (!e?.path) continue;
+    const rel = e.path.replace(/^\/+/, '').replace(/^assets\//, '');
+    byPath.set(rel, { path: rel, bytes: e.bytes });
   }
 
   for (const [dir, prefix] of [
-    [CHAR_DIR, '/assets/characters'],
-    [WEAP_DIR, '/assets/weapons'],
+    [CHAR_DIR, 'characters'],
+    [WEAP_DIR, 'weapons'],
   ]) {
     const files = await fs.readdir(dir);
     for (const f of files) {
