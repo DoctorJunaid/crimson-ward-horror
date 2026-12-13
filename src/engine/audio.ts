@@ -85,6 +85,9 @@ export class WarehouseAudioEngine {
   private tensionGain: GainNode | null = null;
   private tensionLevel = 0;
   private lastStingMs = 0;
+  private lastListenerMs = 0;
+  private readonly lastListenerPos = new THREE.Vector3(1e6, 1e6, 1e6);
+  private readonly lastListenerFwd = new THREE.Vector3(0, 0, -1);
 
   setMobileMode(mobile: boolean): void {
     this.isMobile = Boolean(mobile);
@@ -117,8 +120,22 @@ export class WarehouseAudioEngine {
 
   updateListener(camera: THREE.Camera): void {
     if (!this.ctx) return;
-    const l = this.ctx.listener;
+    const nowMs = performance.now();
+    if (nowMs - this.lastListenerMs < 33) return;
     this.fwdTmp.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    if (
+      this.lastListenerMs > 0 &&
+      this.lastListenerPos.distanceToSquared(camera.position) < 0.0001 &&
+      this.lastListenerFwd.dot(this.fwdTmp) > 0.9997
+    ) {
+      this.lastListenerMs = nowMs;
+      return;
+    }
+    this.lastListenerMs = nowMs;
+    this.lastListenerPos.copy(camera.position);
+    this.lastListenerFwd.copy(this.fwdTmp);
+
+    const l = this.ctx.listener;
     this.upTmp.set(0, 1, 0).applyQuaternion(camera.quaternion);
     const px = sanitizeAudioParam(camera.position.x, 0, -500, 500);
     const py = sanitizeAudioParam(camera.position.y, 1.65, -50, 150);

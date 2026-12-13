@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-12-13T12:45:54.378Z",
-  "totalBytes": 6602603,
+  "generatedAt": "2026-12-13T13:00:57.831Z",
+  "totalBytes": 5180601,
   "entries": [
     {
       "path": "audio/modern/dryfire.ogg",
@@ -8,39 +8,39 @@
     },
     {
       "path": "audio/modern/explosion_1.ogg",
-      "bytes": 16686
+      "bytes": 9204
     },
     {
       "path": "audio/modern/explosion_2.ogg",
-      "bytes": 13843
+      "bytes": 7547
     },
     {
       "path": "audio/modern/explosion_3.ogg",
-      "bytes": 12984
+      "bytes": 7134
     },
     {
       "path": "audio/modern/m4a1_shot_1.ogg",
-      "bytes": 22465
+      "bytes": 9213
     },
     {
       "path": "audio/modern/m4a1_shot_2.ogg",
-      "bytes": 23304
+      "bytes": 9261
     },
     {
       "path": "audio/modern/m4a1_shot_3.ogg",
-      "bytes": 21603
+      "bytes": 9171
     },
     {
       "path": "audio/modern/makarov_shot_1.ogg",
-      "bytes": 11604
+      "bytes": 5949
     },
     {
       "path": "audio/modern/makarov_shot_2.ogg",
-      "bytes": 11382
+      "bytes": 5898
     },
     {
       "path": "audio/modern/makarov_shot_3.ogg",
-      "bytes": 11259
+      "bytes": 5937
     },
     {
       "path": "audio/modern/rain_loop.ogg",
@@ -60,15 +60,15 @@
     },
     {
       "path": "audio/modern/shotgun_shot_1.ogg",
-      "bytes": 31149
+      "bytes": 10298
     },
     {
       "path": "audio/modern/shotgun_shot_2.ogg",
-      "bytes": 30814
+      "bytes": 10182
     },
     {
       "path": "audio/modern/shotgun_shot_3.ogg",
-      "bytes": 31017
+      "bytes": 10872
     },
     {
       "path": "audio/modern/thunder_1.ogg",
@@ -84,7 +84,7 @@
     },
     {
       "path": "audio/sfx/Fantozzi-SandL1.ogg",
-      "bytes": 10440
+      "bytes": 5741
     },
     {
       "path": "audio/sfx/Fantozzi-SandL2.ogg",
@@ -164,11 +164,11 @@
     },
     {
       "path": "audio/sfx/reload_rifle.ogg",
-      "bytes": 17553
+      "bytes": 9160
     },
     {
       "path": "audio/sfx/reload_smg.ogg",
-      "bytes": 18839
+      "bytes": 9670
     },
     {
       "path": "audio/sfx/shotgun_pump.ogg",
@@ -180,15 +180,15 @@
     },
     {
       "path": "audio/sfx/zombie_attack_12.ogg",
-      "bytes": 10247
+      "bytes": 7274
     },
     {
       "path": "audio/sfx/zombie_attack_15.ogg",
-      "bytes": 10721
+      "bytes": 7605
     },
     {
       "path": "audio/sfx/zombie_groan_1.ogg",
-      "bytes": 10465
+      "bytes": 7126
     },
     {
       "path": "audio/sfx/zombie_groan_2.ogg",
@@ -220,31 +220,31 @@
     },
     {
       "path": "characters/copzombie.glb",
-      "bytes": 922392
+      "bytes": 713648
     },
     {
       "path": "characters/parasite.glb",
-      "bytes": 284056
+      "bytes": 235216
     },
     {
       "path": "characters/pumpkinhulk.glb",
-      "bytes": 251384
+      "bytes": 175140
     },
     {
       "path": "characters/zombiegirl.glb",
-      "bytes": 285760
+      "bytes": 216908
     },
     {
       "path": "fonts/SWAMP_WITCH_README.txt",
       "bytes": 853
     },
     {
-      "path": "fonts/SwampWitch.ttf",
-      "bytes": 113772
+      "path": "fonts/SwampWitch.woff",
+      "bytes": 58480
     },
     {
       "path": "hdri/courtyard_night_1k.hdr",
-      "bytes": 407790
+      "bytes": 25685
     },
     {
       "path": "props/ammo_box.glb",
@@ -268,7 +268,7 @@
     },
     {
       "path": "props/chandelier.glb",
-      "bytes": 88916
+      "bytes": 83180
     },
     {
       "path": "props/concrete_road_barrier.glb",
@@ -276,7 +276,7 @@
     },
     {
       "path": "props/covered_car.glb",
-      "bytes": 89036
+      "bytes": 57932
     },
     {
       "path": "props/crowbar.glb",
@@ -284,7 +284,7 @@
     },
     {
       "path": "props/dead_tree.glb",
-      "bytes": 90316
+      "bytes": 45808
     },
     {
       "path": "props/fir_tree.glb",
@@ -296,7 +296,7 @@
     },
     {
       "path": "props/generator.glb",
-      "bytes": 143452
+      "bytes": 114208
     },
     {
       "path": "props/gothic_bed.glb",
@@ -304,11 +304,11 @@
     },
     {
       "path": "props/gothic_cabinet.glb",
-      "bytes": 84932
+      "bytes": 62064
     },
     {
       "path": "props/gothic_statue.glb",
-      "bytes": 194280
+      "bytes": 132524
     },
     {
       "path": "props/handsaw.glb",
@@ -316,7 +316,7 @@
     },
     {
       "path": "props/industrial_pipes.glb",
-      "bytes": 144588
+      "bytes": 114496
     },
     {
       "path": "props/industrial_shelf.glb",
@@ -328,7 +328,7 @@
     },
     {
       "path": "props/large_castle_door.glb",
-      "bytes": 100288
+      "bytes": 60868
     },
     {
       "path": "props/large_iron_gate.glb",
@@ -344,7 +344,7 @@
     },
     {
       "path": "props/shock_chair.glb",
-      "bytes": 81332
+      "bytes": 57828
     },
     {
       "path": "textures/blood_pool.webp",
@@ -500,15 +500,15 @@
     },
     {
       "path": "weapons/m4_animations.glb",
-      "bytes": 399780
+      "bytes": 361668
     },
     {
       "path": "weapons/makarov_pistol.glb",
-      "bytes": 259576
+      "bytes": 216900
     },
     {
       "path": "weapons/shotgun_model12.glb",
-      "bytes": 394616
+      "bytes": 350844
     }
   ]
 }

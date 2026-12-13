@@ -319,6 +319,8 @@ function addInstancedProp(
     }
     inst.instanceMatrix.needsUpdate = true;
     inst.computeBoundingSphere();
+    inst.updateMatrix();
+    inst.matrixAutoUpdate = false;
     group.add(inst);
   });
 }
@@ -382,7 +384,8 @@ export async function buildAsylumWorld(
   scene: THREE.Scene,
   sim: SimEngineHandle,
   assets: AssetStore,
-  bloodFx: BloodFxManager
+  bloodFx: BloodFxManager,
+  isMobileGpu = false
 ): Promise<AsylumWorldHandle> {
   sim.clear_colliders();
   sim.clear_barrels();
@@ -443,7 +446,8 @@ export async function buildAsylumWorld(
       }
     `,
   });
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(145, 24, 16), skyMat);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(88, 24, 16), skyMat);
+  skyDome.renderOrder = -1;
   skyDome.frustumCulled = false;
   scene.add(skyDome);
 
@@ -451,17 +455,20 @@ export async function buildAsylumWorld(
   const moonLight = new THREE.DirectionalLight(0x5c7596, 0.24);
   moonLight.position.set(-32, 46, 38);
   moonLight.castShadow = true;
-  moonLight.shadow.mapSize.set(1024, 1024);
+  moonLight.shadow.mapSize.set(isMobileGpu ? 512 : 1024, isMobileGpu ? 512 : 1024);
   moonLight.shadow.camera.near = 4;
   moonLight.shadow.camera.far = 165;
-  const dCam = 56;
+  const dCam = 38;
   moonLight.shadow.camera.left = -dCam;
   moonLight.shadow.camera.right = dCam;
   moonLight.shadow.camera.top = dCam;
   moonLight.shadow.camera.bottom = -dCam;
   moonLight.shadow.bias = -0.0004;
   moonLight.shadow.normalBias = 0.04;
+  moonLight.shadow.autoUpdate = false;
+  moonLight.shadow.needsUpdate = true;
   scene.add(moonLight);
+  scene.add(moonLight.target);
 
   const hemi = new THREE.HemisphereLight(0x3a526e, 0x12151a, 0.36);
   scene.add(hemi);
@@ -746,11 +753,16 @@ export async function buildAsylumWorld(
   addDecorBox(zArrival, ironFenceMat, -18.0, 3.85, 46.1, 27.6, 0.09, 0.09, false);
   addDecorBox(zArrival, ironFenceMat, 18.0, 3.85, 46.1, 27.6, 0.09, 0.09, false);
 
-  // Ajar iron gate wings swung wide open along driveway
-  const gateLeft = fitPropToGround(ironGateSrc, 3.9, -3.3, 46.1, 0.42);
-  zArrival.add(gateLeft);
-  const gateRight = fitPropToGround(ironGateSrc, 3.9, 3.3, 46.1, Math.PI - 0.36);
-  zArrival.add(gateRight);
+  // Ajar iron gate wings swung wide open along driveway (instanced)
+  addInstancedProp(
+    zArrival,
+    ironGateSrc,
+    [
+      { x: -3.3, z: 46.1, targetHeight: 3.9, rotY: 0.42 },
+      { x: 3.3, z: 46.1, targetHeight: 3.9, rotY: Math.PI - 0.36 },
+    ],
+    true
+  );
 
   // Stone arrival driveway curbs (x = +/-5.0, z = 47..74)
   addDecorBox(zArrival, stoneTrimMat, -5.0, 0.14, 60.5, 0.45, 0.28, 27.0, false, 2.4);
@@ -775,19 +787,33 @@ export async function buildAsylumWorld(
   flareTip.position.set(-4.1, 0.12, 57.6);
   zArrival.add(flareTip);
 
-  for (const [bx, bz, ry] of [
+  const arrivalBarriers: [number, number, number][] = [
     [-2.5, 51.0, 0.2],
     [4.4, 52.5, -0.35],
     [-4.8, 69.0, 0.1],
     [4.8, 69.0, -0.1],
-  ] as [number, number, number][]) {
-    zArrival.add(fitPropToGround(roadBarrierSrc, 1.05, bx, bz, ry));
+  ];
+  addInstancedProp(
+    zArrival,
+    roadBarrierSrc,
+    arrivalBarriers.map(([bx, bz, ry]) => ({ x: bx, z: bz, targetHeight: 1.05, rotY: ry })),
+    true
+  );
+  for (const [bx, bz] of arrivalBarriers) {
     sim.add_collider(bx - 1.0, 0, bz - 0.5, bx + 1.0, 1.05, bz + 0.5);
   }
 
-  // Gatehouse lanterns with warm glowing flame cores + halos
+  // Gatehouse lanterns with warm glowing flame cores + halos (instanced)
+  addInstancedProp(
+    zArrival,
+    lanternSrc,
+    [
+      { x: -3.9, z: 46.1, targetHeight: 0.68, rotY: 0, baseY: 4.68 },
+      { x: 3.9, z: 46.1, targetHeight: 0.68, rotY: 0, baseY: 4.68 },
+    ],
+    false
+  );
   for (const lx of [-3.9, 3.9]) {
-    zArrival.add(fitPropToGround(lanternSrc, 0.68, lx, 46.1, 0, 4.68, false));
     const h = addGlowHalo(zArrival, lx, 4.98, 46.1, 0xffa84c, 3.4, 0.78);
     flickeringHalos.push({ sprite: h, baseOpacity: 0.78, phase: lx });
   }
@@ -831,19 +857,32 @@ export async function buildAsylumWorld(
   bloodFx.placeStaticPool(0, 19.2, 1.85);
   bloodFx.placeBloodTrail(0, 18.8, 0.2, 12.2, 5);
 
-  // Smoking burning barrel stoves + fire halos for dramatic rim shadows
-  for (const [bx, bz, ry] of [
+  // Smoking burning barrel stoves + fire halos for dramatic rim shadows (instanced)
+  const stoveSpecs: [number, number, number][] = [
     [-9.5, 25.5, 0.4],
     [10.2, 19.0, -0.5],
-  ] as [number, number, number][]) {
-    zCourtyard.add(fitPropToGround(barrelStoveSrc, 1.15, bx, bz, ry));
+  ];
+  addInstancedProp(
+    zCourtyard,
+    barrelStoveSrc,
+    stoveSpecs.map(([bx, bz, ry]) => ({ x: bx, z: bz, targetHeight: 1.15, rotY: ry })),
+    true
+  );
+  for (const [bx, bz] of stoveSpecs) {
     sim.add_collider(bx - 0.6, 0, bz - 0.6, bx + 0.6, 1.15, bz + 0.6);
     const fireHalo = addGlowHalo(zCourtyard, bx, 1.28, bz, 0xff7b29, 2.8, 0.72);
     flickeringHalos.push({ sprite: fireHalo, baseOpacity: 0.72, phase: bx });
   }
-  zCourtyard.add(fitPropToGround(crateSrc, 1.1, 6.8, 29.0, 0.2));
+  addInstancedProp(
+    zCourtyard,
+    crateSrc,
+    [
+      { x: 6.8, z: 29.0, targetHeight: 1.1, rotY: 0.2 },
+      { x: -7.2, z: 15.0, targetHeight: 1.1, rotY: -0.3 },
+    ],
+    true
+  );
   sim.add_collider(6.0, 0, 28.2, 7.6, 1.1, 29.8);
-  zCourtyard.add(fitPropToGround(crateSrc, 1.1, -7.2, 15.0, -0.3));
   sim.add_collider(-8.0, 0, 14.2, -6.4, 1.1, 15.8);
 
   lightAnchors.push(
@@ -970,9 +1009,16 @@ export async function buildAsylumWorld(
   signMorgue.position.set(0, 4.02, -27.32);
   zFoyer.add(signMorgue);
 
-  zFoyer.add(fitPropToGround(gothicCabinetSrc, 2.2, -10.5, -3.5, 0.2, 0, false));
+  addInstancedProp(
+    zFoyer,
+    gothicCabinetSrc,
+    [
+      { x: -10.5, z: -3.5, targetHeight: 2.2, rotY: 0.2 },
+      { x: 10.5, z: -3.5, targetHeight: 2.2, rotY: -0.3 },
+    ],
+    false
+  );
   sim.add_collider(-11.4, 0, -4.3, -9.6, 2.2, -2.7);
-  zFoyer.add(fitPropToGround(gothicCabinetSrc, 2.2, 10.5, -3.5, -0.3, 0, false));
   sim.add_collider(9.6, 0, -4.3, 11.4, 2.2, -2.7);
   zFoyer.add(fitPropToGround(chandelierSrc, 1.6, 0, -11.0, 0.15, 2.55, false));
   const foyerHalo = addGlowHalo(zFoyer, 0, 3.1, -11.0, 0xffa850, 3.4, 0.65);
@@ -1003,13 +1049,25 @@ export async function buildAsylumWorld(
   addWall(zWardB, peelingWallMat, 32, 0, -4.5, 32.7, 4.2, 1.5, 2.5);
 
   // Isolation beds, creepy rocking chair, cabinets, grounded candelabra, hanging cage lamp
-  for (const [bx, bz, ry] of [
+  const wardBeds: [number, number, number][] = [
     [25.5, -24.5, 0],
     [37.0, -24.5, 0.12],
     [49.5, -24.0, -0.25],
     [27.0, -1.5, Math.PI],
-  ] as [number, number, number][]) {
-    zWardB.add(fitPropToGround(gothicBedSrc, 1.25, bx, bz, ry, 0.024));
+  ];
+  addInstancedProp(
+    zWardB,
+    gothicBedSrc,
+    wardBeds.map(([bx, bz, ry]) => ({
+      x: bx,
+      z: bz,
+      targetHeight: 1.25,
+      rotY: ry,
+      baseY: 0.024,
+    })),
+    true
+  );
+  for (const [bx, bz] of wardBeds) {
     sim.add_collider(bx - 1.1, 0, bz - 0.85, bx + 1.1, 1.25, bz + 0.85);
   }
   const rockingChair = fitPropToGround(rockingChairSrc, 1.12, 42.5, -1.8, -0.75, 0.024);
@@ -1123,13 +1181,19 @@ export async function buildAsylumWorld(
   addWall(zMorgue, darkBrickMat, -2.6, 3.8, -52.6, 2.6, 4.5, -51.4, 2.6, false);
   addWall(zMorgue, ceilMat, -16.5, 4.22, -51.4, 16.5, 4.52, -28.6, 3.2, false);
 
-  for (const [ax, az] of [
+  const morgueBeds: [number, number][] = [
     [-8.5, -39.0],
     [8.5, -39.0],
     [-8.5, -46.0],
     [8.5, -46.0],
-  ] as [number, number][]) {
-    zMorgue.add(fitPropToGround(gothicBedSrc, 1.18, ax, az, 0));
+  ];
+  addInstancedProp(
+    zMorgue,
+    gothicBedSrc,
+    morgueBeds.map(([ax, az]) => ({ x: ax, z: az, targetHeight: 1.18, rotY: 0 })),
+    true
+  );
+  for (const [ax, az] of morgueBeds) {
     sim.add_collider(ax - 1.1, 0, az - 0.85, ax + 1.1, 1.2, az + 0.85);
   }
   zMorgue.add(fitPropToGround(candleholdersSrc, 0.8, 0, -39.0, 0.5, 0, false));
@@ -1285,10 +1349,11 @@ export async function buildAsylumWorld(
   }
 
   // ============================================================================
-  // POOLED 3 POINT LIGHTS (dynamically reassigned with zero per-frame allocations)
+  // POOLED POINT LIGHTS (2 on Mobile GPU, 3 on Desktop; dynamically reassigned with zero allocations)
   // ============================================================================
+  const poolLightCount = isMobileGpu ? 2 : POOL_LIGHT_COUNT;
   const poolLights: THREE.PointLight[] = [];
-  for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
+  for (let i = 0; i < poolLightCount; i++) {
     const l = new THREE.PointLight(0xff9a44, 0, 16, 1.9);
     l.position.set(0, -40, 0);
     scene.add(l);
@@ -1554,7 +1619,7 @@ export async function buildAsylumWorld(
       for (const z of zones) z.group.visible = true;
       rainPoints.visible = true;
       dustPoints.visible = true;
-      for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
+      for (let i = 0; i < poolLights.length; i++) {
         const a = lightAnchors[i % lightAnchors.length];
         poolLights[i].position.set(a.x, a.y, a.z);
         poolLights[i].color.setHex(a.color);
@@ -1567,6 +1632,7 @@ export async function buildAsylumWorld(
   let lastLightRankX = 1e6;
   let lastLightRankZ = 1e6;
   let lastBrkMask = -1;
+  let shadowFrame = 0;
 
   const update = (
     dt: number,
@@ -1682,7 +1748,7 @@ export async function buildAsylumWorld(
     }
 
     // 6. Assign nearest active light anchors to pooled PointLights (re-rank only when player moves >0.35m)
-    const activeLightBudget = mobileFast ? 2 : POOL_LIGHT_COUNT;
+    const activeLightBudget = Math.min(poolLights.length, mobileFast ? 2 : POOL_LIGHT_COUNT);
     const moveLightDx = camPos.x - lastLightRankX;
     const moveLightDz = camPos.z - lastLightRankZ;
     if (moveLightDx * moveLightDx + moveLightDz * moveLightDz > 0.1225) {
@@ -1707,7 +1773,7 @@ export async function buildAsylumWorld(
     }
 
     const maxLightDistSq = mobileFast ? 34 * 34 : 54 * 54;
-    for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
+    for (let i = 0; i < poolLights.length; i++) {
       const slot = poolLights[i];
       const item = rankedAnchors[i];
       if (i >= activeLightBudget || !item || item.distSq > maxLightDistSq) {
@@ -1728,6 +1794,7 @@ export async function buildAsylumWorld(
     const indoors =
       (Math.abs(camPos.x) < 56 && camPos.z <= 2 && camPos.z >= -28) ||
       (Math.abs(camPos.x) < 17 && camPos.z < -28 && camPos.z >= -52);
+    skyDome.visible = !indoors;
 
     // Periodic cold blue-white outdoor sheet lightning illuminating the gothic asylum silhouette
     if (!indoors && elapsed >= nextLightningAt) {
@@ -1748,8 +1815,18 @@ export async function buildAsylumWorld(
     const targetMoon = indoors ? 0.015 : 0.36 + lightningBoost * 1.45;
     const targetHemi = indoors ? 0.035 : 0.19 + lightningBoost * 0.42;
     moonLight.intensity = THREE.MathUtils.lerp(moonLight.intensity, targetMoon, lightningBoost > 0.05 ? 0.6 : blend);
-    // Skip full-world 1024x1024 directional shadow render pass whenever inside sealed asylum corridors
-    moonLight.castShadow = allowOverheadShadows && !indoors && moonLight.intensity > 0.04;
+    // Skip full-world directional shadow render pass indoors, snap frustum around player outdoors & update every 2nd frame
+    const wantMoonShadow = allowOverheadShadows && !indoors && moonLight.intensity > 0.04;
+    moonLight.castShadow = wantMoonShadow;
+    if (wantMoonShadow) {
+      const snapX = Math.round(camPos.x * 0.5) * 2;
+      const snapZ = Math.round(camPos.z * 0.5) * 2;
+      moonLight.target.position.set(snapX, 0, snapZ);
+      moonLight.position.set(snapX - 32, 46, snapZ + 38);
+      if ((shadowFrame++ & 1) === 0) {
+        moonLight.shadow.needsUpdate = true;
+      }
+    }
     hemi.intensity = THREE.MathUtils.lerp(hemi.intensity, targetHemi, lightningBoost > 0.05 ? 0.6 : blend);
     scene.environmentIntensity = THREE.MathUtils.lerp(
       scene.environmentIntensity,

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { AssetStore } from '../engine/assets.ts';
+import type { SharedFxLight } from '../engine/fxLightPool.ts';
 import type { SimEngineHandle } from '../engine/wasmBridge.ts';
 
 interface PooledSprite {
@@ -121,7 +122,7 @@ export class ExplosionManager {
   private readonly barrelMaterials: THREE.MeshStandardMaterial[][] = [];
   private readonly barrelScorched = new Set<number>();
   private readonly grenadeVisuals: GrenadeVisual[] = [];
-  private readonly fxLight: THREE.PointLight;
+  private readonly fxLight: SharedFxLight;
   private elapsedClock = 0;
 
   private readonly blasts: PooledBlast[] = [];
@@ -144,17 +145,13 @@ export class ExplosionManager {
   private readonly tmpDummy = new THREE.Object3D();
   private readonly tmpTarget = new THREE.Vector3();
 
-  private constructor(scene: THREE.Scene) {
+  private constructor(scene: THREE.Scene, fxLight: SharedFxLight) {
+    this.fxLight = fxLight;
     const fireTex = createNoiseCloudTexture(true);
     const smokeTex = createNoiseCloudTexture(false);
     const scorchTex = createScorchTexture();
     const fuseHaloTex = createFuseHaloTexture();
     const shockGeo = new THREE.SphereGeometry(1, 16, 12);
-
-    // Pre-allocate 1 shared transient FX PointLight (replaces 5 permanent lights -> lighter PBR shaders!)
-    this.fxLight = new THREE.PointLight(0xff9b3a, 0, 32.0, 1.45);
-    this.fxLight.position.set(0, -50, 0);
-    scene.add(this.fxLight);
 
     for (let i = 0; i < MAX_BLASTS; i++) {
       const shockMat = new THREE.MeshBasicMaterial({
@@ -359,9 +356,10 @@ export class ExplosionManager {
   static async create(
     scene: THREE.Scene,
     assets: AssetStore,
-    barrelSpawns: [number, number, number][]
+    barrelSpawns: [number, number, number][],
+    fxLight: SharedFxLight
   ): Promise<ExplosionManager> {
-    const mgr = new ExplosionManager(scene);
+    const mgr = new ExplosionManager(scene, fxLight);
     const barrelSrc = await assets.loadProp('barrel_01.glb');
 
     for (const [x, y, z] of barrelSpawns) {
@@ -434,8 +432,6 @@ export class ExplosionManager {
     }
     this.scorchMesh.instanceMatrix.needsUpdate = true;
     this.scorchCursor = 0;
-    this.fxLight.intensity = 0;
-    this.fxLight.position.set(0, -50, 0);
     for (const g of this.grenadeVisuals) {
       g.group.visible = false;
       g.hasPrev = false;
@@ -757,19 +753,10 @@ export class ExplosionManager {
     }
 
     if (bestBlastIntensity > 0.05) {
-      this.fxLight.color.setHex(0xff9b3a);
-      this.fxLight.distance = 32.0;
-      this.fxLight.decay = 1.45;
-      this.fxLight.position.set(bestBlastX, bestBlastY, bestBlastZ);
-      this.fxLight.intensity = bestBlastIntensity;
+      this.fxLight.submit(30, bestBlastX, bestBlastY, bestBlastZ, 0xff9b3a, bestBlastIntensity, 32.0, 1.45);
     } else if (gCount > 0) {
-      this.fxLight.color.setHex(0xff2a1a);
-      this.fxLight.distance = 5.2;
-      this.fxLight.decay = 2.0;
-      this.fxLight.position.set(hottestX, hottestY, hottestZ);
-      this.fxLight.intensity = 0.4 + hottestPulse * (4.8 + (1.0 - hottestFuse) * 5.2);
-    } else {
-      this.fxLight.intensity = 0;
+      const fuseIntensity = 0.4 + hottestPulse * (4.8 + (1.0 - hottestFuse) * 5.2);
+      this.fxLight.submit(15, hottestX, hottestY, hottestZ, 0xff2a1a, fuseIntensity, 5.2, 2.0);
     }
 
     this.stepSpritePool(this.firePool, dt);

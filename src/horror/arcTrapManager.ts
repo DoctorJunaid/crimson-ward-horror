@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { SharedFxLight } from '../engine/fxLightPool.ts';
 import {
   ARC_TRAP_HIT_RADIUS,
   ARC_TRAP_RECHARGE_SEC,
@@ -80,10 +81,14 @@ function createAmberSparkTexture(): THREE.CanvasTexture {
 export class ArcTrapManager {
   private readonly relays: ArcRelayUnit[] = [];
   private readonly bolts: ActiveShockBolt[] = [];
-  private readonly burstLight: THREE.PointLight;
+  private readonly fxLight: SharedFxLight;
   private burstLightTimer = 0;
+  private burstLightX = 0;
+  private burstLightY = -40;
+  private burstLightZ = 0;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, fxLight: SharedFxLight) {
+    this.fxLight = fxLight;
     const steelMat = new THREE.MeshStandardMaterial({
       color: 0x26292d,
       roughness: 0.62,
@@ -231,10 +236,6 @@ export class ArcTrapManager {
       scene.add(line);
       this.bolts.push({ line, mat, pos, life: 0, maxLife: 0.45 });
     }
-
-    this.burstLight = new THREE.PointLight(0xffd482, 0, 18, 1.6);
-    this.burstLight.position.set(0, -40, 0);
-    scene.add(this.burstLight);
   }
 
   reset(): void {
@@ -247,7 +248,6 @@ export class ArcTrapManager {
       b.line.visible = false;
     }
     this.burstLightTimer = 0;
-    this.burstLight.intensity = 0;
   }
 
   /**
@@ -287,8 +287,9 @@ export class ArcTrapManager {
 
     best.unit.cooldown = ARC_TRAP_RECHARGE_SEC;
     best.unit.flashTimer = 0.55;
-    this.burstLight.position.set(best.unit.spec.x, best.unit.spec.y + 0.65, best.unit.spec.z);
-    this.burstLight.intensity = 28.0;
+    this.burstLightX = best.unit.spec.x;
+    this.burstLightY = best.unit.spec.y + 0.65;
+    this.burstLightZ = best.unit.spec.z;
     this.burstLightTimer = 0.42;
     return best.unit.spec;
   }
@@ -344,13 +345,12 @@ export class ArcTrapManager {
     return n;
   }
 
-  update(dt: number, elapsed: number): void {
+  update(dt: number, elapsed: number, camX?: number, camZ?: number): void {
     if (this.burstLightTimer > 0) {
       this.burstLightTimer = Math.max(0, this.burstLightTimer - dt);
       const u = this.burstLightTimer / 0.42;
-      this.burstLight.intensity = 28.0 * u * u * (0.65 + 0.35 * Math.sin(elapsed * 90.0));
-    } else if (this.burstLight.intensity > 0) {
-      this.burstLight.intensity = 0;
+      const intensity = 28.0 * u * u * (0.65 + 0.35 * Math.sin(elapsed * 90.0));
+      this.fxLight.submit(20, this.burstLightX, this.burstLightY, this.burstLightZ, 0xffd482, intensity, 18, 1.6);
     }
 
     for (let i = 0; i < this.relays.length; i++) {
@@ -385,20 +385,28 @@ export class ArcTrapManager {
         const sc = 0.74 + pulse * 0.22;
         r.halo.scale.set(sc, sc, 1);
 
-        // Animated crackling micro-arc between the twin electrodes
-        r.idleArc.visible = true;
-        const y0 = r.spec.y + 0.52;
-        for (let s = 0; s < 6; s++) {
-          const u = s / 5;
-          const x = -0.13 + u * 0.26;
-          const arch = Math.sin(u * Math.PI);
-          const jitterY = Math.sin(elapsed * 44.0 + s * 4.7 + i) * 0.045 * arch;
-          const jitterZ = Math.cos(elapsed * 38.0 + s * 3.1 + i) * 0.035 * arch;
-          r.idleArcPos[s * 3] = x;
-          r.idleArcPos[s * 3 + 1] = y0 + 0.04 * arch + jitterY;
-          r.idleArcPos[s * 3 + 2] = jitterZ;
+        const farFromCam =
+          camX !== undefined &&
+          camZ !== undefined &&
+          (r.spec.x - camX) * (r.spec.x - camX) + (r.spec.z - camZ) * (r.spec.z - camZ) > 38 * 38;
+        if (farFromCam) {
+          r.idleArc.visible = false;
+        } else {
+          // Animated crackling micro-arc between the twin electrodes
+          r.idleArc.visible = true;
+          const y0 = r.spec.y + 0.52;
+          for (let s = 0; s < 6; s++) {
+            const u = s / 5;
+            const x = -0.13 + u * 0.26;
+            const arch = Math.sin(u * Math.PI);
+            const jitterY = Math.sin(elapsed * 44.0 + s * 4.7 + i) * 0.045 * arch;
+            const jitterZ = Math.cos(elapsed * 38.0 + s * 3.1 + i) * 0.035 * arch;
+            r.idleArcPos[s * 3] = x;
+            r.idleArcPos[s * 3 + 1] = y0 + 0.04 * arch + jitterY;
+            r.idleArcPos[s * 3 + 2] = jitterZ;
+          }
+          (r.idleArc.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
         }
-        (r.idleArc.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
       } else {
         // Recharging state: dim arterial crimson cooldown lamp
         const prog = 1 - r.cooldown / ARC_TRAP_RECHARGE_SEC;

@@ -38,21 +38,6 @@ const FRAGMENT_SHADER = /* glsl */ `
     return clamp((x * (a * x + b)) / (x * (c * x + d) + e), 0.0, 1.0);
   }
 
-  vec3 sampleBloom(vec2 uv, vec3 c0) {
-    vec2 s = uTexelSize * 2.4;
-    vec3 c1 = texture2D(tDiffuse, clamp(uv + vec2(-s.x, -s.y), 0.002, 0.998)).rgb;
-    vec3 c2 = texture2D(tDiffuse, clamp(uv + vec2( s.x, -s.y), 0.002, 0.998)).rgb;
-    vec3 c3 = texture2D(tDiffuse, clamp(uv + vec2(-s.x,  s.y), 0.002, 0.998)).rgb;
-    vec3 c4 = texture2D(tDiffuse, clamp(uv + vec2( s.x,  s.y), 0.002, 0.998)).rgb;
-    vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
-    vec3 bloom = c0 * max(0.0, dot(c0, lumaW) - 0.98)
-               + c1 * max(0.0, dot(c1, lumaW) - 0.98)
-               + c2 * max(0.0, dot(c2, lumaW) - 0.98)
-               + c3 * max(0.0, dot(c3, lumaW) - 0.98)
-               + c4 * max(0.0, dot(c4, lumaW) - 0.98);
-    return bloom * 0.16;
-  }
-
   float screenDroplets(vec2 uv, float edgeFactor) {
     if (uBloodDrops < 0.01) return 0.0;
     vec2 grid = vec2(14.0 * uAspect, 11.0);
@@ -85,13 +70,18 @@ const FRAGMENT_SHADER = /* glsl */ `
     float drop = screenDroplets(vUv, r2);
     vec2 refrUv = clamp(warpedUv + centered * drop * 0.018, 0.001, 0.999);
 
-    // Crisp subtle chromatic aberration (keeps center sight picture razor sharp)
+    // Crisp subtle chromatic aberration (skip extra taps when negligible)
     float caScale = 0.0007 * uDistortion * r2 + uShockwave * 0.0028 + uSuppression * 0.0020 * r2;
-    vec2 caOffset = centered * caScale;
-    float red = texture2D(tDiffuse, clamp(refrUv + caOffset, 0.001, 0.999)).r;
-    float green = texture2D(tDiffuse, refrUv).g;
-    float blue = texture2D(tDiffuse, clamp(refrUv - caOffset, 0.001, 0.999)).b;
-    vec3 hdr = vec3(red, green, blue);
+    vec3 hdr;
+    if (caScale < 0.00015) {
+      hdr = texture2D(tDiffuse, refrUv).rgb;
+    } else {
+      vec2 caOffset = centered * caScale;
+      float red = texture2D(tDiffuse, clamp(refrUv + caOffset, 0.001, 0.999)).r;
+      float green = texture2D(tDiffuse, refrUv).g;
+      float blue = texture2D(tDiffuse, clamp(refrUv - caOffset, 0.001, 0.999)).b;
+      hdr = vec3(red, green, blue);
+    }
 
     // Contrast-Adaptive Sharpening (CAS-style clamped unsharp restore to counteract bilinear warp blur)
     vec3 nTap = texture2D(tDiffuse, clamp(refrUv + vec2(0.0, uTexelSize.y), 0.001, 0.999)).rgb;
@@ -110,7 +100,14 @@ const FRAGMENT_SHADER = /* glsl */ `
       hdr = mix(hdr, blurred, 0.45 * uSuppression);
     }
 
-    hdr += sampleBloom(refrUv, hdr) * 0.22;
+    // Reuse already-fetched CAS taps for bright-pass bloom (saves 4 extra texture fetches per pixel)
+    vec3 lumaW = vec3(0.2126, 0.7152, 0.0722);
+    vec3 bloom = hdr * max(0.0, dot(hdr, lumaW) - 0.98)
+               + nTap * max(0.0, dot(nTap, lumaW) - 0.98)
+               + sTap * max(0.0, dot(sTap, lumaW) - 0.98)
+               + eTap * max(0.0, dot(eTap, lumaW) - 0.98)
+               + wTap * max(0.0, dot(wTap, lumaW) - 0.98);
+    hdr += bloom * (0.16 * 0.22);
     // Calibrated to match Fast preset ACESFilmic exposure without crushing shadows
     hdr *= (1.28 + uExposureSpike * 0.42);
 
@@ -156,7 +153,7 @@ export class BodycamPostPipeline {
   private readonly material: THREE.ShaderMaterial;
   private readonly _bufSize = new THREE.Vector2();
 
-  constructor(private readonly renderer: THREE.WebGLRenderer) {
+  constructor(private readonly renderer: THREE.WebGLRenderer, isMobileGpu = false) {
     renderer.getDrawingBufferSize(this._bufSize);
     const pw = Math.max(1, this._bufSize.x);
     const ph = Math.max(1, this._bufSize.y);
@@ -166,7 +163,7 @@ export class BodycamPostPipeline {
       minFilter: THREE.LinearFilter,
       magFilter: THREE.LinearFilter,
       depthBuffer: true,
-      samples: renderer.capabilities.isWebGL2 ? 4 : 0,
+      samples: isMobileGpu ? 0 : renderer.capabilities.isWebGL2 ? 2 : 0,
     });
 
     const geo = new THREE.PlaneGeometry(2, 2);
@@ -193,6 +190,13 @@ export class BodycamPostPipeline {
     const quad = new THREE.Mesh(geo, this.material);
     quad.frustumCulled = false;
     this.postScene.add(quad);
+  }
+
+  setMsaaSamples(samples: number): void {
+    const clamped = this.renderer.capabilities.isWebGL2 ? Math.max(0, Math.min(4, samples | 0)) : 0;
+    if (this.target.samples === clamped) return;
+    this.target.samples = clamped;
+    this.target.dispose();
   }
 
   resize(width: number, height: number, dpr: number): void {

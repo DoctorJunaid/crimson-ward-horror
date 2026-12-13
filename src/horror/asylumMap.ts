@@ -9,6 +9,7 @@ export class AsylumMap {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly overlayEl: HTMLElement;
   private open = false;
+  private lastDrawMs = 0;
 
   constructor() {
     this.overlayEl = document.getElementById('blueprint-overlay')!;
@@ -22,6 +23,7 @@ export class AsylumMap {
 
   setOpen(open: boolean): void {
     this.open = open;
+    if (open) this.lastDrawMs = 0;
     this.overlayEl.classList.toggle('hidden', !open);
   }
 
@@ -32,6 +34,9 @@ export class AsylumMap {
 
   render(playerX: number, playerZ: number, playerYaw: number, story: StoryManager): void {
     if (!this.open) return;
+    const now = performance.now();
+    if (this.lastDrawMs > 0 && now - this.lastDrawMs < 66) return;
+    this.lastDrawMs = now;
     const w = this.canvas.width;
     const h = this.canvas.height;
     const ctx = this.ctx;

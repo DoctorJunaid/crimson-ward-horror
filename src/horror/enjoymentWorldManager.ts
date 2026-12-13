@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { SharedFxLight } from '../engine/fxLightPool.ts';
 import { AsylumTrapsState } from '../core/asylumTraps.ts';
 import { OilSlicksState } from '../core/fireMechanics.ts';
 import { SafePuzzlesState } from '../core/safePuzzles.ts';
@@ -54,12 +55,19 @@ export class EnjoymentWorldManager {
   private readonly phantomGroup = new THREE.Group();
   private readonly phantomMat: THREE.MeshStandardMaterial;
 
-  // Endless Mode Emergency Supply Crate & 1 shared permanent dynamic light (0 shader recompiles!)
+  // Endless Mode Emergency Supply Crate & Shared Transient FX Light Arbiter
   private readonly supplyGroup = new THREE.Group();
-  private readonly dynamicLight: THREE.PointLight;
+  private readonly fxLight: SharedFxLight;
   private readonly supplyBeaconMat: THREE.MeshStandardMaterial;
 
-  constructor(scene: THREE.Scene, sim: SimEngineHandle) {
+  // Dirty-checking state caches to skip redundant per-frame updates
+  private lastBlackoutActive = false;
+  private readonly lastShutterStates: string[] = [];
+  private burnScanTimer = 0;
+  private burnSafetyTick = 0;
+
+  constructor(scene: THREE.Scene, sim: SimEngineHandle, fxLight: SharedFxLight) {
+    this.fxLight = fxLight;
     scene.add(this.root);
 
     const ironMat = new THREE.MeshStandardMaterial({
@@ -337,11 +345,6 @@ export class EnjoymentWorldManager {
     this.supplyGroup.add(crateBox, crateBandL, crateBandR, crateBeacon);
     this.supplyGroup.visible = false;
     this.root.add(this.supplyGroup);
-
-    // 1 shared permanent PointLight for burning oil, burning infected, or supply beacon (0 runtime compiles)
-    this.dynamicLight = new THREE.PointLight(0xff7426, 0, 12.5, 1.8);
-    this.dynamicLight.position.set(0, -40, 0);
-    this.root.add(this.dynamicLight);
   }
 
   private createFlameCluster(coneCount: number, spreadRadius: number): FlameCluster {
@@ -434,7 +437,13 @@ export class EnjoymentWorldManager {
     }
     this.phantomGroup.visible = false;
     this.supplyGroup.visible = false;
-    this.dynamicLight.intensity = 0;
+    this.lastBlackoutActive = false;
+    this.lastShutterStates.length = 0;
+    this.burnScanTimer = 0;
+  }
+
+  notifyIncendiaryFired(): void {
+    this.burnScanTimer = Math.max(this.burnScanTimer, 7.0);
   }
 
   syncLightShattered(index: number): void {
@@ -479,38 +488,49 @@ export class EnjoymentWorldManager {
       }
     }
 
-    // Animate security shutters & switch LEDs (also keep sim collider strictly matched to state)
+    // Animate security shutters & switch LEDs only when transitioning/state changes
     for (let i = 0; i < this.traps.shutters.length; i++) {
       const s = this.traps.shutters[i];
-      if (s.colliderId >= 0) {
-        sim.set_collider_enabled(s.colliderId, s.state === 'closed');
+      const targetY = 3.35 * (1 - s.closedRatio);
+      if (Math.abs(this.shutterGates[i].position.y - targetY) > 0.0005) {
+        this.shutterGates[i].position.y = targetY;
       }
-      this.shutterGates[i].position.y = 3.35 * (1 - s.closedRatio);
-      const ledMat = this.shutterSwitchLeds[i].material as THREE.MeshStandardMaterial;
-      if (s.state === 'closed') {
-        ledMat.color.setHex(0x9e1b20);
-        ledMat.emissive.setHex(0x9e1b20);
-      } else if (s.state === 'cooldown') {
-        ledMat.color.setHex(0x4b463d);
-        ledMat.emissive.setHex(0x22201c);
-      } else {
-        ledMat.color.setHex(0xc98a3b);
-        ledMat.emissive.setHex(0xc98a3b);
+      if (this.lastShutterStates[i] !== s.state) {
+        this.lastShutterStates[i] = s.state;
+        if (s.colliderId >= 0) {
+          sim.set_collider_enabled(s.colliderId, s.state === 'closed');
+        }
+        const ledMat = this.shutterSwitchLeds[i].material as THREE.MeshStandardMaterial;
+        if (s.state === 'closed') {
+          ledMat.color.setHex(0x9e1b20);
+          ledMat.emissive.setHex(0x9e1b20);
+        } else if (s.state === 'cooldown') {
+          ledMat.color.setHex(0x4b463d);
+          ledMat.emissive.setHex(0x22201c);
+        } else {
+          ledMat.color.setHex(0xc98a3b);
+          ledMat.emissive.setHex(0xc98a3b);
+        }
       }
     }
 
-    // Dim unbroken overhead fluorescent tubes during Blackout
-    for (let i = 0; i < this.traps.lights.length; i++) {
-      if (this.traps.lights[i].shattered) continue;
-      const m = this.lightTubes[i].material as THREE.MeshStandardMaterial;
-      m.emissiveIntensity = blackoutActive ? 0.08 : 1.55;
+    // Dim unbroken overhead fluorescent tubes only when blackout state toggles
+    if (blackoutActive !== this.lastBlackoutActive) {
+      this.lastBlackoutActive = blackoutActive;
+      for (let i = 0; i < this.traps.lights.length; i++) {
+        if (this.traps.lights[i].shattered) continue;
+        const m = this.lightTubes[i].material as THREE.MeshStandardMaterial;
+        m.emissiveIntensity = blackoutActive ? 0.08 : 1.55;
+      }
     }
 
-    // Animate opened safe doors swinging open smoothly
+    // Animate opened safe doors smoothly until settled
     for (let i = 0; i < this.safes.safes.length; i++) {
       const sf = this.safes.safes[i];
-      if (sf.opened) {
-        this.safeDoors[i].rotation.y += (-1.75 - this.safeDoors[i].rotation.y) * Math.min(1, dt * 6);
+      if (!sf.opened) continue;
+      const door = this.safeDoors[i];
+      if (Math.abs(-1.75 - door.rotation.y) > 0.002) {
+        door.rotation.y += (-1.75 - door.rotation.y) * Math.min(1, dt * 6);
         const m = this.safeLeds[i].material as THREE.MeshStandardMaterial;
         m.color.setHex(0x4f9b57);
         m.emissive.setHex(0x3a8242);
@@ -523,12 +543,15 @@ export class EnjoymentWorldManager {
     let lightY = -40;
     let lightZ = 0;
     let lightHex = 0xff7426;
+    let anyOilBurning = false;
 
     const burningOils = this.oils.update(dt);
     for (let i = 0; i < this.oils.slicks.length; i++) {
       const oil = this.oils.slicks[i];
       const fc = this.oilFlames[i];
       if (oil.burning) {
+        anyOilBurning = true;
+        this.burnScanTimer = Math.max(this.burnScanTimer, 7.0);
         fc.group.visible = true;
         const flick = 0.8 + Math.sin(elapsedSec * 24 + i * 2.1) * 0.22;
         const oilInt = 4.6 * flick * Math.min(1, oil.burnTimerSec / 2.0);
@@ -554,28 +577,35 @@ export class EnjoymentWorldManager {
     }
     void burningOils;
 
-    // Attach dynamic fire visuals to up to 2 burning infected (turning them into moving corridor torches!)
+    // Attach dynamic fire visuals to up to 2 burning infected (skip 64-bot scan when calm except 1-in-10 safety check)
+    if (this.burnScanTimer > 0) {
+      this.burnScanTimer = Math.max(0, this.burnScanTimer - dt);
+    }
+    this.burnSafetyTick = (this.burnSafetyTick + 1) % 10;
     let attachedFlames = 0;
-    const bCount = sim.bot_count();
-    for (let bi = 0; bi < bCount && attachedFlames < this.zombieFlames.length; bi++) {
-      if (sim.bot_state(bi) === 4) continue;
-      if (sim.bot_burning?.(bi)) {
-        const zf = this.zombieFlames[attachedFlames++];
-        const bx = sim.bot_x(bi);
-        const by = sim.bot_y(bi) + 0.72;
-        const bz = sim.bot_z(bi);
-        zf.group.visible = true;
-        zf.group.position.set(bx, by, bz);
-        const zInt = 3.4 + Math.sin(elapsedSec * 28 + bi) * 0.9;
-        if (zInt > lightIntensity) {
-          lightIntensity = zInt;
-          lightX = bx;
-          lightY = by + 0.45;
-          lightZ = bz;
-          lightHex = 0xff7426;
-        }
-        for (let c = 0; c < zf.cones.length; c++) {
-          zf.cones[c].scale.set(0.85, 0.7 + Math.sin(elapsedSec * 22 + c * 2) * 0.32, 0.85);
+    if (anyOilBurning || this.burnScanTimer > 0 || this.burnSafetyTick === 0) {
+      const bCount = sim.bot_count();
+      for (let bi = 0; bi < bCount && attachedFlames < this.zombieFlames.length; bi++) {
+        if (sim.bot_state(bi) === 4) continue;
+        if (sim.bot_burning?.(bi)) {
+          this.burnScanTimer = Math.max(this.burnScanTimer, 1.5);
+          const zf = this.zombieFlames[attachedFlames++];
+          const bx = sim.bot_x(bi);
+          const by = sim.bot_y(bi) + 0.72;
+          const bz = sim.bot_z(bi);
+          zf.group.visible = true;
+          zf.group.position.set(bx, by, bz);
+          const zInt = 3.4 + Math.sin(elapsedSec * 28 + bi) * 0.9;
+          if (zInt > lightIntensity) {
+            lightIntensity = zInt;
+            lightX = bx;
+            lightY = by + 0.45;
+            lightZ = bz;
+            lightHex = 0xff7426;
+          }
+          for (let c = 0; c < zf.cones.length; c++) {
+            zf.cones[c].scale.set(0.85, 0.7 + Math.sin(elapsedSec * 22 + c * 2) * 0.32, 0.85);
+          }
         }
       }
     }
@@ -617,10 +647,8 @@ export class EnjoymentWorldManager {
       this.supplyGroup.visible = false;
     }
 
-    this.dynamicLight.intensity = lightIntensity;
     if (lightIntensity > 0.01) {
-      this.dynamicLight.color.setHex(lightHex);
-      this.dynamicLight.position.set(lightX, lightY, lightZ);
+      this.fxLight.submit(10, lightX, lightY, lightZ, lightHex, lightIntensity, 12.5, 1.8);
     }
 
     // Step glass/spark shard physics

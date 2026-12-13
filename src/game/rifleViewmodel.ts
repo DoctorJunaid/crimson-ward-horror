@@ -645,8 +645,8 @@ export class RifleViewmodel {
   readonly rootPivot = new THREE.Group();
   readonly weaponGroup = new THREE.Group();
   readonly flashlight: THREE.SpotLight;
-  private readonly flashlightSpill: THREE.SpotLight;
-  private readonly vmFill: THREE.PointLight;
+  private readonly flashlightSpill: THREE.SpotLight | null = null;
+  private readonly vmFill: THREE.PointLight | null = null;
   readonly flashlightTarget = new THREE.Object3D();
   readonly muzzleLight: THREE.PointLight;
   readonly laserDot: THREE.Mesh;
@@ -750,7 +750,8 @@ export class RifleViewmodel {
     m4Asset: CharacterAsset | null,
     makarovGlb: CharacterAsset | null,
     shotgunGlb: CharacterAsset | null,
-    steelPbrMat: THREE.MeshStandardMaterial
+    steelPbrMat: THREE.MeshStandardMaterial,
+    isMobileGpu = false
   ) {
     this.rootPivot.add(this.weaponGroup);
     this.weaponGroup.add(this.rigMount);
@@ -954,10 +955,12 @@ export class RifleViewmodel {
     this.fragMesh.visible = false;
     leftHandJoint.add(this.fragMesh);
 
-    // Subtle tactical fill light so gloved hands, steel receivers, and walnut stock read crisply
-    this.vmFill = new THREE.PointLight(0xb8c6d4, 0.22, 1.8, 1.6);
-    this.vmFill.position.set(-0.14, 0.24, 0.14);
-    this.rootPivot.add(this.vmFill);
+    if (!isMobileGpu) {
+      // Subtle tactical fill light so gloved hands, steel receivers, and walnut stock read crisply on desktop
+      this.vmFill = new THREE.PointLight(0xb8c6d4, 0.22, 1.8, 1.6);
+      this.vmFill.position.set(-0.14, 0.24, 0.14);
+      this.rootPivot.add(this.vmFill);
+    }
 
     const muzzleLocal = new THREE.Vector3(0.065, -0.085, -0.66);
     const ejectionLocal = new THREE.Vector3(0.10, -0.075, -0.28);
@@ -968,7 +971,14 @@ export class RifleViewmodel {
 
     // Flashlight mounted at z = -0.44m (just ahead of hands/M4 receiver so it never blows out the gun,
     // while still sitting behind melee-range zombies at 0.7m..1.5m so their faces/chests are lit!)
-    this.flashlight = new THREE.SpotLight(0xfff1d2, 0, 44.0, Math.PI * 0.23, 0.64, 1.35);
+    this.flashlight = new THREE.SpotLight(
+      0xfff1d2,
+      0,
+      44.0,
+      isMobileGpu ? Math.PI * 0.27 : Math.PI * 0.23,
+      isMobileGpu ? 0.78 : 0.64,
+      1.35
+    );
     this.flashlight.visible = false;
     this.flashlight.position.set(0.08, -0.04, -0.44);
     this.flashlight.castShadow = true;
@@ -984,15 +994,18 @@ export class RifleViewmodel {
       }
     });
 
-    this.flashlightSpill = new THREE.SpotLight(0xb2c8e0, 0, 16.0, Math.PI * 0.36, 0.90, 1.50);
-    this.flashlightSpill.castShadow = false;
-    this.flashlightSpill.visible = false;
-    this.flashlightSpill.position.set(0.05, -0.04, -0.42);
-
     this.flashlightTarget.position.set(0, -0.04, -10);
-    this.rootPivot.add(this.flashlight, this.flashlightSpill, this.flashlightTarget);
+    this.rootPivot.add(this.flashlight, this.flashlightTarget);
     this.flashlight.target = this.flashlightTarget;
-    this.flashlightSpill.target = this.flashlightTarget;
+
+    if (!isMobileGpu) {
+      this.flashlightSpill = new THREE.SpotLight(0xb2c8e0, 0, 16.0, Math.PI * 0.36, 0.90, 1.50);
+      this.flashlightSpill.castShadow = false;
+      this.flashlightSpill.visible = false;
+      this.flashlightSpill.position.set(0.05, -0.04, -0.42);
+      this.rootPivot.add(this.flashlightSpill);
+      this.flashlightSpill.target = this.flashlightTarget;
+    }
 
     // Volumetric beam cone
     const coneGeo = new THREE.CylinderGeometry(0.03, 1.45, 9.0, 20, 1, true);
@@ -1091,7 +1104,11 @@ export class RifleViewmodel {
     this.shotgunLeftHandAnchor = anchor;
   }
 
-  static async create(scene: THREE.Scene, assets: AssetStore): Promise<RifleViewmodel> {
+  static async create(
+    scene: THREE.Scene,
+    assets: AssetStore,
+    isMobileGpu = false
+  ): Promise<RifleViewmodel> {
     // Await only the primary M4 rig before boot finishes; stream secondary weapon GLBs non-blocking
     const [steelPbrMat, m4Asset] = await Promise.all([
       assets.loadPbrMaterial('rusty_metal', 1, 1, {
@@ -1103,7 +1120,7 @@ export class RifleViewmodel {
       assets.loadGlbAsset('/assets/weapons/m4_animations.glb'),
     ]);
 
-    const vm = new RifleViewmodel(scene, m4Asset, null, null, steelPbrMat);
+    const vm = new RifleViewmodel(scene, m4Asset, null, null, steelPbrMat, isMobileGpu);
 
     // Background stream Makarov & Winchester Model 12 GLBs and hot-swap seamlessly on arrival
     void assets
@@ -1236,11 +1253,15 @@ export class RifleViewmodel {
   toggleFlashlight(force?: boolean): boolean {
     this.flashlightEnabled = typeof force === 'boolean' ? force : !this.flashlightEnabled;
     this.flashlight.visible = this.flashlightEnabled;
-    this.flashlightSpill.visible = this.flashlightEnabled;
+    if (this.flashlightSpill) {
+      this.flashlightSpill.visible = this.flashlightEnabled;
+      this.flashlightSpill.intensity = this.flashlightEnabled ? 11.0 * this.batteryScale : 0;
+    }
     this.beamMesh.visible = this.flashlightEnabled;
     this.flashlight.intensity = this.flashlightEnabled ? 36.0 * this.batteryScale : 0;
-    this.flashlightSpill.intensity = this.flashlightEnabled ? 11.0 * this.batteryScale : 0;
-    this.vmFill.intensity = this.flashlightEnabled ? 0.36 * Math.max(0.4, this.batteryScale) : 0.16;
+    if (this.vmFill) {
+      this.vmFill.intensity = this.flashlightEnabled ? 0.36 * Math.max(0.4, this.batteryScale) : 0.16;
+    }
     return this.flashlightEnabled;
   }
 
@@ -1290,9 +1311,9 @@ export class RifleViewmodel {
     this.batteryScale = Math.max(0, Math.min(1.2, scale));
     if (this.flashlightEnabled) {
       this.flashlight.intensity = 36.0 * this.batteryScale;
-      this.flashlightSpill.intensity = 11.0 * this.batteryScale;
-      this.vmFill.intensity = 0.36 * Math.max(0.4, this.batteryScale);
-    } else {
+      if (this.flashlightSpill) this.flashlightSpill.intensity = 11.0 * this.batteryScale;
+      if (this.vmFill) this.vmFill.intensity = 0.36 * Math.max(0.4, this.batteryScale);
+    } else if (this.vmFill) {
       this.vmFill.intensity = 0.16;
     }
   }
@@ -1317,9 +1338,11 @@ export class RifleViewmodel {
       this.fragMesh.visible = true;
       this.laserDot.visible = true;
       this.flashlight.visible = true;
-      this.flashlightSpill.visible = true;
       this.flashlight.intensity = 120;
-      this.flashlightSpill.intensity = 28;
+      if (this.flashlightSpill) {
+        this.flashlightSpill.visible = true;
+        this.flashlightSpill.intensity = 28;
+      }
     } else {
       this.applyVisualKind(this.activeKind);
       this.muzzleSprite.visible = false;
@@ -1582,8 +1605,10 @@ export class RifleViewmodel {
     let pz = adsState.pz + (params.kickback * 0.55 + this.recZ * 0.65) * kickScale;
 
     // Gentle gunmetal highlight during ADS so weapon details stay crisp instead of a black silhouette
-    const baseFill = this.flashlightEnabled ? 0.36 * Math.max(0.4, this.batteryScale) : 0.16;
-    this.vmFill.intensity = baseFill + adsState.vmFillBoost;
+    if (this.vmFill) {
+      const baseFill = this.flashlightEnabled ? 0.36 * Math.max(0.4, this.batteryScale) : 0.16;
+      this.vmFill.intensity = baseFill + adsState.vmFillBoost;
+    }
 
     if (this.dryFireTimer > 0) {
       const df = Math.sin((this.dryFireTimer / 0.14) * Math.PI);

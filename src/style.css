@@ -1,6 +1,6 @@
 @font-face {
   font-family: 'Swamp Witch';
-  src: url('/assets/fonts/SwampWitch.ttf') format('truetype');
+  src: url('/assets/fonts/SwampWitch.woff') format('woff');
   font-weight: 400;
   font-style: normal;
   font-display: swap;

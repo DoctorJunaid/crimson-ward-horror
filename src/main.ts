@@ -53,6 +53,7 @@ import { getWeaponProfile, type WeaponId } from './core/weaponProfiles.ts';
 import { AssetStore } from './engine/assets.ts';
 import { WarehouseAudioEngine } from './engine/audio.ts';
 import { BodycamPostPipeline } from './engine/bodycamPost.ts';
+import { SharedFxLight } from './engine/fxLightPool.ts';
 import { PRESET_CONFIGS, type GraphicsPreset } from './engine/presets.ts';
 import { createUnifiedRenderer } from './engine/renderer.ts';
 import { initWasmSimulation } from './engine/wasmBridge.ts';
@@ -128,18 +129,21 @@ async function boot(): Promise<void> {
 
   setBootProgress(0, 12, 'THREADING EVIDENCE REEL 04');
   const unified = await createUnifiedRenderer(canvas, settings.preset);
+  camera.far = unified.isMobileGpu ? 110 : 140;
+  camera.updateProjectionMatrix();
   let activePreset = PRESET_CONFIGS[settings.preset];
   const resGovernor = new AdaptiveResolutionGovernor({
-    minScale: unified.isMobileGpu ? 0.88 : 0.94,
-    slowFrameMs: 36.0,
-    fastFrameMs: 22.0,
-    downHoldSec: 2.5,
+    minScale: unified.isMobileGpu ? 0.68 : 0.74,
+    slowFrameMs: unified.isMobileGpu ? 24.0 : 25.0,
+    fastFrameMs: 17.2,
+    downHoldSec: 1.4,
+    upHoldSec: 2.5,
   });
 
   let glPost: BodycamPostPipeline | null = null;
   let gpuPost: WebGpuBodycamPostPipeline | null = null;
   if (unified.webglRenderer) {
-    glPost = new BodycamPostPipeline(unified.webglRenderer);
+    glPost = new BodycamPostPipeline(unified.webglRenderer, unified.isMobileGpu);
   } else if (unified.webgpuRenderer) {
     const { WebGpuBodycamPostPipeline: GpuPostCtor } = await import(
       './engine/webgpuBodycamPost.ts'
@@ -162,19 +166,20 @@ async function boot(): Promise<void> {
 
   setBootProgress(2, 46, 'UNSEALING ST. JUDE PERIMETER');
   const assets = new AssetStore(unified.maxAnisotropy);
+  const fxLight = new SharedFxLight(scene);
   const salvage = new SalvageManager(scene);
-  const arcTraps = new ArcTrapManager(scene);
+  const arcTraps = new ArcTrapManager(scene, fxLight);
   const [world, zombies, viewmodel] = await Promise.all([
-    buildAsylumWorld(scene, sim, assets, bloodFx),
+    buildAsylumWorld(scene, sim, assets, bloodFx, unified.isMobileGpu),
     ZombieManager.create(scene, assets),
-    RifleViewmodel.create(scene, assets),
+    RifleViewmodel.create(scene, assets, unified.isMobileGpu),
   ]);
-  const enjoyment = new EnjoymentWorldManager(scene, sim);
+  const enjoyment = new EnjoymentWorldManager(scene, sim, fxLight);
 
   setBootProgress(3, 72, 'RECOVERING WARD EVIDENCE');
   const [story, explosions] = await Promise.all([
     StoryManager.create(scene, assets, world.morgueDoorColliderId),
-    ExplosionManager.create(scene, assets, world.barrelSpawns),
+    ExplosionManager.create(scene, assets, world.barrelSpawns, fxLight),
   ]);
   zombies.syncWithSim(sim);
   const ballistics = new BallisticsFxManager(scene);
@@ -828,6 +833,7 @@ async function boot(): Promise<void> {
     bloodFx.resetRuntime();
     ballistics.reset();
     explosions.reset();
+    fxLight.reset();
     viewmodel.toggleFlashlight(true);
 
     prevGrenadeCount = sim.grenade_count();
@@ -893,6 +899,7 @@ async function boot(): Promise<void> {
     const w = Math.max(1, Math.round(canvas.clientWidth || window.innerWidth));
     const h = Math.max(1, Math.round(canvas.clientHeight || window.innerHeight));
     const dpr = unified.getPixelRatio();
+    glPost?.setMsaaSamples(unified.isMobileGpu ? 0 : preset === 'Photoreal' ? 4 : 2);
     glPost?.resize(w, h, dpr);
     gpuPost?.resize(w, h, dpr);
     viewmodel.setFlashlightQuality(activePreset.flashlightShadows, activePreset.shadowMapSize);
@@ -914,6 +921,9 @@ async function boot(): Promise<void> {
     }
 
     const kind = sim.weapon_kind() as WeaponId;
+    if (sim.last_shot_incendiary?.()) {
+      enjoyment.notifyIncendiaryFired();
+    }
     const liveSpreadRad = dynamicAim.getCurrentSpreadRad();
     dynamicAim.onShot(kind);
     audio.playGunshot(kind);
@@ -1939,6 +1949,15 @@ async function boot(): Promise<void> {
   };
 
   const tick = (nowMs: number) => {
+    if (document.hidden) {
+      prevMs = nowMs;
+      if (unified.isSoftwareGl) {
+        scheduleSoftwareNext(() => tick(performance.now()));
+      } else {
+        requestAnimationFrame(tick);
+      }
+      return;
+    }
     const rawDeltaSec = (nowMs - prevMs) / 1000;
     prevMs = nowMs;
     const step = computeFrameStep(rawDeltaSec, hitstopTimer, hitstopCooldown);
@@ -1967,11 +1986,10 @@ async function boot(): Promise<void> {
     const playingActive =
       (input.isLocked() || virtualPlaying) && !chapterOver && !journalOpen && !kitOpen && !activeSafeModal;
 
-    // Non-destructive adaptive resolution scaling: only trims excess supersampling on high-DPI (>1.25x) displays, never drops below native 1.0x
+    // Adaptive resolution scaling: gently scales render resolution under sustained GPU load on desktop & mobile
     if (
       playingActive &&
       !unified.isSoftwareGl &&
-      (window.devicePixelRatio || 1) > 1.25 &&
       resGovernor.sample(rawDeltaSec * 1000)
     ) {
       unified.setResolutionScale(resGovernor.getScale());
@@ -2358,6 +2376,10 @@ async function boot(): Promise<void> {
     });
 
     const mobileFast = (unified.isMobileGpu || settings.touchControls) && activePreset.id === 'Fast';
+    const camFwdX = -Math.sin(snap.camYaw);
+    const camFwdZ = -Math.cos(snap.camYaw);
+    const maxShadowCasters =
+      activePreset.id === 'Photoreal' ? 4 : activePreset.id === 'High' && !mobileFast ? 2 : 0;
 
     world.update(
       dt,
@@ -2374,6 +2396,7 @@ async function boot(): Promise<void> {
       setpieces.permanentBlackout,
       setpieces.getHoldoutDoorProgress()
     );
+    fxLight.beginFrame();
     const enjoyRes = enjoyment.update(
       dt,
       elapsedSec,
@@ -2403,11 +2426,14 @@ async function boot(): Promise<void> {
           audio.playZombieGroan(zx, zy, zz, kind, false);
         },
       },
-      mobileFast
+      mobileFast,
+      camFwdX,
+      camFwdZ,
+      maxShadowCasters
     );
 
     bloodFx.update(dt);
-    arcTraps.update(dt, elapsedSec);
+    arcTraps.update(dt, elapsedSec, snap.camX, snap.camZ);
     if (playingActive) {
       salvage.update(dt, elapsedSec, snap.camX, snap.camZ, (amount) => {
         crafting.addScrap(amount);
@@ -2424,6 +2450,7 @@ async function boot(): Promise<void> {
       },
     });
     explosions.update(sim, dt);
+    fxLight.commit();
 
     viewmodel.setVisible(showViewmodel);
     if (showViewmodel) {

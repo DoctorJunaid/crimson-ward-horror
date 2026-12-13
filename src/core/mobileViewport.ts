@@ -34,8 +34,8 @@ export function computeViewportMetrics(
 
   let effectiveDpr = Math.min(safeDpr, presetDprCap);
   if (isMobileFast) {
-    // Crisp HD mobile budget (~1.35M px, ~1550x870) while preventing 3x+ phone screens from over-shading 4K
-    const maxPixels = 1_350_000;
+    // Crisp HD mobile budget (~760K px) preventing 3x+ phone screens & tablets from over-shading
+    const maxPixels = 760_000;
     const rawPixels = cssWidth * cssHeight * effectiveDpr * effectiveDpr;
     if (rawPixels > maxPixels) {
       effectiveDpr = Math.sqrt(maxPixels / Math.max(1, cssWidth * cssHeight));

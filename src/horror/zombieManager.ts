@@ -321,6 +321,7 @@ export class ZombieManager {
   private readonly parasiteSkin: SkinVariant | null;
   private readonly bruteSkin: SkinVariant | null;
   private readonly shadowCandidates: { slot: ZombieSlot; distSq: number }[] = [];
+  private shadowCandidateCount = 0;
   private frameTick = 0;
 
   private constructor(
@@ -836,14 +837,18 @@ export class ZombieManager {
       onZombieFootstep?: (x: number, y: number, z: number, kind: number) => void;
       onZombieGroan?: (x: number, y: number, z: number, kind: number) => void;
     },
-    mobileFast = false
+    mobileFast = false,
+    camFwdX = 0,
+    camFwdZ = -1,
+    maxShadowCasters = 2
   ): void {
     const px = sim.cam_x();
     const pz = sim.cam_z();
     const count = Math.min(this.slots.length, sim.bot_count());
-    this.shadowCandidates.length = 0;
+    this.shadowCandidateCount = 0;
     this.frameTick = (this.frameTick + 1) & 1023;
     const maxVisibleDist = mobileFast ? 36.0 : 72.0;
+    const maxVisibleDistSq = maxVisibleDist * maxVisibleDist;
 
     for (let i = 0; i < count; i++) {
       const s = this.slots[i];
@@ -881,10 +886,9 @@ export class ZombieManager {
       const dx = bx - px;
       const dz = bz - pz;
       const distSq = dx * dx + dz * dz;
-      const dist = Math.sqrt(distSq);
 
-      // Cull zombies deep inside distant opaque fog (36m on mobile GPU Fast, 72m on desktop)
-      if (dist > maxVisibleDist) {
+      // Cull zombies deep inside distant opaque fog BEFORE computing sqrt (36m mobile Fast, 72m desktop)
+      if (distSq > maxVisibleDistSq) {
         s.root.visible = false;
         if (s.castingShadow) {
           s.castingShadow = false;
@@ -892,9 +896,16 @@ export class ZombieManager {
         }
         continue;
       }
+      const dist = Math.sqrt(distSq);
       s.root.visible = true;
-      if (!mobileFast && distSq <= 16.0 * 16.0) {
-        this.shadowCandidates.push({ slot: s, distSq });
+      if (!mobileFast && maxShadowCasters > 0 && distSq <= 16.0 * 16.0) {
+        const idx = this.shadowCandidateCount++;
+        if (idx < this.shadowCandidates.length) {
+          this.shadowCandidates[idx].slot = s;
+          this.shadowCandidates[idx].distSq = distSq;
+        } else {
+          this.shadowCandidates.push({ slot: s, distSq });
+        }
       } else if (s.castingShadow) {
         s.castingShadow = false;
         for (const m of s.meshes) m.castShadow = false;
@@ -929,18 +940,23 @@ export class ZombieManager {
       }
       s.wasAlive = alive;
 
-      // Distance-tiered animation LOD (tighter on mobile to slash skeletal CPU/GPU skinning cost)
-      const animStride = mobileFast
-        ? dist <= 13.0
-          ? 1
-          : dist <= 23.0
-            ? 2
-            : 4
-        : dist <= 24.0
-          ? 1
-          : dist <= 38.0
-            ? 2
-            : 4;
+      // Distance + frustum-aware animation LOD (slash skeletal CPU skinning cost when behind camera or far)
+      const behindCam = distSq > 25 && dx * camFwdX + dz * camFwdZ < -0.25 * dist;
+      const animStride = behindCam
+        ? mobileFast
+          ? 6
+          : 4
+        : mobileFast
+          ? dist <= 13.0
+            ? 1
+            : dist <= 23.0
+              ? 2
+              : 4
+          : dist <= 24.0
+            ? 1
+            : dist <= 38.0
+              ? 2
+              : 4;
       if (animStride === 1 || (this.frameTick + i) % animStride === 0) {
         const animOut = s.animator.update(dt * animStride, speed, alive, crippled);
         s.root.rotation.y = yaw + animOut.deathYawOffset;
@@ -1065,12 +1081,22 @@ export class ZombieManager {
       }
     }
 
-    // Keep at most 4 nearest zombies within 16m casting skinned shadows
-    if (this.shadowCandidates.length > 4) {
-      this.shadowCandidates.sort((a, b) => a.distSq - b.distSq);
-    }
-    for (let i = 0; i < this.shadowCandidates.length; i++) {
-      const wantShadow = i < 4;
+    // Keep at most maxShadowCasters nearest zombies within 16m casting skinned shadows (0 on Fast, 2 High, 4 Photoreal)
+    const candCount = this.shadowCandidateCount;
+    for (let i = 0; i < candCount; i++) {
+      let best = i;
+      for (let j = i + 1; j < candCount; j++) {
+        if (this.shadowCandidates[j].distSq < this.shadowCandidates[best].distSq) best = j;
+      }
+      if (best !== i) {
+        const tmpSlot = this.shadowCandidates[i].slot;
+        const tmpDist = this.shadowCandidates[i].distSq;
+        this.shadowCandidates[i].slot = this.shadowCandidates[best].slot;
+        this.shadowCandidates[i].distSq = this.shadowCandidates[best].distSq;
+        this.shadowCandidates[best].slot = tmpSlot;
+        this.shadowCandidates[best].distSq = tmpDist;
+      }
+      const wantShadow = i < maxShadowCasters;
       const s = this.shadowCandidates[i].slot;
       if (s.castingShadow !== wantShadow) {
         s.castingShadow = wantShadow;

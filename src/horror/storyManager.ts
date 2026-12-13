@@ -178,7 +178,6 @@ export class StoryManager {
   private readonly extractionBeacon: THREE.Group;
   private readonly extractionFlareBeam: THREE.Mesh;
   private readonly extractionFlareRing: THREE.Mesh;
-  private readonly extractionFlareLight: THREE.PointLight;
   private readonly morgueDoorColliderId: number;
 
   private constructor(
@@ -345,10 +344,6 @@ export class StoryManager {
     this.extractionFlareRing.position.y = 0.06;
     this.extractionBeacon.add(this.extractionFlareRing);
 
-    this.extractionFlareLight = new THREE.PointLight(0x4ae082, 7.5, 28, 1.5);
-    this.extractionFlareLight.position.y = 1.6;
-    this.extractionBeacon.add(this.extractionFlareLight);
-
     this.extractionBeacon.position.set(this.extractionPoint.x, 0, this.extractionPoint.z);
     this.extractionBeacon.visible = false;
     scene.add(this.extractionBeacon);
@@ -434,7 +429,6 @@ export class StoryManager {
       const ringSc = 0.92 + pulse * 0.24;
       this.extractionFlareRing.scale.set(ringSc, ringSc, 1);
       (this.extractionFlareRing.material as THREE.MeshBasicMaterial).opacity = 0.26 + pulse * 0.28;
-      this.extractionFlareLight.intensity = (6.0 + pulse * 3.2) * flareFlicker;
     }
 
     if (this.tapeTimer > 0) {
