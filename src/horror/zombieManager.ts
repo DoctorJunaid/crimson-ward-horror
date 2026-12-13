@@ -223,7 +223,66 @@ function findBoneBySub(root: THREE.Object3D, token: string): THREE.Bone | null {
   return found;
 }
 
-function buildSkinVariant(id: string, asset: CharacterAsset): SkinVariant {
+function findHipsPosition(root: THREE.Object3D): THREE.Vector3 | null {
+  const hips = findBoneBySub(root, 'hips');
+  return hips ? hips.position.clone() : null;
+}
+
+function collectNodeNames(root: THREE.Object3D): Set<string> {
+  const names = new Set<string>();
+  root.traverse((o) => {
+    if (o.name) {
+      names.add(o.name);
+      names.add(THREE.PropertyBinding.sanitizeNodeName(o.name));
+    }
+  });
+  return names;
+}
+
+function retargetMixamoClips(
+  srcClips: THREE.AnimationClip[],
+  srcHipsRest: THREE.Vector3 | null,
+  dstHipsRest: THREE.Vector3 | null,
+  targetScene: THREE.Object3D
+): THREE.AnimationClip[] {
+  const validNodes = collectNodeNames(targetScene);
+  const dx = srcHipsRest && dstHipsRest ? dstHipsRest.x - srcHipsRest.x : 0;
+  const dy = srcHipsRest && dstHipsRest ? dstHipsRest.y - srcHipsRest.y : 0;
+  const dz = srcHipsRest && dstHipsRest ? dstHipsRest.z - srcHipsRest.z : 0;
+  const hasOffset = Math.abs(dx) >= 0.01 || Math.abs(dy) >= 0.01 || Math.abs(dz) >= 0.01;
+
+  return srcClips.map((clip) => {
+    const cloned = clip.clone();
+    cloned.tracks = cloned.tracks.filter((track) => {
+      const parsed = THREE.PropertyBinding.parseTrackName(track.name);
+      if (!parsed.nodeName) return true;
+      return (
+        validNodes.has(parsed.nodeName) ||
+        validNodes.has(THREE.PropertyBinding.sanitizeNodeName(parsed.nodeName))
+      );
+    });
+    if (hasOffset) {
+      for (const track of cloned.tracks) {
+        if (track.name.toLowerCase().includes('hips') && track.name.endsWith('.position')) {
+          const vals = track.values;
+          for (let i = 0; i < vals.length; i += 3) {
+            vals[i] += dx;
+            vals[i + 1] += dy;
+            vals[i + 2] += dz;
+          }
+        }
+      }
+    }
+    return cloned;
+  });
+}
+
+function buildSkinVariant(
+  id: string,
+  asset: CharacterAsset,
+  sharedAnims?: THREE.AnimationClip[],
+  sharedHipsRest?: THREE.Vector3 | null
+): SkinVariant {
   const box = new THREE.Box3().setFromObject(asset.scene);
   const sz = new THREE.Vector3();
   box.getSize(sz);
@@ -233,10 +292,21 @@ function buildSkinVariant(id: string, asset: CharacterAsset): SkinVariant {
       baseMat = o.material;
     }
   });
+  const anims =
+    asset.animations.length > 0
+      ? asset.animations
+      : sharedAnims
+        ? retargetMixamoClips(
+            sharedAnims,
+            sharedHipsRest ?? null,
+            findHipsPosition(asset.scene),
+            asset.scene
+          )
+        : [];
   return {
     id,
     scene: asset.scene,
-    library: buildZombieClipLibrary(asset.animations),
+    library: buildZombieClipLibrary(anims),
     baseHeight: Math.max(0.2, sz.y || 1.8),
     baseMat,
   };
@@ -272,19 +342,26 @@ export class ZombieManager {
   }
 
   static async create(scene: THREE.Scene, assets: AssetStore): Promise<ZombieManager> {
-    const [baseAsset, copAsset, girlAsset, parasiteAsset, bruteAsset] = await Promise.all([
-      assets.loadCharacter('zombie.glb'),
-      assets.tryLoadCharacter('copzombie.glb'),
+    // copzombie.glb carries the single shared Mixamo animation library (~1.36 MB);
+    // zombiegirl, parasite, and pumpkinhulk are ultra-light skin-only GLBs (~245-279 KB each)!
+    const [copAsset, girlAsset, parasiteAsset, bruteAsset] = await Promise.all([
+      assets.loadCharacter('copzombie.glb'),
       assets.tryLoadCharacter('zombiegirl.glb'),
       assets.tryLoadCharacter('parasite.glb'),
       assets.tryLoadCharacter('pumpkinhulk.glb'),
     ]);
-
-    return new ZombieManager(scene, buildSkinVariant('zombie', baseAsset), {
-      cop: copAsset ? buildSkinVariant('copzombie', copAsset) : null,
-      girl: girlAsset ? buildSkinVariant('zombiegirl', girlAsset) : null,
-      parasite: parasiteAsset ? buildSkinVariant('parasite', parasiteAsset) : null,
-      brute: bruteAsset ? buildSkinVariant('pumpkinhulk', bruteAsset) : null,
+    const sharedAnims = copAsset.animations;
+    const sharedHipsRest = findHipsPosition(copAsset.scene);
+    const copSkin = buildSkinVariant('copzombie', copAsset);
+    return new ZombieManager(scene, copSkin, {
+      cop: copSkin,
+      girl: girlAsset ? buildSkinVariant('zombiegirl', girlAsset, sharedAnims, sharedHipsRest) : null,
+      parasite: parasiteAsset
+        ? buildSkinVariant('parasite', parasiteAsset, sharedAnims, sharedHipsRest)
+        : null,
+      brute: bruteAsset
+        ? buildSkinVariant('pumpkinhulk', bruteAsset, sharedAnims, sharedHipsRest)
+        : null,
     });
   }
 

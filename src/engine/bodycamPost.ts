@@ -154,12 +154,12 @@ export class BodycamPostPipeline {
   private readonly postScene = new THREE.Scene();
   private readonly postCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly material: THREE.ShaderMaterial;
+  private readonly _bufSize = new THREE.Vector2();
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
-    const size = new THREE.Vector2();
-    renderer.getDrawingBufferSize(size);
-    const pw = Math.max(1, size.x);
-    const ph = Math.max(1, size.y);
+    renderer.getDrawingBufferSize(this._bufSize);
+    const pw = Math.max(1, this._bufSize.x);
+    const ph = Math.max(1, this._bufSize.y);
 
     this.target = new THREE.WebGLRenderTarget(pw, ph, {
       type: THREE.HalfFloatType,
@@ -196,10 +196,9 @@ export class BodycamPostPipeline {
   }
 
   resize(width: number, height: number, dpr: number): void {
-    const size = new THREE.Vector2();
-    this.renderer.getDrawingBufferSize(size);
-    const pw = Math.max(1, size.x || Math.floor(width * dpr));
-    const ph = Math.max(1, size.y || Math.floor(height * dpr));
+    this.renderer.getDrawingBufferSize(this._bufSize);
+    const pw = Math.max(1, this._bufSize.x || Math.floor(width * dpr));
+    const ph = Math.max(1, this._bufSize.y || Math.floor(height * dpr));
     this.target.setSize(pw, ph);
     this.material.uniforms.uAspect.value = width / Math.max(1, height);
     (this.material.uniforms.uTexelSize.value as THREE.Vector2).set(1 / pw, 1 / ph);

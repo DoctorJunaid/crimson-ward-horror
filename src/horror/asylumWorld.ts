@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { AssetStore } from '../engine/assets.ts';
 import type { SimEngineHandle } from '../engine/wasmBridge.ts';
 import { BloodFxManager } from './bloodFx.ts';
@@ -44,7 +45,7 @@ export interface AsylumWorldHandle {
   getZoneName: (x: number, z: number) => string;
 }
 
-const POOL_LIGHT_COUNT = 4;
+const POOL_LIGHT_COUNT = 3;
 
 function ensureAoUv1(geo: THREE.BufferGeometry): void {
   if (geo.attributes.uv && !geo.attributes.uv1) {
@@ -97,9 +98,69 @@ function buildBoxMesh(
   m.position.set(x, y, z);
   m.castShadow = castShadow;
   m.receiveShadow = receiveShadow;
+  m.userData.mergeable = true;
   m.updateMatrix();
   m.matrixAutoUpdate = false;
   return m;
+}
+
+/**
+ * Merges direct child architectural BoxGeometry meshes inside a group by (material, castShadow),
+ * slashing ~150+ static wall/facade/cornice draw calls down to ~16 batched meshes.
+ */
+function mergeStaticBoxMeshes(group: THREE.Group): void {
+  const buckets = new Map<
+    string,
+    { mat: THREE.Material; castShadow: boolean; receiveShadow: boolean; meshes: THREE.Mesh[] }
+  >();
+  for (const child of group.children) {
+    if (
+      child instanceof THREE.Mesh &&
+      child.userData.mergeable === true &&
+      !Array.isArray(child.material) &&
+      child.geometry instanceof THREE.BoxGeometry
+    ) {
+      const key = `${child.material.uuid}_${child.castShadow ? 1 : 0}_${child.receiveShadow ? 1 : 0}`;
+      let b = buckets.get(key);
+      if (!b) {
+        b = {
+          mat: child.material,
+          castShadow: child.castShadow,
+          receiveShadow: child.receiveShadow,
+          meshes: [],
+        };
+        buckets.set(key, b);
+      }
+      b.meshes.push(child);
+    }
+  }
+
+  for (const bucket of buckets.values()) {
+    if (bucket.meshes.length < 2) continue;
+    const geos: THREE.BufferGeometry[] = [];
+    for (const mesh of bucket.meshes) {
+      mesh.updateMatrix();
+      const g = mesh.geometry.clone();
+      g.applyMatrix4(mesh.matrix);
+      geos.push(g);
+    }
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+    ensureAoUv1(merged);
+    merged.computeBoundingSphere();
+
+    for (const mesh of bucket.meshes) {
+      group.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    const batched = new THREE.Mesh(merged, bucket.mat);
+    batched.castShadow = bucket.castShadow;
+    batched.receiveShadow = bucket.receiveShadow;
+    batched.updateMatrix();
+    batched.matrixAutoUpdate = false;
+    group.add(batched);
+  }
 }
 
 function createDistressedSignMesh(title: string, subtitle: string, accentHex = '#8c1419'): THREE.Mesh {
@@ -1139,11 +1200,19 @@ export async function buildAsylumWorld(
   trimInst.matrixAutoUpdate = false;
   scene.add(trimInst);
 
+  // Merge static architectural boxes per group before freezing matrices (cuts ~140+ draw calls -> ~16)
+  mergeStaticBoxMeshes(perimeterGroup);
+  perimeterGroup.updateMatrixWorld(true);
+  perimeterGroup.traverse((obj) => {
+    if (obj !== perimeterGroup) obj.matrixAutoUpdate = false;
+  });
+
   // Freeze world matrices on static zone meshes (walls, floors, pillars, static props) to avoid
   // hundreds of redundant matrixWorld recomputations per frame while keeping animated props live.
   const animatedSet = new Set<THREE.Object3D>([morgueDoorGroup, rockingChair]);
   for (const h of flickeringHalos) animatedSet.add(h.sprite);
   for (const z of zones) {
+    mergeStaticBoxMeshes(z.group);
     z.group.updateMatrixWorld(true);
     z.group.traverse((obj) => {
       if (obj === z.group || animatedSet.has(obj)) return;
@@ -1158,7 +1227,7 @@ export async function buildAsylumWorld(
   }
 
   // ============================================================================
-  // POOLED 4 POINT LIGHTS (dynamically reassigned with zero per-frame allocations)
+  // POOLED 3 POINT LIGHTS (dynamically reassigned with zero per-frame allocations)
   // ============================================================================
   const poolLights: THREE.PointLight[] = [];
   for (let i = 0; i < POOL_LIGHT_COUNT; i++) {
@@ -1170,51 +1239,115 @@ export async function buildAsylumWorld(
   const rankedAnchors = lightAnchors.map((anchor) => ({ anchor, distSq: Infinity }));
 
   // ============================================================================
-  // FALLING RAIN PARTICLES (480 crisp moonlit rain streaks)
+  // GPU VERTEX-SHADER RAIN PARTICLES (0 CPU loops & 0 GPU buffer uploads per frame)
   // ============================================================================
   const rainCount = 480;
-  const rainPos = new Float32Array(rainCount * 3);
+  const rainSeeds = new Float32Array(rainCount * 3);
   for (let i = 0; i < rainCount; i++) {
-    rainPos[i * 3] = (Math.random() - 0.5) * 44;
-    rainPos[i * 3 + 1] = Math.random() * 14;
-    rainPos[i * 3 + 2] = (Math.random() - 0.5) * 44;
+    rainSeeds[i * 3] = Math.random() * 42.0;
+    rainSeeds[i * 3 + 1] = Math.random() * 14.0;
+    rainSeeds[i * 3 + 2] = Math.random() * 42.0;
   }
   const rainGeo = new THREE.BufferGeometry();
-  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos, 3));
-  const rainMat = new THREE.PointsMaterial({
-    map: createRainTexture(),
-    color: 0xb8cfe6,
-    size: 0.36,
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainSeeds, 3));
+  const rainMat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0.36,
     depthWrite: false,
+    uniforms: {
+      uTime: { value: 0 },
+      uCamPos: { value: new THREE.Vector3() },
+      uMap: { value: createRainTexture() },
+      uColor: { value: new THREE.Color(0xb8cfe6) },
+      uOpacity: { value: 0.36 },
+      uSize: { value: 0.36 },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+    },
+    vertexShader: `
+      uniform float uTime;
+      uniform vec3 uCamPos;
+      uniform float uSize;
+      uniform float uPixelRatio;
+      void main() {
+        float wx = mod(position.x - uTime * 1.4 - uCamPos.x + 21.0, 42.0) - 21.0 + uCamPos.x;
+        float wy = mod(position.y - uTime * 16.5, 14.0);
+        float wz = mod(position.z - uCamPos.z + 21.0, 42.0) - 21.0 + uCamPos.z;
+        vec4 mvPos = modelViewMatrix * vec4(wx, wy, wz, 1.0);
+        gl_Position = projectionMatrix * mvPos;
+        gl_PointSize = clamp((uSize * 320.0 * uPixelRatio) / max(-mvPos.z, 0.5), 1.0, 64.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      void main() {
+        vec4 tex = texture2D(uMap, gl_PointCoord);
+        float a = tex.a * uOpacity;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(tex.rgb * uColor, a);
+      }
+    `,
   });
   const rainPoints = new THREE.Points(rainGeo, rainMat);
   rainPoints.frustumCulled = false;
   scene.add(rainPoints);
 
   // ============================================================================
-  // FLOATING ASYLUM ASH & DUST MOTES (Evil Within tangible corridor air)
+  // GPU VERTEX-SHADER ASYLUM ASH & DUST MOTES (0 CPU loops per frame)
   // ============================================================================
   const dustCount = 240;
-  const dustPos = new Float32Array(dustCount * 3);
+  const dustSeeds = new Float32Array(dustCount * 3);
   const dustPhase = new Float32Array(dustCount);
   for (let i = 0; i < dustCount; i++) {
-    dustPos[i * 3] = (Math.random() - 0.5) * 20;
-    dustPos[i * 3 + 1] = 0.25 + Math.random() * 3.6;
-    dustPos[i * 3 + 2] = (Math.random() - 0.5) * 20;
+    dustSeeds[i * 3] = Math.random() * 20.0;
+    dustSeeds[i * 3 + 1] = Math.random() * 3.6;
+    dustSeeds[i * 3 + 2] = Math.random() * 20.0;
     dustPhase[i] = Math.random() * Math.PI * 2;
   }
   const dustGeo = new THREE.BufferGeometry();
-  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
-  const dustMat = new THREE.PointsMaterial({
-    map: createDustMoteTexture(),
-    color: 0xa8967c,
-    size: 0.028,
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustSeeds, 3));
+  dustGeo.setAttribute('aPhase', new THREE.BufferAttribute(dustPhase, 1));
+  const dustMat = new THREE.ShaderMaterial({
     transparent: true,
-    opacity: 0.22,
     depthWrite: false,
     blending: THREE.NormalBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uCamPos: { value: new THREE.Vector3() },
+      uMap: { value: createDustMoteTexture() },
+      uColor: { value: new THREE.Color(0xa8967c) },
+      uOpacity: { value: 0.22 },
+      uSize: { value: 0.032 },
+      uPixelRatio: { value: Math.min(window.devicePixelRatio || 1, 2) },
+    },
+    vertexShader: `
+      uniform float uTime;
+      uniform vec3 uCamPos;
+      uniform float uSize;
+      uniform float uPixelRatio;
+      attribute float aPhase;
+      void main() {
+        float ox = position.x + sin(uTime * 0.35 + aPhase) * 0.75;
+        float oy = 0.25 + mod(position.y + cos(uTime * 0.28 + aPhase * 1.3) * 0.45, 3.6);
+        float oz = position.z + cos(uTime * 0.32 + aPhase * 0.7) * 0.75;
+        float wx = mod(ox - uCamPos.x + 10.0, 20.0) - 10.0 + uCamPos.x;
+        float wz = mod(oz - uCamPos.z + 10.0, 20.0) - 10.0 + uCamPos.z;
+        vec4 mvPos = modelViewMatrix * vec4(wx, oy, wz, 1.0);
+        gl_Position = projectionMatrix * mvPos;
+        gl_PointSize = clamp((uSize * 320.0 * uPixelRatio) / max(-mvPos.z, 0.35), 1.0, 20.0);
+      }
+    `,
+    fragmentShader: `
+      uniform sampler2D uMap;
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      void main() {
+        vec4 tex = texture2D(uMap, gl_PointCoord);
+        float a = tex.a * uOpacity;
+        if (a < 0.01) discard;
+        gl_FragColor = vec4(tex.rgb * uColor, a);
+      }
+    `,
   });
   const dustPoints = new THREE.Points(dustGeo, dustMat);
   dustPoints.frustumCulled = false;
@@ -1373,7 +1506,6 @@ export async function buildAsylumWorld(
     }
   };
 
-  let particleFrame = 0;
   let lastLightRankX = 1e6;
   let lastLightRankZ = 1e6;
   let lastBrkMask = -1;
@@ -1418,13 +1550,35 @@ export async function buildAsylumWorld(
       ? 0.35 + Math.pow(0.5 + 0.5 * Math.sin(elapsed * 5.2), 2) * 1.55
       : 1.0;
 
-    // 1. Distance-based zone culling (36m on mobile GPU Fast vs 58m desktop)
-    const zoneCullPad = mobileFast ? 36 : 58;
-    for (const z of zones) {
-      const dx = camPos.x - z.centerX;
-      const dz = camPos.z - z.centerZ;
-      const maxD = zoneCullPad + z.radius;
-      z.group.visible = dx * dx + dz * dz <= maxD * maxD;
+    // 1. Zone-Adjacency Occlusion Culling (hides sealed asylum wings & far zones behind walls)
+    let visibleMask = 0;
+    if (camPos.z > 46) {
+      // Arrival Road -> Arrival + Courtyard + Foyer exterior facade
+      visibleMask = (1 << 0) | (1 << 1) | (1 << 2);
+    } else if (camPos.z > 2) {
+      // Courtyard Square -> Arrival + Courtyard + Foyer exterior facade
+      visibleMask = (1 << 0) | (1 << 1) | (1 << 2);
+    } else if (camPos.z < -28) {
+      // North Morgue & Genyard -> Morgue + Foyer
+      visibleMask = (1 << 2) | (1 << 5);
+    } else if (camPos.x > 16) {
+      // Isolation Ward B -> Ward B + Foyer (Foyer holds shared interior floor & entry)
+      visibleMask = (1 << 2) | (1 << 3);
+    } else if (camPos.x < -16) {
+      // Surgery Wing -> Surgery + Foyer
+      visibleMask = (1 << 2) | (1 << 4);
+    } else {
+      // St. Jude Foyer Hub -> Courtyard + Foyer + Wings + Morgue (+ Arrival if near south entrance)
+      visibleMask =
+        (camPos.z > -6 ? 1 << 0 : 0) |
+        (1 << 1) |
+        (1 << 2) |
+        (1 << 3) |
+        (1 << 4) |
+        (1 << 5);
+    }
+    for (let zi = 0; zi < zones.length; zi++) {
+      zones[zi].group.visible = (visibleMask & (1 << zi)) !== 0;
     }
 
     // 2. Swing open North Morgue door smoothly during 20s hydraulic holdout or once unlocked
@@ -1546,49 +1700,19 @@ export async function buildAsylumWorld(
     );
     nightFog.density = THREE.MathUtils.lerp(nightFog.density, indoors ? 0.026 : 0.020, blend);
 
-    particleFrame = (particleFrame + 1) & 1;
-    const runParticles = !mobileFast || particleFrame === 0;
-    const pDt = mobileFast ? dt * 2 : dt;
-
+    // GPU-driven rain & dust: update only 2 uniforms (0 CPU loops & 0 GPU buffer uploads!)
     rainPoints.visible = !indoors;
-    if (rainPoints.visible && runParticles) {
-      const attr = rainGeo.getAttribute('position') as THREE.BufferAttribute;
-      const arr = attr.array as Float32Array;
-      const activeRain = mobileFast ? Math.floor(rainCount * 0.45) : rainCount;
-      rainGeo.setDrawRange(0, activeRain);
-      for (let i = 0; i < activeRain; i++) {
-        const idx = i * 3;
-        arr[idx + 1] -= pDt * 16.5;
-        arr[idx] -= pDt * 1.4;
-        if (arr[idx + 1] < 0) {
-          arr[idx] = camPos.x + (Math.random() - 0.5) * 42;
-          arr[idx + 1] = 11 + Math.random() * 4;
-          arr[idx + 2] = camPos.z + (Math.random() - 0.5) * 42;
-        }
-      }
-      attr.needsUpdate = true;
+    if (rainPoints.visible) {
+      rainGeo.setDrawRange(0, mobileFast ? Math.floor(rainCount * 0.5) : rainCount);
+      rainMat.uniforms.uTime.value = elapsed;
+      (rainMat.uniforms.uCamPos.value as THREE.Vector3).copy(camPos);
     }
 
-    // Floating dust & ash motes inside corridors (subtle drift around camera)
     dustPoints.visible = indoors;
-    if (dustPoints.visible && runParticles) {
-      const dAttr = dustGeo.getAttribute('position') as THREE.BufferAttribute;
-      const dArr = dAttr.array as Float32Array;
-      const activeDust = mobileFast ? Math.floor(dustCount * 0.45) : dustCount;
-      dustGeo.setDrawRange(0, activeDust);
-      for (let i = 0; i < activeDust; i++) {
-        const idx = i * 3;
-        const ph = dustPhase[i];
-        dArr[idx] += Math.sin(elapsed * 0.35 + ph) * pDt * 0.09;
-        dArr[idx + 1] += Math.cos(elapsed * 0.28 + ph * 1.3) * pDt * 0.045;
-        dArr[idx + 2] += Math.cos(elapsed * 0.32 + ph * 0.7) * pDt * 0.09;
-        const rx = dArr[idx] - camPos.x;
-        const rz = dArr[idx + 2] - camPos.z;
-        if (rx > 10 || rx < -10) dArr[idx] = camPos.x + (Math.random() - 0.5) * 18;
-        if (rz > 10 || rz < -10) dArr[idx + 2] = camPos.z + (Math.random() - 0.5) * 18;
-        if (dArr[idx + 1] < 0.2 || dArr[idx + 1] > 3.9) dArr[idx + 1] = 0.35 + Math.random() * 3.3;
-      }
-      dAttr.needsUpdate = true;
+    if (dustPoints.visible) {
+      dustGeo.setDrawRange(0, mobileFast ? Math.floor(dustCount * 0.5) : dustCount);
+      dustMat.uniforms.uTime.value = elapsed;
+      (dustMat.uniforms.uCamPos.value as THREE.Vector3).copy(camPos);
     }
   };
 

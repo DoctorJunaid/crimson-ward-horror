@@ -126,7 +126,7 @@ async function boot(): Promise<void> {
   camera.rotation.order = 'YXZ';
   scene.add(camera);
 
-  setBootProgress(0, 12, 'INITIALIZING GRAPHICS BACKEND...');
+  setBootProgress(0, 12, 'THREADING EVIDENCE REEL 04');
   const unified = await createUnifiedRenderer(canvas, settings.preset);
   let activePreset = PRESET_CONFIGS[settings.preset];
   const resGovernor = new AdaptiveResolutionGovernor({
@@ -147,31 +147,37 @@ async function boot(): Promise<void> {
     gpuPost = new GpuPostCtor(unified.webgpuRenderer, scene, camera);
   }
 
-  setBootProgress(1, 28, 'LOADING RUST/WASM 128HZ SURVIVAL CORE...');
-  const wasmRes = await initWasmSimulation();
+  setBootProgress(1, 24, 'CALIBRATING BODYCAM OPTICS');
+  const [wasmRes, bloodFx] = await Promise.all([
+    initWasmSimulation(),
+    BloodFxManager.create(scene),
+  ]);
   if (!wasmRes.engine) {
-    bootStatus.textContent = `WASM CORE FAILED (${wasmRes.status.toUpperCase()})`;
+    bootStatus.textContent = `TAPE CORE ERROR (${wasmRes.status.toUpperCase()})`;
     return;
   }
   const sim = wasmRes.engine;
   const wasmMemory = wasmRes.memory;
   const feelDirector = new FeelDirector();
 
-  setBootProgress(2, 46, 'BUILDING 160M ST. JUDE ASYLUM COMPOUND...');
+  setBootProgress(2, 46, 'UNSEALING ST. JUDE PERIMETER');
   const assets = new AssetStore(unified.maxAnisotropy);
-  const bloodFx = await BloodFxManager.create(scene);
   const salvage = new SalvageManager(scene);
   const arcTraps = new ArcTrapManager(scene);
-  const world = await buildAsylumWorld(scene, sim, assets, bloodFx);
+  const [world, zombies, viewmodel] = await Promise.all([
+    buildAsylumWorld(scene, sim, assets, bloodFx),
+    ZombieManager.create(scene, assets),
+    RifleViewmodel.create(scene, assets),
+  ]);
   const enjoyment = new EnjoymentWorldManager(scene, sim);
-  const story = await StoryManager.create(scene, assets, world.morgueDoorColliderId);
 
-  setBootProgress(3, 70, 'SPAWNING INFECTED RIGS & BALLISTICS...');
-  const zombies = await ZombieManager.create(scene, assets);
+  setBootProgress(3, 72, 'RECOVERING WARD EVIDENCE');
+  const [story, explosions] = await Promise.all([
+    StoryManager.create(scene, assets, world.morgueDoorColliderId),
+    ExplosionManager.create(scene, assets, world.barrelSpawns),
+  ]);
   zombies.syncWithSim(sim);
-  const explosions = await ExplosionManager.create(scene, assets, world.barrelSpawns);
   const ballistics = new BallisticsFxManager(scene);
-  const viewmodel = await RifleViewmodel.create(scene, assets);
   scene.add(viewmodel.rootPivot);
   const audio = new WarehouseAudioEngine();
 
@@ -186,7 +192,7 @@ async function boot(): Promise<void> {
   const nextFrame = () => new Promise<void>((r) => requestAnimationFrame(() => r()));
 
   if (!unified.isSoftwareGl) {
-    setBootProgress(4, 84, 'PRE-COMPILING GPU SHADERS...');
+    setBootProgress(4, 84, 'DEVELOPING EXPOSURE PLATES');
     world.setWarmupVisible(true);
     zombies.setWarmupVisible(true);
     explosions.setWarmupVisible(true);
@@ -198,7 +204,7 @@ async function boot(): Promise<void> {
     await unified.precompile(scene, camera);
     glPost?.precompile();
 
-    setBootProgress(4, 93, 'WARMING TEXTURES & SHADOW BUFFERS...');
+    setBootProgress(4, 93, 'SYNCHRONIZING 02:14 SIGNAL');
     camera.position.set(0, 2.2, 56);
     camera.lookAt(0, 1.8, 10);
     for (let w = 0; w < 2; w++) {
@@ -222,7 +228,7 @@ async function boot(): Promise<void> {
     await nextFrame();
   }
 
-  setBootProgress(4, 100, 'SIGNAL LOCKED');
+  setBootProgress(4, 100, 'SIGNAL LOCKED — ST. JUDE GATE');
 
   // DOM References
   const deployScreen = document.getElementById('deploy-screen')!;

@@ -315,162 +315,149 @@ export class WarehouseAudioEngine {
         return null;
       }
     };
+
+    const delay = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+    const addToPool = (pool: AudioBuffer[], buf: AudioBuffer | null) => {
+      if (buf) {
+        pool.push(buf);
+        this.loadedSampleCount++;
+      }
+    };
+
+    // Tier 1: Critical combat, movement, and rain sounds decoded immediately for instant readiness
     const [
-      groan,
-      gun,
-      reloadRifle,
-      reloadSmg,
+      m4a1Primary,
+      makarovPrimary,
+      shotgunPrimary,
+      explosionPrimary,
+      reloadMagPrimary,
       shotgunPump,
-      stoneSteps,
-      sandSteps,
-      groans,
-      attacks,
-      pains,
-      fleshHits,
-      playerHurts,
-      rainLoop,
-      thunders,
-      m4a1Shots,
-      makarovShots,
-      shotgunShots,
-      explosions,
-      reloadMags,
       dryFire,
       weaponSwitch,
       shellInsert,
+      rainLoop,
+      stoneL1,
+      stoneR1,
+      groan1,
+      attack1,
+      flesh1,
+      hurt1,
     ] = await Promise.all([
-      tryDecode('/assets/audio/zombie_groan.mp3'),
-      tryDecode('/assets/audio/gunshot_single.mp3'),
-      tryDecode('/assets/audio/sfx/reload_rifle.ogg'),
-      tryDecode('/assets/audio/sfx/reload_smg.ogg'),
+      tryDecode('/assets/audio/modern/m4a1_shot_1.ogg'),
+      tryDecode('/assets/audio/modern/makarov_shot_1.ogg'),
+      tryDecode('/assets/audio/modern/shotgun_shot_1.ogg'),
+      tryDecode('/assets/audio/modern/explosion_1.ogg'),
+      tryDecode('/assets/audio/modern/reload_mag_1.ogg'),
       tryDecode('/assets/audio/sfx/shotgun_pump.ogg'),
-      Promise.all([
-        tryDecode('/assets/audio/sfx/Fantozzi-StoneL1.ogg'),
-        tryDecode('/assets/audio/sfx/Fantozzi-StoneR1.ogg'),
-        tryDecode('/assets/audio/sfx/Fantozzi-StoneL2.ogg'),
-        tryDecode('/assets/audio/sfx/Fantozzi-StoneR2.ogg'),
-        tryDecode('/assets/audio/sfx/Fantozzi-StoneL3.ogg'),
-        tryDecode('/assets/audio/sfx/Fantozzi-StoneR3.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/sfx/Fantozzi-SandL1.ogg'),
-        tryDecode('/assets/audio/sfx/Fantozzi-SandR1.ogg'),
-        tryDecode('/assets/audio/sfx/Fantozzi-SandL2.ogg'),
-        tryDecode('/assets/audio/sfx/Fantozzi-SandR2.ogg'),
-        tryDecode('/assets/audio/sfx/Fantozzi-SandL3.ogg'),
-        tryDecode('/assets/audio/sfx/Fantozzi-SandR3.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/sfx/zombie_groan_1.ogg'),
-        tryDecode('/assets/audio/sfx/zombie_groan_2.ogg'),
-        tryDecode('/assets/audio/sfx/zombie_groan_3.ogg'),
-        tryDecode('/assets/audio/sfx/zombie_groan_4.ogg'),
-        tryDecode('/assets/audio/sfx/zombie_groan_5.ogg'),
-        tryDecode('/assets/audio/sfx/zombie_groan_6.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/sfx/zombie_attack_10.ogg'),
-        tryDecode('/assets/audio/sfx/zombie_attack_12.ogg'),
-        tryDecode('/assets/audio/sfx/zombie_attack_15.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/sfx/zombie_pain_1.ogg'),
-        tryDecode('/assets/audio/sfx/zombie_pain_2.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/sfx/flesh_hit_1.ogg'),
-        tryDecode('/assets/audio/sfx/flesh_hit_2.ogg'),
-        tryDecode('/assets/audio/sfx/flesh_hit_3.ogg'),
-        tryDecode('/assets/audio/sfx/flesh_hit_4.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/sfx/player_hurt_1.ogg'),
-        tryDecode('/assets/audio/sfx/player_hurt_2.ogg'),
-        tryDecode('/assets/audio/sfx/player_hurt_3.ogg'),
-        tryDecode('/assets/audio/sfx/player_hurt_4.ogg'),
-      ]),
-      tryDecode('/assets/audio/modern/rain_loop.ogg'),
-      Promise.all([
-        tryDecode('/assets/audio/modern/thunder_1.ogg'),
-        tryDecode('/assets/audio/modern/thunder_2.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/modern/m4a1_shot_1.ogg'),
-        tryDecode('/assets/audio/modern/m4a1_shot_2.ogg'),
-        tryDecode('/assets/audio/modern/m4a1_shot_3.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/modern/makarov_shot_1.ogg'),
-        tryDecode('/assets/audio/modern/makarov_shot_2.ogg'),
-        tryDecode('/assets/audio/modern/makarov_shot_3.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/modern/shotgun_shot_1.ogg'),
-        tryDecode('/assets/audio/modern/shotgun_shot_2.ogg'),
-        tryDecode('/assets/audio/modern/shotgun_shot_3.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/modern/explosion_1.ogg'),
-        tryDecode('/assets/audio/modern/explosion_2.ogg'),
-        tryDecode('/assets/audio/modern/explosion_3.ogg'),
-      ]),
-      Promise.all([
-        tryDecode('/assets/audio/modern/reload_mag_1.ogg'),
-        tryDecode('/assets/audio/modern/reload_mag_2.ogg'),
-      ]),
       tryDecode('/assets/audio/modern/dryfire.ogg'),
       tryDecode('/assets/audio/modern/weapon_switch.ogg'),
       tryDecode('/assets/audio/modern/shell_insert.ogg'),
+      tryDecode('/assets/audio/modern/rain_loop.ogg'),
+      tryDecode('/assets/audio/sfx/Fantozzi-StoneL1.ogg'),
+      tryDecode('/assets/audio/sfx/Fantozzi-StoneR1.ogg'),
+      tryDecode('/assets/audio/sfx/zombie_groan_1.ogg'),
+      tryDecode('/assets/audio/sfx/zombie_attack_10.ogg'),
+      tryDecode('/assets/audio/sfx/flesh_hit_1.ogg'),
+      tryDecode('/assets/audio/sfx/player_hurt_1.ogg'),
     ]);
-    if (groan) this.zombieGroanBuffer = groan;
-    if (gun) this.gunshotSampleBuffer = gun;
-    if (reloadRifle) this.reloadRifleBuffer = reloadRifle;
-    if (reloadSmg) this.reloadSmgBuffer = reloadSmg;
-    if (shotgunPump) this.shotgunPumpBuffer = shotgunPump;
-    if (rainLoop) this.rainLoopBuffer = rainLoop;
-    if (dryFire) this.dryFireBuffer = dryFire;
-    if (weaponSwitch) this.weaponSwitchBuffer = weaponSwitch;
-    if (shellInsert) this.shellInsertBuffer = shellInsert;
-    this.stoneStepPool = stoneSteps.filter((b): b is AudioBuffer => b !== null);
-    this.sandStepPool = sandSteps.filter((b): b is AudioBuffer => b !== null);
-    this.zombieGroanPool = groans.filter((b): b is AudioBuffer => b !== null);
-    this.zombieAttackPool = attacks.filter((b): b is AudioBuffer => b !== null);
-    this.zombiePainPool = pains.filter((b): b is AudioBuffer => b !== null);
-    this.fleshHitPool = fleshHits.filter((b): b is AudioBuffer => b !== null);
-    this.playerHurtPool = playerHurts.filter((b): b is AudioBuffer => b !== null);
-    this.thunderPool = thunders.filter((b): b is AudioBuffer => b !== null);
-    this.m4a1ShotPool = m4a1Shots.filter((b): b is AudioBuffer => b !== null);
-    this.makarovShotPool = makarovShots.filter((b): b is AudioBuffer => b !== null);
-    this.shotgunShotPool = shotgunShots.filter((b): b is AudioBuffer => b !== null);
-    this.explosionPool = explosions.filter((b): b is AudioBuffer => b !== null);
-    this.reloadMagPool = reloadMags.filter((b): b is AudioBuffer => b !== null);
-    this.loadedSampleCount =
-      (groan ? 1 : 0) +
-      (gun ? 1 : 0) +
-      (reloadRifle ? 1 : 0) +
-      (reloadSmg ? 1 : 0) +
-      (shotgunPump ? 1 : 0) +
-      (rainLoop ? 1 : 0) +
-      (dryFire ? 1 : 0) +
-      (weaponSwitch ? 1 : 0) +
-      (shellInsert ? 1 : 0) +
-      this.stoneStepPool.length +
-      this.sandStepPool.length +
-      this.zombieGroanPool.length +
-      this.zombieAttackPool.length +
-      this.zombiePainPool.length +
-      this.fleshHitPool.length +
-      this.playerHurtPool.length +
-      this.thunderPool.length +
-      this.m4a1ShotPool.length +
-      this.makarovShotPool.length +
-      this.shotgunShotPool.length +
-      this.explosionPool.length +
-      this.reloadMagPool.length;
+
+    if (shotgunPump) { this.shotgunPumpBuffer = shotgunPump; this.loadedSampleCount++; }
+    if (dryFire) { this.dryFireBuffer = dryFire; this.loadedSampleCount++; }
+    if (weaponSwitch) { this.weaponSwitchBuffer = weaponSwitch; this.loadedSampleCount++; }
+    if (shellInsert) { this.shellInsertBuffer = shellInsert; this.loadedSampleCount++; }
+    if (rainLoop) { this.rainLoopBuffer = rainLoop; this.loadedSampleCount++; }
+    addToPool(this.m4a1ShotPool, m4a1Primary);
+    addToPool(this.makarovShotPool, makarovPrimary);
+    addToPool(this.shotgunShotPool, shotgunPrimary);
+    addToPool(this.explosionPool, explosionPrimary);
+    addToPool(this.reloadMagPool, reloadMagPrimary);
+    addToPool(this.stoneStepPool, stoneL1);
+    addToPool(this.stoneStepPool, stoneR1);
+    addToPool(this.zombieGroanPool, groan1);
+    addToPool(this.zombieAttackPool, attack1);
+    addToPool(this.fleshHitPool, flesh1);
+    addToPool(this.playerHurtPool, hurt1);
 
     // Crossfade into real stereo 48kHz rain recording as soon as decoded
     if (this.ambienceStarted && this.rainLoopBuffer) {
       this.startRealRainLoop();
+    }
+
+    // Tier 2: Staggered background batches (5 clips per 140ms) to eliminate main-thread decode spikes
+    const tier2Batches: Array<Array<() => Promise<void>>> = [
+      [
+        async () => addToPool(this.m4a1ShotPool, await tryDecode('/assets/audio/modern/m4a1_shot_2.ogg')),
+        async () => addToPool(this.m4a1ShotPool, await tryDecode('/assets/audio/modern/m4a1_shot_3.ogg')),
+        async () => addToPool(this.makarovShotPool, await tryDecode('/assets/audio/modern/makarov_shot_2.ogg')),
+        async () => addToPool(this.shotgunShotPool, await tryDecode('/assets/audio/modern/shotgun_shot_2.ogg')),
+        async () => addToPool(this.reloadMagPool, await tryDecode('/assets/audio/modern/reload_mag_2.ogg')),
+      ],
+      [
+        async () => addToPool(this.makarovShotPool, await tryDecode('/assets/audio/modern/makarov_shot_3.ogg')),
+        async () => addToPool(this.shotgunShotPool, await tryDecode('/assets/audio/modern/shotgun_shot_3.ogg')),
+        async () => addToPool(this.explosionPool, await tryDecode('/assets/audio/modern/explosion_2.ogg')),
+        async () => addToPool(this.explosionPool, await tryDecode('/assets/audio/modern/explosion_3.ogg')),
+        async () => addToPool(this.thunderPool, await tryDecode('/assets/audio/modern/thunder_1.ogg')),
+      ],
+      [
+        async () => addToPool(this.thunderPool, await tryDecode('/assets/audio/modern/thunder_2.ogg')),
+        async () => addToPool(this.zombieGroanPool, await tryDecode('/assets/audio/sfx/zombie_groan_2.ogg')),
+        async () => addToPool(this.zombieGroanPool, await tryDecode('/assets/audio/sfx/zombie_groan_3.ogg')),
+        async () => addToPool(this.zombieAttackPool, await tryDecode('/assets/audio/sfx/zombie_attack_12.ogg')),
+        async () => addToPool(this.zombiePainPool, await tryDecode('/assets/audio/sfx/zombie_pain_1.ogg')),
+      ],
+      [
+        async () => addToPool(this.zombieGroanPool, await tryDecode('/assets/audio/sfx/zombie_groan_4.ogg')),
+        async () => addToPool(this.zombieGroanPool, await tryDecode('/assets/audio/sfx/zombie_groan_5.ogg')),
+        async () => addToPool(this.zombieGroanPool, await tryDecode('/assets/audio/sfx/zombie_groan_6.ogg')),
+        async () => addToPool(this.zombieAttackPool, await tryDecode('/assets/audio/sfx/zombie_attack_15.ogg')),
+        async () => addToPool(this.zombiePainPool, await tryDecode('/assets/audio/sfx/zombie_pain_2.ogg')),
+      ],
+      [
+        async () => addToPool(this.fleshHitPool, await tryDecode('/assets/audio/sfx/flesh_hit_2.ogg')),
+        async () => addToPool(this.fleshHitPool, await tryDecode('/assets/audio/sfx/flesh_hit_3.ogg')),
+        async () => addToPool(this.fleshHitPool, await tryDecode('/assets/audio/sfx/flesh_hit_4.ogg')),
+        async () => addToPool(this.playerHurtPool, await tryDecode('/assets/audio/sfx/player_hurt_2.ogg')),
+        async () => addToPool(this.playerHurtPool, await tryDecode('/assets/audio/sfx/player_hurt_3.ogg')),
+      ],
+      [
+        async () => addToPool(this.playerHurtPool, await tryDecode('/assets/audio/sfx/player_hurt_4.ogg')),
+        async () => addToPool(this.stoneStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-StoneL2.ogg')),
+        async () => addToPool(this.stoneStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-StoneR2.ogg')),
+        async () => addToPool(this.stoneStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-StoneL3.ogg')),
+        async () => addToPool(this.stoneStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-StoneR3.ogg')),
+      ],
+      [
+        async () => addToPool(this.sandStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-SandL1.ogg')),
+        async () => addToPool(this.sandStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-SandR1.ogg')),
+        async () => addToPool(this.sandStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-SandL2.ogg')),
+        async () => addToPool(this.sandStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-SandR2.ogg')),
+        async () => addToPool(this.sandStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-SandL3.ogg')),
+      ],
+      [
+        async () => addToPool(this.sandStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-SandR3.ogg')),
+        async () => {
+          const b = await tryDecode('/assets/audio/zombie_groan.mp3');
+          if (b) { this.zombieGroanBuffer = b; this.loadedSampleCount++; }
+        },
+        async () => {
+          const b = await tryDecode('/assets/audio/gunshot_single.mp3');
+          if (b) { this.gunshotSampleBuffer = b; this.loadedSampleCount++; }
+        },
+        async () => {
+          const b = await tryDecode('/assets/audio/sfx/reload_rifle.ogg');
+          if (b) { this.reloadRifleBuffer = b; this.loadedSampleCount++; }
+        },
+        async () => {
+          const b = await tryDecode('/assets/audio/sfx/reload_smg.ogg');
+          if (b) { this.reloadSmgBuffer = b; this.loadedSampleCount++; }
+        },
+      ],
+    ];
+
+    for (const batch of tier2Batches) {
+      await delay(140);
+      await Promise.all(batch.map((fn) => fn()));
     }
   }
 

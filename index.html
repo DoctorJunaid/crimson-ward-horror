@@ -21,6 +21,7 @@
       property="og:description"
       content="First-person survival horror inside the abandoned St. Jude Psychiatric Compound."
     />
+    <link rel="preload" href="/assets/fonts/SwampWitch.ttf" as="font" type="font/ttf" crossorigin />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -35,71 +36,49 @@
     <div id="letterbox-top" class="letterbox-bar top"></div>
     <div id="letterbox-bottom" class="letterbox-bar bottom"></div>
 
-    <!-- The Evil Within-Inspired Psychological Horror Loading Screen -->
+    <!-- 1998 St. Jude Archival Film-Gate Boot Screen -->
     <div id="boot-screen" class="boot-overlay">
       <div class="boot-vignette" aria-hidden="true"></div>
       <div class="boot-grain" aria-hidden="true"></div>
+      <div class="boot-gate-marks" aria-hidden="true">
+        <span class="gate-corner tl"></span>
+        <span class="gate-corner tr"></span>
+        <span class="gate-corner bl"></span>
+        <span class="gate-corner br"></span>
+      </div>
+      <div class="boot-sprockets" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+      </div>
 
-      <div class="boot-stage">
-        <div class="boot-emblem-wrap" aria-hidden="true">
-          <svg class="boot-reel-svg" viewBox="0 0 120 120" width="94" height="94">
-            <defs>
-              <radialGradient id="reelGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stop-color="#8c1419" stop-opacity="0.34" />
-                <stop offset="100%" stop-color="#8c1419" stop-opacity="0" />
-              </radialGradient>
-            </defs>
-            <circle cx="60" cy="60" r="54" fill="url(#reelGlow)" />
-            <g class="reel-outer">
-              <circle cx="60" cy="60" r="46" fill="none" stroke="rgba(207,200,186,0.34)" stroke-width="1" />
-              <circle cx="60" cy="60" r="39" fill="none" stroke="rgba(140,20,25,0.45)" stroke-width="0.8" stroke-dasharray="6 4 2 4" />
-              <!-- Barbed-wire thorn notches around outer ward ring -->
-              <path
-                d="M60 8 L63 15 M60 112 L57 105 M8 60 L15 57 M112 60 L105 63 M23 23 L29 27 M97 97 L91 93 M97 23 L93 29 M23 97 L27 91"
-                stroke="rgba(207,200,186,0.52)"
-                stroke-width="1.2"
-                stroke-linecap="square"
-              />
-              <circle cx="60" cy="24" r="7" fill="none" stroke="rgba(207,200,186,0.28)" stroke-width="1" />
-              <circle cx="91" cy="78" r="7" fill="none" stroke="rgba(207,200,186,0.28)" stroke-width="1" />
-              <circle cx="29" cy="78" r="7" fill="none" stroke="rgba(207,200,186,0.28)" stroke-width="1" />
-            </g>
-            <g class="reel-inner">
-              <circle cx="60" cy="60" r="14" fill="none" stroke="rgba(184,36,36,0.85)" stroke-width="1.3" />
-              <line x1="60" y1="40" x2="60" y2="80" stroke="rgba(207,200,186,0.32)" stroke-width="0.9" />
-              <line x1="40" y1="60" x2="80" y2="60" stroke="rgba(207,200,186,0.32)" stroke-width="0.9" />
-            </g>
-            <circle cx="60" cy="60" r="3.2" fill="#b82424" />
-          </svg>
-        </div>
+      <div class="boot-frame">
+        <header class="boot-header mono">
+          <span>OCTOBER 31, 1998 &nbsp;&mdash;&nbsp; ST. JUDE PSYCHIATRIC COMPOUND</span>
+          <span class="boot-reel-stamp"><i class="boot-rec-pip" aria-hidden="true"></i>EVIDENCE REEL 04 &nbsp;&middot;&nbsp; 02:14 AM</span>
+        </header>
 
-        <div class="boot-archive-date">OCTOBER 31, 1998 &nbsp;&middot;&nbsp; ST. JUDE PSYCHIATRIC COMPOUND</div>
-        <h1 class="boot-title">CRIMSON WARD</h1>
+        <main class="boot-center">
+          <div class="boot-eyebrow mono">CASE ARCHIVE 1998-SJ</div>
+          <h1 class="boot-title">CRIMSON WARD</h1>
+          <div class="boot-chapter">Chapter I &mdash; The Signal at St. Jude’s</div>
 
-        <svg class="wire-divider boot-wire" viewBox="0 0 420 18" aria-hidden="true">
-          <line x1="0" y1="9" x2="420" y2="9" stroke="rgba(207,200,186,0.26)" stroke-width="1" />
-          <line x1="130" y1="9" x2="290" y2="9" stroke="rgba(184,36,36,0.75)" stroke-width="1.4" />
-          <path d="M92 5 L100 13 M98 5 L94 13 M210 3 L210 15 M204 6 L216 12 M320 5 L328 13 M326 5 L322 13" stroke="rgba(207,200,186,0.55)" stroke-width="1.1" />
-        </svg>
-
-        <div class="boot-chapter">Chapter I &mdash; The Signal at St. Jude’s</div>
-
-        <div class="boot-loader-block">
-          <div class="boot-status-row">
-            <span id="boot-status">ENTERING ARCHIVE</span>
-            <span id="boot-pct" class="mono">0%</span>
+          <div class="boot-dossier">
+            <div class="boot-dossier-label mono">FIELD NOTE</div>
+            <p id="boot-tip" class="boot-tip">
+              “Body shots barely slow the afflicted. Sever their knees to cripple them, or steady your breath for a calm cranial shot.”
+            </p>
           </div>
+        </main>
+
+        <footer class="boot-footer">
           <div class="boot-bar">
             <div id="boot-progress" class="boot-progress"></div>
           </div>
-          <p id="boot-tip" class="boot-tip">
-            “Body shots barely slow the afflicted. Sever their knees to cripple them, or steady your breath for a calm cranial shot.”
-          </p>
-        </div>
-
-        <div class="boot-advisory">
-          MATURE 18+ &nbsp;&middot;&nbsp; Contains visceral gore, psychological horror, sudden gunfire, and strobing flashlight illumination.
-        </div>
+          <div class="boot-footer-meta">
+            <span id="boot-status" class="boot-status mono">UNSEALING CASE ARCHIVE</span>
+            <span class="boot-advisory mono">MATURE 18+ &middot; Graphic horror, gunfire &amp; strobing light</span>
+            <span id="boot-pct" class="boot-pct mono">0%</span>
+          </div>
+        </footer>
       </div>
     </div>
 

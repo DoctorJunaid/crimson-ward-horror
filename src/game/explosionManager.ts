@@ -14,9 +14,12 @@ interface PooledSprite {
 }
 
 interface PooledBlast {
-  light: THREE.PointLight;
   shockMesh: THREE.Mesh;
   shockMat: THREE.MeshBasicMaterial;
+  x: number;
+  y: number;
+  z: number;
+  peakIntensity: number;
   age: number;
   radius: number;
   active: boolean;
@@ -118,7 +121,7 @@ export class ExplosionManager {
   private readonly barrelMaterials: THREE.MeshStandardMaterial[][] = [];
   private readonly barrelScorched = new Set<number>();
   private readonly grenadeVisuals: GrenadeVisual[] = [];
-  private readonly grenadeFuseLight: THREE.PointLight;
+  private readonly fxLight: THREE.PointLight;
   private elapsedClock = 0;
 
   private readonly blasts: PooledBlast[] = [];
@@ -148,12 +151,12 @@ export class ExplosionManager {
     const fuseHaloTex = createFuseHaloTexture();
     const shockGeo = new THREE.SphereGeometry(1, 16, 12);
 
-    // Pre-allocate 2 permanent explosion PointLights (never added/removed at runtime!)
-    for (let i = 0; i < MAX_BLASTS; i++) {
-      const light = new THREE.PointLight(0xff9b3a, 0, 32.0, 1.45);
-      light.position.set(0, -50, 0);
-      scene.add(light);
+    // Pre-allocate 1 shared transient FX PointLight (replaces 5 permanent lights -> lighter PBR shaders!)
+    this.fxLight = new THREE.PointLight(0xff9b3a, 0, 32.0, 1.45);
+    this.fxLight.position.set(0, -50, 0);
+    scene.add(this.fxLight);
 
+    for (let i = 0; i < MAX_BLASTS; i++) {
       const shockMat = new THREE.MeshBasicMaterial({
         color: 0xffd7a8,
         transparent: true,
@@ -167,9 +170,12 @@ export class ExplosionManager {
       scene.add(shockMesh);
 
       this.blasts.push({
-        light,
         shockMesh,
         shockMat,
+        x: 0,
+        y: -50,
+        z: 0,
+        peakIntensity: 220,
         age: 0,
         radius: 6,
         active: false,
@@ -348,10 +354,6 @@ export class ExplosionManager {
       });
     }
 
-    // Single permanent pooled PointLight for active grenade fuse illumination (0 runtime shader compiles)
-    this.grenadeFuseLight = new THREE.PointLight(0xff2a1a, 0, 5.2, 2.0);
-    this.grenadeFuseLight.position.set(0, -50, 0);
-    scene.add(this.grenadeFuseLight);
   }
 
   static async create(
@@ -432,8 +434,8 @@ export class ExplosionManager {
     }
     this.scorchMesh.instanceMatrix.needsUpdate = true;
     this.scorchCursor = 0;
-    this.grenadeFuseLight.intensity = 0;
-    this.grenadeFuseLight.position.set(0, -50, 0);
+    this.fxLight.intensity = 0;
+    this.fxLight.position.set(0, -50, 0);
     for (const g of this.grenadeVisuals) {
       g.group.visible = false;
       g.hasPrev = false;
@@ -448,8 +450,10 @@ export class ExplosionManager {
     blast.active = true;
     blast.age = 0;
     blast.radius = radius;
-    blast.light.position.set(x, y + 0.45, z);
-    blast.light.intensity = 220.0;
+    blast.x = x;
+    blast.y = y + 0.45;
+    blast.z = z;
+    blast.peakIntensity = 220.0;
     blast.shockMesh.position.set(x, y + 0.3, z);
     blast.shockMesh.scale.setScalar(0.4);
     blast.shockMat.opacity = 0.45;
@@ -535,8 +539,10 @@ export class ExplosionManager {
     blast.active = true;
     blast.age = 0.16;
     blast.radius = radius;
-    blast.light.position.set(x, y + 0.15, z);
-    blast.light.intensity = 95.0;
+    blast.x = x;
+    blast.y = y + 0.15;
+    blast.z = z;
+    blast.peakIntensity = 95.0;
     blast.shockMesh.position.set(x, y + 0.1, z);
     blast.shockMesh.scale.setScalar(0.25);
     blast.shockMat.opacity = 0.35;
@@ -724,14 +730,11 @@ export class ExplosionManager {
       }
     }
 
-    if (gCount > 0) {
-      this.grenadeFuseLight.position.set(hottestX, hottestY, hottestZ);
-      this.grenadeFuseLight.intensity = 0.4 + hottestPulse * (4.8 + (1.0 - hottestFuse) * 5.2);
-    } else {
-      this.grenadeFuseLight.intensity = 0;
-    }
-
-    // Update blast flash lights & shockwave rings
+    // Update shockwave rings and drive the single shared fxLight (brightest blast > hottest grenade fuse)
+    let bestBlastIntensity = 0;
+    let bestBlastX = 0;
+    let bestBlastY = -50;
+    let bestBlastZ = 0;
     for (let i = 0; i < MAX_BLASTS; i++) {
       const b = this.blasts[i];
       if (!b.active) continue;
@@ -739,13 +742,34 @@ export class ExplosionManager {
       const t = b.age / 0.38;
       if (t >= 1) {
         b.active = false;
-        b.light.intensity = 0;
         b.shockMesh.visible = false;
       } else {
-        b.light.intensity = 220.0 * Math.pow(1 - t, 3.2);
+        const curInt = b.peakIntensity * Math.pow(1 - t, 3.2);
+        if (curInt > bestBlastIntensity) {
+          bestBlastIntensity = curInt;
+          bestBlastX = b.x;
+          bestBlastY = b.y;
+          bestBlastZ = b.z;
+        }
         b.shockMesh.scale.setScalar(0.4 + t * b.radius * 1.1);
         b.shockMat.opacity = 0.42 * (1 - t);
       }
+    }
+
+    if (bestBlastIntensity > 0.05) {
+      this.fxLight.color.setHex(0xff9b3a);
+      this.fxLight.distance = 32.0;
+      this.fxLight.decay = 1.45;
+      this.fxLight.position.set(bestBlastX, bestBlastY, bestBlastZ);
+      this.fxLight.intensity = bestBlastIntensity;
+    } else if (gCount > 0) {
+      this.fxLight.color.setHex(0xff2a1a);
+      this.fxLight.distance = 5.2;
+      this.fxLight.decay = 2.0;
+      this.fxLight.position.set(hottestX, hottestY, hottestZ);
+      this.fxLight.intensity = 0.4 + hottestPulse * (4.8 + (1.0 - hottestFuse) * 5.2);
+    } else {
+      this.fxLight.intensity = 0;
     }
 
     this.stepSpritePool(this.firePool, dt);

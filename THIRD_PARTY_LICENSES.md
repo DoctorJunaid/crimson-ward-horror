@@ -90,3 +90,12 @@ All third-party visual and audio assets bundled in `public/assets/` are used und
   - **Author**: kindland (`https://opengameart.org/content/rain-and-thunders`)
   - **License**: **CC0 1.0 Universal (Public Domain)**
   - **Modifications**: Extracted two thunder swells with clean fades, low-pass warmth, and Ogg Vorbis (`q5`) encoding.
+
+## 5. Horror Display Typography (`public/assets/fonts/`)
+- **Swamp Witch Display Font (`public/assets/fonts/SwampWitch.ttf`)**:
+  - **Title**: Swamp Witch
+  - **Author**: **Chad Savage / Sinister Fonts** (`http://www.sinisterfonts.com`)
+  - **Source**: DaFont (`https://www.dafont.com/swamp-witch.font`)
+  - **License**: **100% Free** (personal & commercial use permitted per included `SWAMP_WITCH_README.txt`).
+  - **Usage**: Applied to major horror display titles (`CRIMSON WARD`, death/debrief headers, and `SUBJECT ZERO` boss title).
+

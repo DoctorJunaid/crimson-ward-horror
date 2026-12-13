@@ -1,15 +1,226 @@
 {
-  "source": "Poly Haven (CC0) + OSCAR CREATIVO Zombie (CC BY 4.0) + apoorvdarshan Audio (MIT)",
-  "generatedAt": "2026-12-13T09:36:45.914Z",
-  "totalBytes": 34527558,
+  "generatedAt": "2026-12-13T12:08:29.405Z",
+  "totalBytes": 13277586,
   "entries": [
-    {
-      "path": "audio/gunshot_auto.mp3",
-      "bytes": 53805
-    },
     {
       "path": "audio/gunshot_single.mp3",
       "bytes": 25005
+    },
+    {
+      "path": "audio/modern/dryfire.ogg",
+      "bytes": 9174
+    },
+    {
+      "path": "audio/modern/explosion_1.ogg",
+      "bytes": 16686
+    },
+    {
+      "path": "audio/modern/explosion_2.ogg",
+      "bytes": 13843
+    },
+    {
+      "path": "audio/modern/explosion_3.ogg",
+      "bytes": 12984
+    },
+    {
+      "path": "audio/modern/m4a1_shot_1.ogg",
+      "bytes": 22465
+    },
+    {
+      "path": "audio/modern/m4a1_shot_2.ogg",
+      "bytes": 23304
+    },
+    {
+      "path": "audio/modern/m4a1_shot_3.ogg",
+      "bytes": 21603
+    },
+    {
+      "path": "audio/modern/makarov_shot_1.ogg",
+      "bytes": 11604
+    },
+    {
+      "path": "audio/modern/makarov_shot_2.ogg",
+      "bytes": 11382
+    },
+    {
+      "path": "audio/modern/makarov_shot_3.ogg",
+      "bytes": 11259
+    },
+    {
+      "path": "audio/modern/rain_loop.ogg",
+      "bytes": 293303
+    },
+    {
+      "path": "audio/modern/reload_mag_1.ogg",
+      "bytes": 7176
+    },
+    {
+      "path": "audio/modern/reload_mag_2.ogg",
+      "bytes": 6813
+    },
+    {
+      "path": "audio/modern/shell_insert.ogg",
+      "bytes": 7388
+    },
+    {
+      "path": "audio/modern/shotgun_shot_1.ogg",
+      "bytes": 31149
+    },
+    {
+      "path": "audio/modern/shotgun_shot_2.ogg",
+      "bytes": 30814
+    },
+    {
+      "path": "audio/modern/shotgun_shot_3.ogg",
+      "bytes": 31017
+    },
+    {
+      "path": "audio/modern/thunder_1.ogg",
+      "bytes": 121135
+    },
+    {
+      "path": "audio/modern/thunder_2.ogg",
+      "bytes": 111682
+    },
+    {
+      "path": "audio/modern/weapon_switch.ogg",
+      "bytes": 9553
+    },
+    {
+      "path": "audio/sfx/Fantozzi-SandL1.ogg",
+      "bytes": 10440
+    },
+    {
+      "path": "audio/sfx/Fantozzi-SandL2.ogg",
+      "bytes": 8922
+    },
+    {
+      "path": "audio/sfx/Fantozzi-SandL3.ogg",
+      "bytes": 8246
+    },
+    {
+      "path": "audio/sfx/Fantozzi-SandR1.ogg",
+      "bytes": 9796
+    },
+    {
+      "path": "audio/sfx/Fantozzi-SandR2.ogg",
+      "bytes": 8716
+    },
+    {
+      "path": "audio/sfx/Fantozzi-SandR3.ogg",
+      "bytes": 8635
+    },
+    {
+      "path": "audio/sfx/Fantozzi-StoneL1.ogg",
+      "bytes": 8889
+    },
+    {
+      "path": "audio/sfx/Fantozzi-StoneL2.ogg",
+      "bytes": 8516
+    },
+    {
+      "path": "audio/sfx/Fantozzi-StoneL3.ogg",
+      "bytes": 8207
+    },
+    {
+      "path": "audio/sfx/Fantozzi-StoneR1.ogg",
+      "bytes": 8855
+    },
+    {
+      "path": "audio/sfx/Fantozzi-StoneR2.ogg",
+      "bytes": 8346
+    },
+    {
+      "path": "audio/sfx/Fantozzi-StoneR3.ogg",
+      "bytes": 8404
+    },
+    {
+      "path": "audio/sfx/flesh_hit_1.ogg",
+      "bytes": 6687
+    },
+    {
+      "path": "audio/sfx/flesh_hit_2.ogg",
+      "bytes": 6563
+    },
+    {
+      "path": "audio/sfx/flesh_hit_3.ogg",
+      "bytes": 7500
+    },
+    {
+      "path": "audio/sfx/flesh_hit_4.ogg",
+      "bytes": 6711
+    },
+    {
+      "path": "audio/sfx/player_hurt_1.ogg",
+      "bytes": 9404
+    },
+    {
+      "path": "audio/sfx/player_hurt_2.ogg",
+      "bytes": 9146
+    },
+    {
+      "path": "audio/sfx/player_hurt_3.ogg",
+      "bytes": 9231
+    },
+    {
+      "path": "audio/sfx/player_hurt_4.ogg",
+      "bytes": 9203
+    },
+    {
+      "path": "audio/sfx/reload_rifle.ogg",
+      "bytes": 17553
+    },
+    {
+      "path": "audio/sfx/reload_smg.ogg",
+      "bytes": 18839
+    },
+    {
+      "path": "audio/sfx/shotgun_pump.ogg",
+      "bytes": 8499
+    },
+    {
+      "path": "audio/sfx/zombie_attack_10.ogg",
+      "bytes": 9400
+    },
+    {
+      "path": "audio/sfx/zombie_attack_12.ogg",
+      "bytes": 10247
+    },
+    {
+      "path": "audio/sfx/zombie_attack_15.ogg",
+      "bytes": 10721
+    },
+    {
+      "path": "audio/sfx/zombie_groan_1.ogg",
+      "bytes": 10465
+    },
+    {
+      "path": "audio/sfx/zombie_groan_2.ogg",
+      "bytes": 9384
+    },
+    {
+      "path": "audio/sfx/zombie_groan_3.ogg",
+      "bytes": 8274
+    },
+    {
+      "path": "audio/sfx/zombie_groan_4.ogg",
+      "bytes": 9691
+    },
+    {
+      "path": "audio/sfx/zombie_groan_5.ogg",
+      "bytes": 7913
+    },
+    {
+      "path": "audio/sfx/zombie_groan_6.ogg",
+      "bytes": 7988
+    },
+    {
+      "path": "audio/sfx/zombie_pain_1.ogg",
+      "bytes": 9424
+    },
+    {
+      "path": "audio/sfx/zombie_pain_2.ogg",
+      "bytes": 9151
     },
     {
       "path": "audio/zombie_groan.mp3",
@@ -17,39 +228,39 @@
     },
     {
       "path": "characters/copzombie.glb",
-      "bytes": 2018064
+      "bytes": 1397008
     },
     {
       "path": "characters/parasite.glb",
-      "bytes": 2001564
+      "bytes": 284056
     },
     {
       "path": "characters/pumpkinhulk.glb",
-      "bytes": 1889220
-    },
-    {
-      "path": "characters/zombie.glb",
-      "bytes": 1268988
+      "bytes": 251384
     },
     {
       "path": "characters/zombiegirl.glb",
-      "bytes": 1894616
+      "bytes": 285760
     },
     {
-      "path": "hdri/burnt_warehouse_1k.hdr",
-      "bytes": 1827366
+      "path": "fonts/SWAMP_WITCH_README.txt",
+      "bytes": 853
+    },
+    {
+      "path": "fonts/SwampWitch.ttf",
+      "bytes": 113772
     },
     {
       "path": "hdri/courtyard_night_1k.hdr",
-      "bytes": 1636188
+      "bytes": 407790
     },
     {
       "path": "props/ammo_box.glb",
-      "bytes": 180604
+      "bytes": 85024
     },
     {
       "path": "props/barrel_01.glb",
-      "bytes": 388100
+      "bytes": 114348
     },
     {
       "path": "props/barrel_stove.glb",
@@ -57,23 +268,19 @@
     },
     {
       "path": "props/caged_hanging_light.glb",
-      "bytes": 477228
+      "bytes": 173192
     },
     {
       "path": "props/candleholders.glb",
-      "bytes": 582708
-    },
-    {
-      "path": "props/cardboard_box.glb",
-      "bytes": 271220
+      "bytes": 532464
     },
     {
       "path": "props/chandelier.glb",
-      "bytes": 265576
+      "bytes": 234964
     },
     {
       "path": "props/concrete_road_barrier.glb",
-      "bytes": 476420
+      "bytes": 109188
     },
     {
       "path": "props/covered_car.glb",
@@ -85,23 +292,19 @@
     },
     {
       "path": "props/dead_tree.glb",
-      "bytes": 263824
+      "bytes": 246660
     },
     {
       "path": "props/fir_tree.glb",
       "bytes": 117612
     },
     {
-      "path": "props/flood_lights.glb",
-      "bytes": 1197536
-    },
-    {
       "path": "props/fluorescent_light.glb",
-      "bytes": 183048
+      "bytes": 90252
     },
     {
       "path": "props/generator.glb",
-      "bytes": 548472
+      "bytes": 215932
     },
     {
       "path": "props/gothic_bed.glb",
@@ -113,7 +316,7 @@
     },
     {
       "path": "props/gothic_statue.glb",
-      "bytes": 346200
+      "bytes": 318688
     },
     {
       "path": "props/handsaw.glb",
@@ -121,15 +324,11 @@
     },
     {
       "path": "props/industrial_pipes.glb",
-      "bytes": 737884
+      "bytes": 224076
     },
     {
       "path": "props/industrial_shelf.glb",
-      "bytes": 357348
-    },
-    {
-      "path": "props/jerrycan.glb",
-      "bytes": 497892
+      "bytes": 66428
     },
     {
       "path": "props/lantern.glb",
@@ -137,7 +336,7 @@
     },
     {
       "path": "props/large_castle_door.glb",
-      "bytes": 189120
+      "bytes": 174748
     },
     {
       "path": "props/large_iron_gate.glb",
@@ -145,11 +344,7 @@
     },
     {
       "path": "props/old_military_crate.glb",
-      "bytes": 354344
-    },
-    {
-      "path": "props/old_tyre.glb",
-      "bytes": 411332
+      "bytes": 150844
     },
     {
       "path": "props/rocking_chair.glb",
@@ -157,47 +352,63 @@
     },
     {
       "path": "props/shock_chair.glb",
-      "bytes": 221756
+      "bytes": 208200
     },
     {
-      "path": "props/wet_floor_sign.glb",
-      "bytes": 115920
+      "path": "textures/blood_pool.webp",
+      "bytes": 10744
+    },
+    {
+      "path": "textures/blood_smear.webp",
+      "bytes": 107934
+    },
+    {
+      "path": "textures/blood_splatter.webp",
+      "bytes": 52866
     },
     {
       "path": "textures/brick_wall_001/arm.webp",
-      "bytes": 203132
+      "bytes": 53672
     },
     {
       "path": "textures/brick_wall_001/diff.webp",
-      "bytes": 671996
+      "bytes": 148330
     },
     {
       "path": "textures/brick_wall_001/nor_gl.webp",
-      "bytes": 1397250
+      "bytes": 223090
     },
     {
       "path": "textures/concrete_floor_worn_001/arm.webp",
-      "bytes": 357816
+      "bytes": 56948
     },
     {
       "path": "textures/concrete_floor_worn_001/diff.webp",
-      "bytes": 218828
+      "bytes": 37880
     },
     {
       "path": "textures/concrete_floor_worn_001/nor_gl.webp",
-      "bytes": 1163280
+      "bytes": 39064
+    },
+    {
+      "path": "textures/concrete_floor_worn_001/wet_arm.webp",
+      "bytes": 12454
+    },
+    {
+      "path": "textures/concrete_floor_worn_001/wet_diff.webp",
+      "bytes": 7270
     },
     {
       "path": "textures/concrete_wall_001/arm.webp",
-      "bytes": 214050
+      "bytes": 29378
     },
     {
       "path": "textures/concrete_wall_001/diff.webp",
-      "bytes": 132002
+      "bytes": 15956
     },
     {
       "path": "textures/concrete_wall_001/nor_gl.webp",
-      "bytes": 993454
+      "bytes": 113626
     },
     {
       "path": "textures/dark_brick_wall/arm.webp",
@@ -224,6 +435,14 @@
       "bytes": 41216
     },
     {
+      "path": "textures/dirty_tiles/wet_arm.webp",
+      "bytes": 10582
+    },
+    {
+      "path": "textures/dirty_tiles/wet_diff.webp",
+      "bytes": 8008
+    },
+    {
       "path": "textures/mossy_cobblestone/arm.webp",
       "bytes": 64956
     },
@@ -236,6 +455,14 @@
       "bytes": 295828
     },
     {
+      "path": "textures/mossy_cobblestone/wet_arm.webp",
+      "bytes": 21768
+    },
+    {
+      "path": "textures/mossy_cobblestone/wet_diff.webp",
+      "bytes": 65772
+    },
+    {
       "path": "textures/old_linoleum_flooring_01/arm.webp",
       "bytes": 21400
     },
@@ -246,6 +473,14 @@
     {
       "path": "textures/old_linoleum_flooring_01/nor_gl.webp",
       "bytes": 16340
+    },
+    {
+      "path": "textures/old_linoleum_flooring_01/wet_arm.webp",
+      "bytes": 6946
+    },
+    {
+      "path": "textures/old_linoleum_flooring_01/wet_diff.webp",
+      "bytes": 24596
     },
     {
       "path": "textures/peeling_painted_wall/arm.webp",
@@ -261,27 +496,27 @@
     },
     {
       "path": "textures/rusty_metal/arm.webp",
-      "bytes": 261046
+      "bytes": 45104
     },
     {
       "path": "textures/rusty_metal/diff.webp",
-      "bytes": 720570
+      "bytes": 127564
     },
     {
       "path": "textures/rusty_metal/nor_gl.webp",
-      "bytes": 670114
+      "bytes": 46122
     },
     {
       "path": "weapons/m4_animations.glb",
-      "bytes": 895800
+      "bytes": 575024
     },
     {
       "path": "weapons/makarov_pistol.glb",
-      "bytes": 904724
+      "bytes": 474632
     },
     {
       "path": "weapons/shotgun_model12.glb",
-      "bytes": 1555832
+      "bytes": 643004
     }
   ]
 }

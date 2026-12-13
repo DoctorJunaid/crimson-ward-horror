@@ -667,12 +667,13 @@ export class RifleViewmodel {
 
   // Slot 0 = M4 meshes inside rigged Main_j_049; Slot 1 = Makarov; Slot 2 = Model 12 Shotgun; Slot 3 = .357 Magnum
   private readonly m4WeaponMeshes: THREE.Object3D[] = [];
-  private readonly makarovGroup: THREE.Group;
-  private readonly makarovSlide: THREE.Group | null = null;
-  private readonly makarovLeftHandAnchor: THREE.Object3D | null = null;
-  private readonly shotgunGroup: THREE.Group;
-  private readonly shotgunPump: THREE.Group | null = null;
-  private readonly shotgunLeftHandAnchor: THREE.Object3D | null = null;
+  private readonly secondarySocket: THREE.Group;
+  private makarovGroup: THREE.Group;
+  private makarovSlide: THREE.Group | null = null;
+  private makarovLeftHandAnchor: THREE.Object3D | null = null;
+  private shotgunGroup: THREE.Group;
+  private shotgunPump: THREE.Group | null = null;
+  private shotgunLeftHandAnchor: THREE.Object3D | null = null;
   private readonly magnumGroup: THREE.Group;
   private readonly magnumCylinder: THREE.Group;
   private readonly magnumLeftHandAnchor: THREE.Object3D;
@@ -700,7 +701,7 @@ export class RifleViewmodel {
   private cylinderAngle = 0;
   private incendiaryFlash = false;
 
-  // Reusable scratch math objects for per-frame 2-bone left-arm IK (zero allocations)
+  // Reusable scratch math objects for per-frame 2-bone left-arm IK & shot transforms (zero allocations)
   private readonly _ikS = new THREE.Vector3();
   private readonly _ikE = new THREE.Vector3();
   private readonly _ikW = new THREE.Vector3();
@@ -708,6 +709,12 @@ export class RifleViewmodel {
   private readonly _ikDirST = new THREE.Vector3();
   private readonly _ikPole = new THREE.Vector3();
   private readonly _ikBend = new THREE.Vector3();
+  private readonly _muzzleScratch = new THREE.Vector3();
+  private readonly _ejPos = new THREE.Vector3();
+  private readonly _ejQuat = new THREE.Quaternion();
+  private readonly _ejRight = new THREE.Vector3();
+  private readonly _ejUp = new THREE.Vector3();
+  private readonly _ejFwd = new THREE.Vector3();
   private readonly _ikEDes = new THREE.Vector3();
   private readonly _ikV0 = new THREE.Vector3();
   private readonly _ikV1 = new THREE.Vector3();
@@ -836,6 +843,7 @@ export class RifleViewmodel {
       secondarySocket.position.set(0.34, -0.9, -0.66);
     }
     weaponAttachJoint.add(secondarySocket);
+    this.secondarySocket = secondarySocket;
 
     // Slot 1: Makarov 9x18 Pistol (licensed GLB if present, else detailed composite Makarov)
     if (makarovGlb) {
@@ -1049,8 +1057,43 @@ export class RifleViewmodel {
     }
   }
 
+  private attachMakarovGlb(makarovGlb: CharacterAsset): void {
+    const nextGroup = normalizeWeaponAttachment(makarovGlb.scene, 0.22, 0, 0);
+    const anchor = new THREE.Object3D();
+    anchor.position.set(-0.042, -0.072, 0.042);
+    nextGroup.add(anchor);
+    nextGroup.position.set(0, 0.002, 0.036);
+    nextGroup.visible = this.activeKind === 1;
+    nextGroup.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.castShadow = false;
+    });
+    this.secondarySocket.remove(this.makarovGroup);
+    this.secondarySocket.add(nextGroup);
+    this.makarovGroup = nextGroup;
+    this.makarovSlide = null;
+    this.makarovLeftHandAnchor = anchor;
+  }
+
+  private attachShotgunGlb(shotgunGlb: CharacterAsset): void {
+    const nextGroup = normalizeWeaponAttachment(shotgunGlb.scene, 0.92, 0, Math.PI);
+    const anchor = new THREE.Object3D();
+    anchor.position.set(-0.046, -0.046, -0.22);
+    nextGroup.add(anchor);
+    nextGroup.position.set(0, 0.012, -0.115);
+    nextGroup.visible = this.activeKind === 2;
+    nextGroup.traverse((o) => {
+      if (o instanceof THREE.Mesh) o.castShadow = false;
+    });
+    this.secondarySocket.remove(this.shotgunGroup);
+    this.secondarySocket.add(nextGroup);
+    this.shotgunGroup = nextGroup;
+    this.shotgunPump = null;
+    this.shotgunLeftHandAnchor = anchor;
+  }
+
   static async create(scene: THREE.Scene, assets: AssetStore): Promise<RifleViewmodel> {
-    const [steelPbrMat, m4Asset, makarovGlb, shotgunGlb] = await Promise.all([
+    // Await only the primary M4 rig before boot finishes; stream secondary weapon GLBs non-blocking
+    const [steelPbrMat, m4Asset] = await Promise.all([
       assets.loadPbrMaterial('rusty_metal', 1, 1, {
         color: 0x35393f,
         roughness: 0.42,
@@ -1058,11 +1101,25 @@ export class RifleViewmodel {
         normalScale: 0.65,
       }),
       assets.loadGlbAsset('/assets/weapons/m4_animations.glb'),
-      assets.loadGlbAsset('/assets/weapons/makarov_pistol.glb'),
-      assets.loadGlbAsset('/assets/weapons/shotgun_model12.glb'),
     ]);
 
-    return new RifleViewmodel(scene, m4Asset, makarovGlb, shotgunGlb, steelPbrMat);
+    const vm = new RifleViewmodel(scene, m4Asset, null, null, steelPbrMat);
+
+    // Background stream Makarov & Winchester Model 12 GLBs and hot-swap seamlessly on arrival
+    void assets
+      .loadGlbAsset('/assets/weapons/makarov_pistol.glb')
+      .then((glb) => {
+        if (glb) vm.attachMakarovGlb(glb);
+      })
+      .catch(() => {});
+    void assets
+      .loadGlbAsset('/assets/weapons/shotgun_model12.glb')
+      .then((glb) => {
+        if (glb) vm.attachShotgunGlb(glb);
+      })
+      .catch(() => {});
+
+    return vm;
   }
 
   private applyAnimCommand(cmd: ViewmodelAnimCommand | null): void {
@@ -1154,7 +1211,7 @@ export class RifleViewmodel {
     }
   }
 
-  getMuzzleWorldPosition(out = new THREE.Vector3()): THREE.Vector3 {
+  getMuzzleWorldPosition(out = this._muzzleScratch): THREE.Vector3 {
     this.muzzleAnchor.updateWorldMatrix(true, false);
     return this.muzzleAnchor.getWorldPosition(out);
   }
@@ -1166,15 +1223,13 @@ export class RifleViewmodel {
     forward: THREE.Vector3;
   } {
     this.ejectionAnchor.updateWorldMatrix(true, false);
-    const pos = new THREE.Vector3();
-    this.ejectionAnchor.getWorldPosition(pos);
-    const q = new THREE.Quaternion();
-    this.ejectionAnchor.getWorldQuaternion(q);
+    this.ejectionAnchor.getWorldPosition(this._ejPos);
+    this.ejectionAnchor.getWorldQuaternion(this._ejQuat);
     return {
-      pos,
-      right: new THREE.Vector3(1, 0, 0).applyQuaternion(q),
-      up: new THREE.Vector3(0, 1, 0).applyQuaternion(q),
-      forward: new THREE.Vector3(0, 0, -1).applyQuaternion(q),
+      pos: this._ejPos,
+      right: this._ejRight.set(1, 0, 0).applyQuaternion(this._ejQuat),
+      up: this._ejUp.set(0, 1, 0).applyQuaternion(this._ejQuat),
+      forward: this._ejFwd.set(0, 0, -1).applyQuaternion(this._ejQuat),
     };
   }
 

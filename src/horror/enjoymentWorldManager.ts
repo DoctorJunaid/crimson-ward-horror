@@ -18,7 +18,6 @@ interface ShardParticle {
 
 interface FlameCluster {
   group: THREE.Group;
-  light: THREE.PointLight;
   cones: THREE.Mesh[];
 }
 
@@ -55,9 +54,9 @@ export class EnjoymentWorldManager {
   private readonly phantomGroup = new THREE.Group();
   private readonly phantomMat: THREE.MeshStandardMaterial;
 
-  // Endless Mode Emergency Supply Crate
+  // Endless Mode Emergency Supply Crate & 1 shared permanent dynamic light (0 shader recompiles!)
   private readonly supplyGroup = new THREE.Group();
-  private readonly supplyLight: THREE.PointLight;
+  private readonly dynamicLight: THREE.PointLight;
   private readonly supplyBeaconMat: THREE.MeshStandardMaterial;
 
   constructor(scene: THREE.Scene, sim: SimEngineHandle) {
@@ -273,7 +272,7 @@ export class EnjoymentWorldManager {
       this.oilMeshes.push(disc);
       this.root.add(disc);
 
-      const fc = this.createFlameCluster(5, oil.radius * 0.55, 4.8);
+      const fc = this.createFlameCluster(5, oil.radius * 0.55);
       fc.group.position.set(oil.x, 0.05, oil.z);
       fc.group.visible = false;
       this.oilFlames.push(fc);
@@ -282,7 +281,7 @@ export class EnjoymentWorldManager {
 
     // 2 Reusable Burning-Zombie Flame Clusters (turns burning enemies into moving corridor torches!)
     for (let i = 0; i < 2; i++) {
-      const zf = this.createFlameCluster(3, 0.28, 3.6);
+      const zf = this.createFlameCluster(3, 0.28);
       zf.group.visible = false;
       this.zombieFlames.push(zf);
       this.root.add(zf.group);
@@ -335,14 +334,17 @@ export class EnjoymentWorldManager {
       this.supplyBeaconMat
     );
     crateBeacon.position.y = 0.64;
-    this.supplyLight = new THREE.PointLight(0xffaa44, 2.8, 9.5, 2.0);
-    this.supplyLight.position.y = 1.05;
-    this.supplyGroup.add(crateBox, crateBandL, crateBandR, crateBeacon, this.supplyLight);
+    this.supplyGroup.add(crateBox, crateBandL, crateBandR, crateBeacon);
     this.supplyGroup.visible = false;
     this.root.add(this.supplyGroup);
+
+    // 1 shared permanent PointLight for burning oil, burning infected, or supply beacon (0 runtime compiles)
+    this.dynamicLight = new THREE.PointLight(0xff7426, 0, 12.5, 1.8);
+    this.dynamicLight.position.set(0, -40, 0);
+    this.root.add(this.dynamicLight);
   }
 
-  private createFlameCluster(coneCount: number, spreadRadius: number, lightIntensity: number): FlameCluster {
+  private createFlameCluster(coneCount: number, spreadRadius: number): FlameCluster {
     const group = new THREE.Group();
     const cones: THREE.Mesh[] = [];
     const outerMat = new THREE.MeshBasicMaterial({
@@ -371,10 +373,7 @@ export class EnjoymentWorldManager {
       group.add(cone);
       cones.push(cone);
     }
-    const light = new THREE.PointLight(0xff7426, lightIntensity, 12.5, 1.8);
-    light.position.y = 0.9;
-    group.add(light);
-    return { group, light, cones };
+    return { group, cones };
   }
 
   spawnShards(x: number, y: number, z: number, count: number, isSpark: boolean): void {
@@ -435,6 +434,7 @@ export class EnjoymentWorldManager {
     }
     this.phantomGroup.visible = false;
     this.supplyGroup.visible = false;
+    this.dynamicLight.intensity = 0;
   }
 
   syncLightShattered(index: number): void {
@@ -518,6 +518,12 @@ export class EnjoymentWorldManager {
     }
 
     // Step burning oil slicks & ignite zombies walking through them!
+    let lightIntensity = 0;
+    let lightX = 0;
+    let lightY = -40;
+    let lightZ = 0;
+    let lightHex = 0xff7426;
+
     const burningOils = this.oils.update(dt);
     for (let i = 0; i < this.oils.slicks.length; i++) {
       const oil = this.oils.slicks[i];
@@ -525,7 +531,14 @@ export class EnjoymentWorldManager {
       if (oil.burning) {
         fc.group.visible = true;
         const flick = 0.8 + Math.sin(elapsedSec * 24 + i * 2.1) * 0.22;
-        fc.light.intensity = 4.6 * flick * Math.min(1, oil.burnTimerSec / 2.0);
+        const oilInt = 4.6 * flick * Math.min(1, oil.burnTimerSec / 2.0);
+        if (oilInt > lightIntensity) {
+          lightIntensity = oilInt;
+          lightX = oil.x;
+          lightY = 0.95;
+          lightZ = oil.z;
+          lightHex = 0xff7426;
+        }
         for (let c = 0; c < fc.cones.length; c++) {
           const sy = 0.75 + Math.sin(elapsedSec * 19 + c * 1.9 + i) * 0.35;
           fc.cones[c].scale.set(1, sy * Math.min(1, oil.burnTimerSec / 1.5), 1);
@@ -541,16 +554,26 @@ export class EnjoymentWorldManager {
     }
     void burningOils;
 
-    // Attach dynamic fire lights to up to 2 burning infected (turning them into moving corridor torches!)
+    // Attach dynamic fire visuals to up to 2 burning infected (turning them into moving corridor torches!)
     let attachedFlames = 0;
     const bCount = sim.bot_count();
     for (let bi = 0; bi < bCount && attachedFlames < this.zombieFlames.length; bi++) {
       if (sim.bot_state(bi) === 4) continue;
       if (sim.bot_burning?.(bi)) {
         const zf = this.zombieFlames[attachedFlames++];
+        const bx = sim.bot_x(bi);
+        const by = sim.bot_y(bi) + 0.72;
+        const bz = sim.bot_z(bi);
         zf.group.visible = true;
-        zf.group.position.set(sim.bot_x(bi), sim.bot_y(bi) + 0.72, sim.bot_z(bi));
-        zf.light.intensity = 3.2 + Math.sin(elapsedSec * 28 + bi) * 0.9;
+        zf.group.position.set(bx, by, bz);
+        const zInt = 3.4 + Math.sin(elapsedSec * 28 + bi) * 0.9;
+        if (zInt > lightIntensity) {
+          lightIntensity = zInt;
+          lightX = bx;
+          lightY = by + 0.45;
+          lightZ = bz;
+          lightHex = 0xff7426;
+        }
         for (let c = 0; c < zf.cones.length; c++) {
           zf.cones[c].scale.set(0.85, 0.7 + Math.sin(elapsedSec * 22 + c * 2) * 0.32, 0.85);
         }
@@ -581,10 +604,23 @@ export class EnjoymentWorldManager {
     if (supplyDrop.active) {
       this.supplyGroup.visible = true;
       this.supplyGroup.position.set(supplyDrop.x, 0, supplyDrop.z);
-      this.supplyLight.intensity = 2.4 + Math.sin(elapsedSec * 7.5) * 1.1;
+      const sInt = 2.4 + Math.sin(elapsedSec * 7.5) * 1.1;
+      if (sInt > lightIntensity) {
+        lightIntensity = sInt;
+        lightX = supplyDrop.x;
+        lightY = 1.05;
+        lightZ = supplyDrop.z;
+        lightHex = 0xffaa44;
+      }
       this.supplyBeaconMat.emissiveIntensity = 1.4 + Math.sin(elapsedSec * 7.5) * 0.6;
     } else {
       this.supplyGroup.visible = false;
+    }
+
+    this.dynamicLight.intensity = lightIntensity;
+    if (lightIntensity > 0.01) {
+      this.dynamicLight.color.setHex(lightHex);
+      this.dynamicLight.position.set(lightX, lightY, lightZ);
     }
 
     // Step glass/spark shard physics
