@@ -1,7 +1,7 @@
 {
   "source": "Poly Haven (CC0) + OSCAR CREATIVO Zombie (CC BY 4.0) + apoorvdarshan Audio (MIT)",
-  "generatedAt": "2026-12-13T09:10:35.297Z",
-  "totalBytes": 37498834,
+  "generatedAt": "2026-12-13T09:24:38.093Z",
+  "totalBytes": 37492190,
   "entries": [
     {
       "path": "/assets/characters/copzombie.glb",
@@ -29,11 +29,11 @@
     },
     {
       "path": "/assets/weapons/makarov_pistol.glb",
-      "bytes": 905944
+      "bytes": 904724
     },
     {
       "path": "/assets/weapons/shotgun_model12.glb",
-      "bytes": 1561256
+      "bytes": 1555832
     },
     {
       "category": "audio",

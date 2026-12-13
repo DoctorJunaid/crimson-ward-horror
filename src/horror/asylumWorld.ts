@@ -206,13 +206,13 @@ function addGlowHalo(
     map: getHaloTexture(),
     color: colorHex,
     transparent: true,
-    opacity,
+    opacity: opacity * 0.52,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
   const sp = new THREE.Sprite(mat);
   sp.position.set(x, y, z);
-  sp.scale.set(size, size, 1);
+  sp.scale.set(size * 0.38, size * 0.38, 1);
   group.add(sp);
   return sp;
 }
@@ -357,7 +357,7 @@ export async function buildAsylumWorld(
   moonLight.shadow.normalBias = 0.04;
   scene.add(moonLight);
 
-  const hemi = new THREE.HemisphereLight(0x243447, 0x060709, 0.14);
+  const hemi = new THREE.HemisphereLight(0x3a526e, 0x12151a, 0.36);
   scene.add(hemi);
 
   // PBR surface materials with Evil Within wet grime contrast, deep normal relief, and active uv1 AO
@@ -1447,11 +1447,13 @@ export async function buildAsylumWorld(
     for (const h of flickeringHalos) {
       if (extractionAlert && blackoutTimer <= 0) {
         h.sprite.material.color.setHex(0xd42222);
-        h.sprite.material.opacity = h.baseOpacity * (0.45 + 0.75 * Math.max(0, Math.sin(elapsed * 5.2 + h.phase * 0.4)));
+        h.sprite.material.opacity =
+          h.baseOpacity * 0.52 * (0.45 + 0.75 * Math.max(0, Math.sin(elapsed * 5.2 + h.phase * 0.4)));
       } else {
         h.sprite.material.color.setHex(0xffffff);
         h.sprite.material.opacity =
           h.baseOpacity *
+          0.52 *
           (0.82 + Math.sin(elapsed * 12.5 + h.phase) * 0.12 + Math.sin(elapsed * 29.0) * 0.06) *
           Math.min(1.4, surgeScale);
       }

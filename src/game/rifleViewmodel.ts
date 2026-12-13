@@ -468,7 +468,8 @@ function buildCompositeModel12(steelMat: THREE.MeshStandardMaterial): {
 function normalizeWeaponAttachment(
   raw: THREE.Group,
   targetLengthMeters: number,
-  rotY: number
+  rotY: number,
+  rotZ = 0
 ): THREE.Group {
   raw.traverse((obj) => {
     if (obj instanceof THREE.Mesh) {
@@ -480,27 +481,30 @@ function normalizeWeaponAttachment(
         if (m instanceof THREE.MeshStandardMaterial) {
           if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
           m.roughness = Math.max(0.28, m.roughness);
+          m.envMapIntensity = Math.max(0.85, m.envMapIntensity);
         }
       }
     }
   });
 
-  const holder = new THREE.Group();
+  raw.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(raw);
   const sz = new THREE.Vector3();
+  const center = new THREE.Vector3();
   box.getSize(sz);
+  box.getCenter(center);
   const maxDim = Math.max(sz.x, sz.y, sz.z, 0.01);
   const scale = targetLengthMeters / maxDim;
-  raw.scale.setScalar(scale);
 
-  holder.add(raw);
-  holder.rotation.y = rotY;
-  holder.updateMatrixWorld(true);
-
-  const scaledBox = new THREE.Box3().setFromObject(holder);
-  const center = new THREE.Vector3();
-  scaledBox.getCenter(center);
+  const pivot = new THREE.Group();
   raw.position.sub(center);
+  pivot.add(raw);
+  pivot.scale.setScalar(scale);
+
+  const holder = new THREE.Group();
+  holder.rotation.set(0, rotY, rotZ);
+  holder.add(pivot);
+  holder.updateMatrixWorld(true);
   return holder;
 }
 
@@ -835,7 +839,7 @@ export class RifleViewmodel {
 
     // Slot 1: Makarov 9x18 Pistol (licensed GLB if present, else detailed composite Makarov)
     if (makarovGlb) {
-      this.makarovGroup = normalizeWeaponAttachment(makarovGlb.scene, 0.24, Math.PI);
+      this.makarovGroup = normalizeWeaponAttachment(makarovGlb.scene, 0.22, 0, 0);
       const anchor = new THREE.Object3D();
       anchor.position.set(-0.042, -0.072, 0.042);
       this.makarovGroup.add(anchor);
@@ -854,7 +858,7 @@ export class RifleViewmodel {
 
     // Slot 2: Winchester Model 12 Pump-Action Shotgun (licensed GLB if present, else detailed composite Model 12)
     if (shotgunGlb) {
-      this.shotgunGroup = normalizeWeaponAttachment(shotgunGlb.scene, 0.88, Math.PI);
+      this.shotgunGroup = normalizeWeaponAttachment(shotgunGlb.scene, 0.92, 0, Math.PI);
       const anchor = new THREE.Object3D();
       anchor.position.set(-0.046, -0.046, -0.22);
       this.shotgunGroup.add(anchor);
@@ -942,9 +946,9 @@ export class RifleViewmodel {
     this.fragMesh.visible = false;
     leftHandJoint.add(this.fragMesh);
 
-    // Subtle viewmodel bounce light (very dim when flashlight is off so gun sinks into darkness)
-    this.vmFill = new THREE.PointLight(0x8ea3ba, 0.12, 1.35, 1.8);
-    this.vmFill.position.set(-0.14, 0.22, 0.12);
+    // Balanced viewmodel fill light so gloved hands, steel receivers, and walnut stock read crisply
+    this.vmFill = new THREE.PointLight(0xc8d4e0, 0.42, 2.2, 1.35);
+    this.vmFill.position.set(-0.14, 0.24, 0.14);
     this.rootPivot.add(this.vmFill);
 
     const muzzleLocal = new THREE.Vector3(0.065, -0.085, -0.66);
@@ -954,10 +958,10 @@ export class RifleViewmodel {
     this.ejectionAnchor.position.copy(ejectionLocal);
     this.weaponGroup.add(this.ejectionAnchor);
 
-    // Tactical weapon-mounted dual-cone halogen flashlight: positioned cleanly ahead of all barrel tips
-    this.flashlight = new THREE.SpotLight(0xfff1d2, 0, 44.0, Math.PI * 0.19, 0.58, 1.55);
+    // Camera-plane halogen flashlight (-0.08m) so melee-range zombies (0.5m..1.5m) are lit from the front
+    this.flashlight = new THREE.SpotLight(0xfff1d2, 0, 46.0, Math.PI * 0.22, 0.60, 1.45);
     this.flashlight.visible = false;
-    this.flashlight.position.set(muzzleLocal.x + 0.035, muzzleLocal.y + 0.012, muzzleLocal.z - 0.22);
+    this.flashlight.position.set(0.11, -0.05, -0.08);
     this.flashlight.castShadow = true;
     this.flashlight.shadow.camera.near = 0.25;
     this.flashlight.shadow.camera.far = 36;
@@ -971,13 +975,13 @@ export class RifleViewmodel {
       }
     });
 
-    this.flashlightSpill = new THREE.SpotLight(0xb2c8e0, 0, 15.0, Math.PI * 0.34, 0.9, 1.85);
+    this.flashlightSpill = new THREE.SpotLight(0xb8cde4, 0, 18.0, Math.PI * 0.38, 0.88, 1.55);
     this.flashlightSpill.castShadow = false;
     this.flashlightSpill.visible = false;
     this.flashlightSpill.position.copy(this.flashlight.position);
 
-    this.flashlightTarget.position.set(0, 0, -10);
-    this.weaponGroup.add(this.flashlight, this.flashlightSpill, this.flashlightTarget);
+    this.flashlightTarget.position.set(0, -0.04, -10);
+    this.rootPivot.add(this.flashlight, this.flashlightSpill, this.flashlightTarget);
     this.flashlight.target = this.flashlightTarget;
     this.flashlightSpill.target = this.flashlightTarget;
 
@@ -1104,13 +1108,7 @@ export class RifleViewmodel {
     this.muzzleSprite.position.copy(this.muzzleAnchor.position);
     // Position muzzle flash light & halogen lamp cleanly ahead of the barrel crown so brass bead/barrel tip never catches a specular bloom star
     this.muzzleLight.position.set(muzzleX, muzzleY, muzzleZ - 0.38);
-    this.flashlight.position.set(muzzleX + 0.035, muzzleY + 0.012, muzzleZ - 0.18);
-    this.flashlightSpill.position.copy(this.flashlight.position);
-    this.beamMesh.position.set(
-      this.flashlight.position.x,
-      this.flashlight.position.y,
-      this.flashlight.position.z - 4.98
-    );
+    this.beamMesh.position.set(muzzleX + 0.035, muzzleY + 0.012, muzzleZ - 4.75);
   }
 
   setWeaponKind(kind: number, immediate = false): void {
@@ -1186,7 +1184,7 @@ export class RifleViewmodel {
     this.beamMesh.visible = this.flashlightEnabled;
     this.flashlight.intensity = this.flashlightEnabled ? 72.0 * this.batteryScale : 0;
     this.flashlightSpill.intensity = this.flashlightEnabled ? 15.0 * this.batteryScale : 0;
-    this.vmFill.intensity = this.flashlightEnabled ? 0.28 * Math.max(0.35, this.batteryScale) : 0.08;
+    this.vmFill.intensity = this.flashlightEnabled ? 1.25 * Math.max(0.4, this.batteryScale) : 0.42;
     return this.flashlightEnabled;
   }
 
@@ -1237,9 +1235,9 @@ export class RifleViewmodel {
     if (this.flashlightEnabled) {
       this.flashlight.intensity = 72.0 * this.batteryScale;
       this.flashlightSpill.intensity = 15.0 * this.batteryScale;
-      this.vmFill.intensity = 0.28 * Math.max(0.35, this.batteryScale);
+      this.vmFill.intensity = 1.25 * Math.max(0.4, this.batteryScale);
     } else {
-      this.vmFill.intensity = 0.08;
+      this.vmFill.intensity = 0.42;
     }
   }
 
@@ -1528,7 +1526,7 @@ export class RifleViewmodel {
     let pz = adsState.pz + (params.kickback * 0.55 + this.recZ * 0.65) * kickScale;
 
     // Gentle gunmetal highlight during ADS so weapon details stay crisp instead of a black silhouette
-    const baseFill = this.flashlightEnabled ? 0.24 : 0.14;
+    const baseFill = this.flashlightEnabled ? 1.25 * Math.max(0.4, this.batteryScale) : 0.42;
     this.vmFill.intensity = baseFill + adsState.vmFillBoost;
 
     if (this.dryFireTimer > 0) {

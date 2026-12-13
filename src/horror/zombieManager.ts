@@ -308,7 +308,7 @@ export class ZombieManager {
     const { bumpMap, roughnessMap } = getHauntedMicroMaps();
     // Preserve native Mixamo skin/clothing albedo detail with subtle gritty desaturation
     // (only fall back to heavy tinting on the untextured placeholder mesh)
-    const tintHexes = [0xc2b8b0, 0xb8b2be, 0xc8a49c, 0xc4b0a2, 0xb08a8a];
+    const tintHexes = [0xf2ece6, 0xeae6f2, 0xf2ded6, 0xf0e4d8, 0xe6d0d0];
     const tint = tintHexes[kind] ?? tintHexes[0];
 
     // Always use our blood-grime necrotic albedo on default zombie.glb (whose native texture is pale grey)
@@ -322,9 +322,9 @@ export class ZombieManager {
       const m = srcMat.clone();
       if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
       m.color.setHex(tint);
-      m.roughness = Math.max(0.58, m.roughness);
-      m.metalness = Math.min(0.12, m.metalness);
-      m.envMapIntensity = 0.42;
+      m.roughness = Math.max(0.54, m.roughness);
+      m.metalness = Math.min(0.1, m.metalness);
+      m.envMapIntensity = 0.65;
       if (!m.normalMap && !m.bumpMap) {
         m.bumpMap = bumpMap;
         m.bumpScale = 0.06;

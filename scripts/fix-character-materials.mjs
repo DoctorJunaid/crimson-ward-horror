@@ -102,6 +102,22 @@ async function syncManifest() {
   console.log(`[manifest] synced ${entries.length} entries (${(totalBytes / (1024 * 1024)).toFixed(2)} MB)`);
 }
 
+async function cleanWeaponGlb(io, filename, shouldStripNode) {
+  const fullPath = path.join(WEAP_DIR, filename);
+  const doc = await io.read(fullPath);
+  let removed = 0;
+  for (const node of doc.getRoot().listNodes()) {
+    const name = node.getName() || '';
+    if (shouldStripNode(name)) {
+      node.dispose();
+      removed++;
+    }
+  }
+  const outBytes = await io.writeBinary(doc);
+  await fs.writeFile(fullPath, outBytes);
+  console.log(`[cleaned] ${filename}: stripped ${removed} showcase nodes (${(outBytes.byteLength / 1024).toFixed(1)} KB)`);
+}
+
 async function main() {
   await Promise.all([MeshoptEncoder.ready, MeshoptDecoder.ready]);
   const io = new NodeIO()
@@ -114,6 +130,12 @@ async function main() {
   for (const f of ['copzombie.glb', 'zombiegirl.glb', 'parasite.glb', 'pumpkinhulk.glb']) {
     await fixCharacterGlb(io, f);
   }
+  await cleanWeaponGlb(io, 'shotgun_model12.glb', (name) =>
+    /^(shell[1-6]|shellshot)/i.test(name)
+  );
+  await cleanWeaponGlb(io, 'makarov_pistol.glb', (name) =>
+    /^(magazine\.001|magcatch_low|magspring_low)/i.test(name)
+  );
   await syncManifest();
 }
 

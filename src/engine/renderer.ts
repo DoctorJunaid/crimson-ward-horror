@@ -78,7 +78,7 @@ export async function createUnifiedRenderer(
         await webgpu.init();
 
         webgpu.toneMapping = THREE.ACESFilmicToneMapping;
-        webgpu.toneMappingExposure = 0.86;
+        webgpu.toneMappingExposure = 1.06;
         webgpu.shadowMap.enabled = cfg.flashlightShadows || cfg.overheadShadows;
         webgpu.shadowMap.type = THREE.PCFShadowMap;
 
@@ -168,7 +168,7 @@ export async function createUnifiedRenderer(
     preserveDrawingBuffer: false,
   });
   webgl.toneMapping = THREE.ACESFilmicToneMapping;
-  webgl.toneMappingExposure = 0.86;
+  webgl.toneMappingExposure = 1.06;
   webgl.outputColorSpace = THREE.SRGBColorSpace;
   webgl.shadowMap.enabled = !isSoftwareGl && (cfg.flashlightShadows || cfg.overheadShadows);
   webgl.shadowMap.type = THREE.PCFShadowMap;
