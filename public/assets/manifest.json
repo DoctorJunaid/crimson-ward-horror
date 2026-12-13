@@ -1,11 +1,7 @@
 {
-  "generatedAt": "2026-12-13T12:08:29.405Z",
-  "totalBytes": 13277586,
+  "generatedAt": "2026-12-13T12:45:54.378Z",
+  "totalBytes": 6602603,
   "entries": [
-    {
-      "path": "audio/gunshot_single.mp3",
-      "bytes": 25005
-    },
     {
       "path": "audio/modern/dryfire.ogg",
       "bytes": 9174
@@ -48,7 +44,7 @@
     },
     {
       "path": "audio/modern/rain_loop.ogg",
-      "bytes": 293303
+      "bytes": 74024
     },
     {
       "path": "audio/modern/reload_mag_1.ogg",
@@ -76,11 +72,11 @@
     },
     {
       "path": "audio/modern/thunder_1.ogg",
-      "bytes": 121135
+      "bytes": 29678
     },
     {
       "path": "audio/modern/thunder_2.ogg",
-      "bytes": 111682
+      "bytes": 27364
     },
     {
       "path": "audio/modern/weapon_switch.ogg",
@@ -223,12 +219,8 @@
       "bytes": 9151
     },
     {
-      "path": "audio/zombie_groan.mp3",
-      "bytes": 175872
-    },
-    {
       "path": "characters/copzombie.glb",
-      "bytes": 1397008
+      "bytes": 922392
     },
     {
       "path": "characters/parasite.glb",
@@ -256,267 +248,267 @@
     },
     {
       "path": "props/ammo_box.glb",
-      "bytes": 85024
+      "bytes": 36492
     },
     {
       "path": "props/barrel_01.glb",
-      "bytes": 114348
+      "bytes": 41812
     },
     {
       "path": "props/barrel_stove.glb",
-      "bytes": 113444
+      "bytes": 47080
     },
     {
       "path": "props/caged_hanging_light.glb",
-      "bytes": 173192
+      "bytes": 63704
     },
     {
       "path": "props/candleholders.glb",
-      "bytes": 532464
+      "bytes": 174820
     },
     {
       "path": "props/chandelier.glb",
-      "bytes": 234964
+      "bytes": 88916
     },
     {
       "path": "props/concrete_road_barrier.glb",
-      "bytes": 109188
+      "bytes": 42532
     },
     {
       "path": "props/covered_car.glb",
-      "bytes": 149364
+      "bytes": 89036
     },
     {
       "path": "props/crowbar.glb",
-      "bytes": 62480
+      "bytes": 21296
     },
     {
       "path": "props/dead_tree.glb",
-      "bytes": 246660
+      "bytes": 90316
     },
     {
       "path": "props/fir_tree.glb",
-      "bytes": 117612
+      "bytes": 51608
     },
     {
       "path": "props/fluorescent_light.glb",
-      "bytes": 90252
+      "bytes": 47640
     },
     {
       "path": "props/generator.glb",
-      "bytes": 215932
+      "bytes": 143452
     },
     {
       "path": "props/gothic_bed.glb",
-      "bytes": 136340
+      "bytes": 78852
     },
     {
       "path": "props/gothic_cabinet.glb",
-      "bytes": 146672
+      "bytes": 84932
     },
     {
       "path": "props/gothic_statue.glb",
-      "bytes": 318688
+      "bytes": 194280
     },
     {
       "path": "props/handsaw.glb",
-      "bytes": 141004
+      "bytes": 48260
     },
     {
       "path": "props/industrial_pipes.glb",
-      "bytes": 224076
+      "bytes": 144588
     },
     {
       "path": "props/industrial_shelf.glb",
-      "bytes": 66428
+      "bytes": 33100
     },
     {
       "path": "props/lantern.glb",
-      "bytes": 171804
+      "bytes": 68220
     },
     {
       "path": "props/large_castle_door.glb",
-      "bytes": 174748
+      "bytes": 100288
     },
     {
       "path": "props/large_iron_gate.glb",
-      "bytes": 172028
+      "bytes": 74484
     },
     {
       "path": "props/old_military_crate.glb",
-      "bytes": 150844
+      "bytes": 70888
     },
     {
       "path": "props/rocking_chair.glb",
-      "bytes": 98572
+      "bytes": 56912
     },
     {
       "path": "props/shock_chair.glb",
-      "bytes": 208200
+      "bytes": 81332
     },
     {
       "path": "textures/blood_pool.webp",
-      "bytes": 10744
+      "bytes": 8002
     },
     {
       "path": "textures/blood_smear.webp",
-      "bytes": 107934
+      "bytes": 80022
     },
     {
       "path": "textures/blood_splatter.webp",
-      "bytes": 52866
+      "bytes": 37556
     },
     {
       "path": "textures/brick_wall_001/arm.webp",
-      "bytes": 53672
+      "bytes": 4502
     },
     {
       "path": "textures/brick_wall_001/diff.webp",
-      "bytes": 148330
+      "bytes": 30714
     },
     {
       "path": "textures/brick_wall_001/nor_gl.webp",
-      "bytes": 223090
+      "bytes": 41318
     },
     {
       "path": "textures/concrete_floor_worn_001/arm.webp",
-      "bytes": 56948
+      "bytes": 1090
     },
     {
       "path": "textures/concrete_floor_worn_001/diff.webp",
-      "bytes": 37880
+      "bytes": 4426
     },
     {
       "path": "textures/concrete_floor_worn_001/nor_gl.webp",
-      "bytes": 39064
+      "bytes": 1134
     },
     {
       "path": "textures/concrete_floor_worn_001/wet_arm.webp",
-      "bytes": 12454
+      "bytes": 1782
     },
     {
       "path": "textures/concrete_floor_worn_001/wet_diff.webp",
-      "bytes": 7270
+      "bytes": 3354
     },
     {
       "path": "textures/concrete_wall_001/arm.webp",
-      "bytes": 29378
+      "bytes": 1140
     },
     {
       "path": "textures/concrete_wall_001/diff.webp",
-      "bytes": 15956
+      "bytes": 2474
     },
     {
       "path": "textures/concrete_wall_001/nor_gl.webp",
-      "bytes": 113626
+      "bytes": 6388
     },
     {
       "path": "textures/dark_brick_wall/arm.webp",
-      "bytes": 123858
+      "bytes": 4882
     },
     {
       "path": "textures/dark_brick_wall/diff.webp",
-      "bytes": 172736
+      "bytes": 33794
     },
     {
       "path": "textures/dark_brick_wall/nor_gl.webp",
-      "bytes": 481906
+      "bytes": 68308
     },
     {
       "path": "textures/dirty_tiles/arm.webp",
-      "bytes": 36314
+      "bytes": 1674
     },
     {
       "path": "textures/dirty_tiles/diff.webp",
-      "bytes": 31874
+      "bytes": 5478
     },
     {
       "path": "textures/dirty_tiles/nor_gl.webp",
-      "bytes": 41216
+      "bytes": 3936
     },
     {
       "path": "textures/dirty_tiles/wet_arm.webp",
-      "bytes": 10582
+      "bytes": 2400
     },
     {
       "path": "textures/dirty_tiles/wet_diff.webp",
-      "bytes": 8008
+      "bytes": 4004
     },
     {
       "path": "textures/mossy_cobblestone/arm.webp",
-      "bytes": 64956
+      "bytes": 4268
     },
     {
       "path": "textures/mossy_cobblestone/diff.webp",
-      "bytes": 297344
+      "bytes": 50774
     },
     {
       "path": "textures/mossy_cobblestone/nor_gl.webp",
-      "bytes": 295828
+      "bytes": 31742
     },
     {
       "path": "textures/mossy_cobblestone/wet_arm.webp",
-      "bytes": 21768
+      "bytes": 5004
     },
     {
       "path": "textures/mossy_cobblestone/wet_diff.webp",
-      "bytes": 65772
+      "bytes": 53380
     },
     {
       "path": "textures/old_linoleum_flooring_01/arm.webp",
-      "bytes": 21400
+      "bytes": 1506
     },
     {
       "path": "textures/old_linoleum_flooring_01/diff.webp",
-      "bytes": 68564
+      "bytes": 17686
     },
     {
       "path": "textures/old_linoleum_flooring_01/nor_gl.webp",
-      "bytes": 16340
+      "bytes": 772
     },
     {
       "path": "textures/old_linoleum_flooring_01/wet_arm.webp",
-      "bytes": 6946
+      "bytes": 1692
     },
     {
       "path": "textures/old_linoleum_flooring_01/wet_diff.webp",
-      "bytes": 24596
+      "bytes": 18348
     },
     {
       "path": "textures/peeling_painted_wall/arm.webp",
-      "bytes": 61116
+      "bytes": 2370
     },
     {
       "path": "textures/peeling_painted_wall/diff.webp",
-      "bytes": 26254
+      "bytes": 5828
     },
     {
       "path": "textures/peeling_painted_wall/nor_gl.webp",
-      "bytes": 261418
+      "bytes": 9618
     },
     {
       "path": "textures/rusty_metal/arm.webp",
-      "bytes": 45104
+      "bytes": 2414
     },
     {
       "path": "textures/rusty_metal/diff.webp",
-      "bytes": 127564
+      "bytes": 20666
     },
     {
       "path": "textures/rusty_metal/nor_gl.webp",
-      "bytes": 46122
+      "bytes": 6092
     },
     {
       "path": "weapons/m4_animations.glb",
-      "bytes": 575024
+      "bytes": 399780
     },
     {
       "path": "weapons/makarov_pistol.glb",
-      "bytes": 474632
+      "bytes": 259576
     },
     {
       "path": "weapons/shotgun_model12.glb",
-      "bytes": 643004
+      "bytes": 394616
     }
   ]
 }

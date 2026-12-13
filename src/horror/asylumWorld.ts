@@ -278,6 +278,51 @@ function addGlowHalo(
   return sp;
 }
 
+function addInstancedProp(
+  group: THREE.Group,
+  src: THREE.Group,
+  placements: Array<{ x: number; z: number; targetHeight: number; rotY: number; baseY?: number }>,
+  castShadow = true
+): void {
+  if (placements.length === 0) return;
+  src.updateMatrixWorld(true);
+  const srcInvRoot = src.matrixWorld.clone().invert();
+  const box = new THREE.Box3().setFromObject(src);
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  const srcH = Math.max(size.y, 0.01);
+  const baseMinY = box.min.y;
+
+  const parentMat = new THREE.Matrix4();
+  const posVec = new THREE.Vector3();
+  const quat = new THREE.Quaternion();
+  const scaleVec = new THREE.Vector3();
+  const yAxis = new THREE.Vector3(0, 1, 0);
+  const finalMat = new THREE.Matrix4();
+
+  src.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const localMat = srcInvRoot.clone().multiply(obj.matrixWorld);
+    const inst = new THREE.InstancedMesh(obj.geometry, obj.material, placements.length);
+    inst.castShadow = castShadow;
+    inst.receiveShadow = obj.receiveShadow;
+    for (let i = 0; i < placements.length; i++) {
+      const p = placements[i];
+      const s = p.targetHeight / srcH;
+      const y = (p.baseY ?? 0) - baseMinY * s;
+      posVec.set(p.x, y, p.z);
+      quat.setFromAxisAngle(yAxis, p.rotY);
+      scaleVec.set(s, s, s);
+      parentMat.compose(posVec, quat, scaleVec);
+      finalMat.multiplyMatrices(parentMat, localMat);
+      inst.setMatrixAt(i, finalMat);
+    }
+    inst.instanceMatrix.needsUpdate = true;
+    inst.computeBoundingSphere();
+    group.add(inst);
+  });
+}
+
 function fitPropToGround(
   src: THREE.Group,
   targetHeight: number,
@@ -757,19 +802,22 @@ export async function buildAsylumWorld(
     { x: 0, y: 3.2, z: 72.5, color: 0x3b9662, baseIntensity: 18, distance: 16, flicker: false, requiresBreaker: 'C' }
   );
 
-  // Upright dead horror trees framing the driveway cleanly outside +/- 11.5m sightlines
-  for (const [tx, tz, tall] of [
-    [-12.5, 65, 7.6],
-    [12.5, 63, 7.2],
-    [-14.5, 53, 8.2],
-    [15.0, 52, 7.4],
-    [-21.0, 60, 8.8],
-    [21.0, 58, 8.0],
-    [-13.0, 72, 7.0],
-    [13.0, 72, 7.4],
-  ] as [number, number, number][]) {
-    zArrival.add(fitPropToGround(firTreeSrc, tall, tx, tz, tx * 0.4, 0, true));
-  }
+  // Upright dead horror trees framing the driveway cleanly outside +/- 11.5m sightlines (instanced)
+  addInstancedProp(
+    zArrival,
+    firTreeSrc,
+    [
+      [-12.5, 65, 7.6],
+      [12.5, 63, 7.2],
+      [-14.5, 53, 8.2],
+      [15.0, 52, 7.4],
+      [-21.0, 60, 8.8],
+      [21.0, 58, 8.0],
+      [-13.0, 72, 7.0],
+      [13.0, 72, 7.4],
+    ].map(([tx, tz, tall]) => ({ x: tx, z: tz, targetHeight: tall, rotY: tx * 0.4 })),
+    true
+  );
   // Fallen twisted log well off the road on left verge
   zArrival.add(fitPropByMaxDim(deadTreeSrc, 5.2, -16.5, 56.0, 0.85, 0, false));
 
@@ -803,14 +851,17 @@ export async function buildAsylumWorld(
     { x: 10.2, y: 1.7, z: 19.0, color: 0xd96622, baseIntensity: 13, distance: 11, flicker: true }
   );
 
-  for (const [tx, tz, tall] of [
-    [-18, 35, 8.4],
-    [18, 34, 8.0],
-    [-22, 16, 7.8],
-    [22, 15, 8.2],
-  ] as [number, number, number][]) {
-    zCourtyard.add(fitPropToGround(firTreeSrc, tall, tx, tz, tx * 0.7, 0, false));
-  }
+  addInstancedProp(
+    zCourtyard,
+    firTreeSrc,
+    [
+      [-18, 35, 8.4],
+      [18, 34, 8.0],
+      [-22, 16, 7.8],
+      [22, 15, 8.2],
+    ].map(([tx, tz, tall]) => ({ x: tx, z: tz, targetHeight: tall, rotY: tx * 0.7 })),
+    false
+  );
   zCourtyard.add(fitPropByMaxDim(deadTreeSrc, 5.4, 16.5, 29.0, -0.6, 0, false));
 
   // ============================================================================
@@ -1093,8 +1144,15 @@ export async function buildAsylumWorld(
   sim.add_collider(-5.8, 0, -67.3, -3.2, 1.8, -64.7);
   zMorgue.add(fitPropToGround(pipesSrc, 2.2, 7.5, -66.5, 0));
   sim.add_collider(5.5, 0, -67.8, 9.5, 2.2, -65.2);
-  zMorgue.add(fitPropToGround(firTreeSrc, 8.2, -24.0, -64.0, 1.2, 0, false));
-  zMorgue.add(fitPropToGround(firTreeSrc, 8.6, 24.0, -64.0, -0.8, 0, false));
+  addInstancedProp(
+    zMorgue,
+    firTreeSrc,
+    [
+      { x: -24.0, z: -64.0, targetHeight: 8.2, rotY: 1.2 },
+      { x: 24.0, z: -64.0, targetHeight: 8.6, rotY: -0.8 },
+    ],
+    false
+  );
   zMorgue.add(fitPropByMaxDim(deadTreeSrc, 5.4, -19.0, -61.0, 0.5, 0, false));
 
   // Breaker C Pedestal at (0, 0, -67.5)

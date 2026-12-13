@@ -437,14 +437,6 @@ export class WarehouseAudioEngine {
       [
         async () => addToPool(this.sandStepPool, await tryDecode('/assets/audio/sfx/Fantozzi-SandR3.ogg')),
         async () => {
-          const b = await tryDecode('/assets/audio/zombie_groan.mp3');
-          if (b) { this.zombieGroanBuffer = b; this.loadedSampleCount++; }
-        },
-        async () => {
-          const b = await tryDecode('/assets/audio/gunshot_single.mp3');
-          if (b) { this.gunshotSampleBuffer = b; this.loadedSampleCount++; }
-        },
-        async () => {
           const b = await tryDecode('/assets/audio/sfx/reload_rifle.ogg');
           if (b) { this.reloadRifleBuffer = b; this.loadedSampleCount++; }
         },
