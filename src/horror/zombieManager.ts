@@ -306,8 +306,9 @@ export class ZombieManager {
     kind: number
   ): THREE.MeshStandardMaterial {
     const { bumpMap, roughnessMap } = getHauntedMicroMaps();
-    // Low-albedo necrotic grading prevents close-range halogen flashlight blowout into chalky white
-    const tintHexes = [0x342c27, 0x2b2630, 0x3a201b, 0x3b2619, 0x261515];
+    // Preserve native Mixamo skin/clothing albedo detail with subtle gritty desaturation
+    // (only fall back to heavy tinting on the untextured placeholder mesh)
+    const tintHexes = [0xc2b8b0, 0xb8b2be, 0xc8a49c, 0xc4b0a2, 0xb08a8a];
     const tint = tintHexes[kind] ?? tintHexes[0];
 
     // Always use our blood-grime necrotic albedo on default zombie.glb (whose native texture is pale grey)
@@ -321,9 +322,9 @@ export class ZombieManager {
       const m = srcMat.clone();
       if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
       m.color.setHex(tint);
-      m.roughness = Math.max(0.90, m.roughness);
-      m.metalness = Math.min(0.05, m.metalness);
-      m.envMapIntensity = 0.14;
+      m.roughness = Math.max(0.58, m.roughness);
+      m.metalness = Math.min(0.12, m.metalness);
+      m.envMapIntensity = 0.42;
       if (!m.normalMap && !m.bumpMap) {
         m.bumpMap = bumpMap;
         m.bumpScale = 0.06;
